@@ -1,0 +1,110 @@
+using System.Globalization;
+using System.Text.Json;
+using NJFLab.Runner;
+using NJFLab.Simulator;
+
+const string Help = """
+    run <scene> [--dial value ...]      calculates a scene once
+    ladder <scene> [--dial value ...]   calculates it finer and finer, and makes a page of that
+        --rungs 3     how many resolutions, each half the size of the one before. The dials you give are the coarsest
+        --keep        if it's good, keep these numbers in Baselines to compare the next ladder with
+    dials                               lists all dials
+    scenes                              lists all scenes
+    """;
+
+try
+{
+    return args.FirstOrDefault() switch
+    {
+        "run" => Run(args),
+        "ladder" => Climb(args),
+        "dials" => Print(Dials.All.Select(d => $"{d.Name,-16} {Dials.Text(d.Default) + " " + d.Unit,-10} {d.What}")),
+        "scenes" => Print(Scenes.All.Select(s => $"{s.Name,-10} {s.What}. Uses {string.Join(", ", s.Uses)}")),
+        _ => Print([Help]),
+    };
+}
+catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+{
+    Console.Error.WriteLine(e.Message);
+    return 1;
+}
+
+static int Print(IEnumerable<string> lines)
+{
+    foreach (string line in lines) Console.WriteLine(line);
+    return 0;
+}
+
+static int Run(string[] args)
+{
+    var (scene, dials, _, _) = Read(args, ladder: false);
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    var result = scene.Run(dials);
+    foreach (var n in result.Numbers)
+        Console.WriteLine($"{n.Name}: {Dials.Text(n.Value)} {n.Unit}{(n.Exact is { } exact ? $" (exact: {Dials.Text(exact)})" : "")}");
+    Console.WriteLine($"Energy: {Dials.Text(result.EnergyIn)} J went in. {string.Join(", ", result.EnergyOut.Select(e => $"{e.Where}: {Dials.Text(e.Joule)} J"))}");
+    foreach (string note in result.Notes) Console.WriteLine($"Note: {note}");
+    Console.WriteLine($"Took {clock.Elapsed.TotalSeconds:0.0} s");
+    return 0;
+}
+
+static int Climb(string[] args)
+{
+    var (scene, dials, rungs, keep) = Read(args, ladder: true);
+    var (climbs, skipped) = Ladder.Run(scene, dials, rungs, Console.WriteLine);
+
+    string root = Root(), baseline = Path.Combine(root, "Baselines", scene.Name + ".json");
+    var before = File.Exists(baseline) ? JsonSerializer.Deserialize<Baseline>(File.ReadAllText(baseline)) : null;
+    var now = Baseline.Of(climbs);
+    string folder = Path.Combine(root, "Runs", scene.Name, "ladder-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture));
+    Directory.CreateDirectory(folder);
+    string page = Path.Combine(folder, "index.html"), numbers = JsonSerializer.Serialize(now, new JsonSerializerOptions { WriteIndented = true });
+    File.WriteAllText(page, LadderPage.Make(scene, dials, climbs, skipped, before));
+    File.WriteAllText(Path.Combine(folder, "numbers.json"), numbers);
+
+    var verdicts = climbs.SelectMany(Ladder.Judge).ToList();
+    foreach (var v in verdicts) Console.WriteLine($"{(v.Good ? "GOOD" : "WRONG")}  {v.Text}");
+    if (skipped.Count > 0) Console.WriteLine($"Not on this ladder, because this scene does nothing with it: {string.Join(", ", skipped)}");
+    Console.WriteLine(page);
+
+    bool good = verdicts.All(v => v.Good);
+    if (keep && good)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(baseline)!);
+        File.WriteAllText(baseline, numbers + "\n");
+        Console.WriteLine($"Kept in {baseline}");
+    }
+    else if (keep) Console.WriteLine("Not kept, because something is wrong");
+    return good ? 0 : 2;
+}
+
+static (IScene Scene, Dials Dials, int Rungs, bool Keep) Read(string[] args, bool ladder)
+{
+    if (args.Length < 2) throw new ArgumentException("Which scene? 'scenes' lists them");
+    var scene = Scenes.Find(args[1]);
+    var dials = new Dials();
+    int rungs = 3;
+    bool keep = false;
+    for (int i = 2; i < args.Length; i++)
+    {
+        if (!args[i].StartsWith("--")) throw new ArgumentException($"Expected --dial and not '{args[i]}'");
+        string name = args[i][2..];
+        if (ladder && name == "keep") { keep = true; continue; }
+        if (++i >= args.Length || !double.TryParse(args[i], NumberStyles.Float, CultureInfo.InvariantCulture, out double value))
+            throw new ArgumentException($"--{name} needs a number, like 0.05");
+        if (ladder && name == "rungs") rungs = (int)value;
+        else dials = dials.With(name, value);
+    }
+    foreach (string unused in Scenes.Unused(scene, dials))
+        Console.WriteLine($"NOTE: {unused} doesn't do anything in the scene '{scene.Name}'");
+    return (scene, dials, rungs, keep);
+}
+
+/// The folder of the repository, wherever in it this is started from
+static string Root()
+{
+    foreach (string start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
+        for (var folder = new DirectoryInfo(start); folder != null; folder = folder.Parent)
+            if (File.Exists(Path.Combine(folder.FullName, "NJFLab.slnx"))) return folder.FullName;
+    throw new InvalidOperationException("Can't find the folder of NJFLab. Start this from somewhere inside of it");
+}

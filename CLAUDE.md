@@ -68,6 +68,16 @@ How to read it:
 
 Every change to the physics runs a small ladder. Keep the numbers of the last good one in the repo to compare with.
 
+### Commands
+From this folder. Ladder pages go in `Runs/` (not in git), the kept numbers in `Baselines/`.
+
+| Command | |
+|---|---|
+| `dotnet test Tests -c Release` | The tests with a known answer |
+| `dotnet run --project Runner -c Release -- ladder beam` | A ladder. `--rungs 4` climbs higher, `--keep` keeps the numbers if they're good |
+| `dotnet run --project Runner -c Release -- run beam --solidSize 0.05` | One run. Any dial can be set like that |
+| `dotnet run --project Runner -c Release -- dials` | Lists the dials. `scenes` lists the scenes |
+
 ## Tests with a known answer
 Before anything gets blown up:
 1. A beam that's fixed on one side bends by P x L^3 / (3 x E x I)

@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Runner/NJFLab.Runner.csproj" />
+  <Project Path="Simulator/NJFLab.Simulator.csproj" />
+  <Project Path="Tests/NJFLab.Tests.csproj" />
+</Solution>

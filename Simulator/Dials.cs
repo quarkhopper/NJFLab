@@ -1,0 +1,59 @@
+using System.Globalization;
+
+namespace NJFLab.Simulator;
+
+public sealed record DialInfo(string Name, string Unit, double Default, string What);
+
+/// <summary>Every resolution that can be changed. All values are physical, in SI units.</summary>
+public sealed class Dials
+{
+    public static readonly DialInfo[] All =
+    [
+        new("airCell", "m", 0.1, "size of the cells of air"),
+        new("solidSize", "m", 0.1, "size of the tetrahedra"),
+        new("stepSafety", "", 0.5, "part of the longest stable time step that's used"),
+        new("fuelBits", "", 4000, "how many bits the fuel is divided into"),
+        new("dustBits", "", 10000, "how many light particles of debris"),
+        new("couplingEvery", "", 1, "steps of the solid between exchanges with the air"),
+        new("duration", "s", 1, "how much time is calculated"),
+        new("framesPerSecond", "1/s", 30, "how many frames of each second are saved"),
+        new("slice", "m", 0, "thickness of a thin slice of the scene, 0 for all of it"),
+        new("seed", "", 1, "the same seed gives the same run"),
+    ];
+
+    readonly Dictionary<string, double> values = All.ToDictionary(d => d.Name, d => d.Default);
+    readonly HashSet<string> changed = [];
+
+    /// <summary>The dials somebody set, instead of leaving them at the default.</summary>
+    public IReadOnlySet<string> Changed => changed;
+
+    public double SolidSize => values["solidSize"];
+    public double Slice => values["slice"];
+    public int Seed => (int)values["seed"];
+
+    public double this[string name] =>
+        values.TryGetValue(name, out var value) ? value : throw new ArgumentException($"There's no dial called '{name}'");
+
+    public Dials With(string name, double value)
+    {
+        _ = this[name];
+        bool zeroAllowed = name is "slice" or "seed" or "fuelBits" or "dustBits";
+        if (!double.IsFinite(value) || value < 0 || (value == 0 && !zeroAllowed))
+            throw new ArgumentException($"{name} can't be {Text(value)}");
+        if (name == "stepSafety" && value > 1)
+            throw new ArgumentException("stepSafety can't be more than 1, that isn't stable");
+        if (name is "seed" or "fuelBits" or "dustBits" or "couplingEvery" && (value != Math.Floor(value) || value > int.MaxValue))
+            throw new ArgumentException($"{name} has to be a whole number");
+
+        var copy = new Dials();
+        foreach (var (key, old) in values) copy.values[key] = old;
+        copy.changed.UnionWith(changed);
+        copy.values[name] = value;
+        copy.changed.Add(name);
+        return copy;
+    }
+
+    public Dictionary<string, double> ToDictionary() => new(values);
+
+    public static string Text(double value) => value.ToString("G6", CultureInfo.InvariantCulture);
+}

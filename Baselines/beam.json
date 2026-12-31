@@ -1,0 +1,61 @@
+{
+  "Entries": [
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.1,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 1,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Bend of the end": 0.8515185292488703,
+        "Tetrahedra": 240,
+        "Rounds to come to rest": 2854
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.05,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 1,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Bend of the end": 0.8527074565557681,
+        "Tetrahedra": 1920,
+        "Rounds to come to rest": 5492
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.025,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 1,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Bend of the end": 0.8529748210578953,
+        "Tetrahedra": 15360,
+        "Rounds to come to rest": 11017
+      }
+    }
+  ]
+}
