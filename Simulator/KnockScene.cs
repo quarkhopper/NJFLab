@@ -38,7 +38,7 @@ public sealed class KnockScene : IScene
             [
                 new("Speed of the knock", "m/s", speed, Sound),
                 new("Energy that arrives", "%", 100 * stations[1].Squared / (KnockSpeed * KnockSpeed * takes * 3 / 8), 100),
-                new("Ripples behind it", "%", 100 * stations[1].Ripples(takes) / KnockSpeed),
+                new("Ripples behind it", "%", 100 * stations[1].Ripples(takes) / KnockSpeed, 0),
                 new("Tetrahedra", "", solid.Tetrahedra, Settles: false),
                 new("Time step", "µs", solid.Step * 1e6, Settles: false),
             ],

@@ -21,7 +21,11 @@ It is named after Nuclear Jet Fuel (NJF), the Teardown mod that came before it, 
 - The tetrahedra have 10 points. The ones with 4 are far too stiff when they bend.
 - Cracks run between the tetrahedra, and what holds a crack together starts with the force that was there when it let go. So a jagged crack costs as much as the flat one it stands for, without any correction for the elements. `Cracks.cs` says how.
 
+- The air is mass, momentum and energy in cells (`Air.cs`). A shock is about two cells thick, so large cells cut off the top of the pressure.
+
 ## Known limits
+- Far from a bomb, the pressure settles about 12% below the measured one. TNT keeps burning after it goes off, and that isn't in there yet. Look at `blast` again after step 5, and don't raise the energy of the bomb to hide it.
+- Air is still slow: 4 million cells take almost 3 minutes for the 22 ms of `blast`. Walls in the air are only the edges of the scene.
 - Solids only bend and turn a little. A chunk that turns over would get stress from the turning alone. That has to be fixed before step 4 shows anything that flies.
 - Cracks know what they were attached to and nothing else: chunks go through each other. That's for step 6.
 
@@ -68,6 +72,7 @@ The times are goals. Measure, and choose the sizes for each level from that. Sav
 How to read it:
 - The numbers have to settle: each step finer changes them less than the one before.
 - The exact place of each crack doesn't settle, and it doesn't in reality either. The number and sizes of the pieces should.
+- A number that has to disappear, like a difference between directions, has to keep getting smaller itself.
 - If only a smaller `stepSafety` changes the result, the time step is wrong and not the resolution.
 - If it gets worse with only finer air or only finer solids, the exchange between them is the first suspect.
 - If energy appears from nowhere, stop and fix that first.
@@ -96,7 +101,7 @@ Before anything gets blown up:
 ## Steps
 1. The project, the dials, the runner and the ladder, with test 1 as the first thing on it
 2. Solids: tests 1 to 3, first as a slice (the scenes `beam`, `knock` and `pull`)
-3. Air: tests 4 to 6, first as a slice
+3. Air: tests 4 to 6, first as a slice (the scenes `tube`, `blast` and `bounce`)
 4. **One concrete wall, fixed at the edges, and one bomb.** On the ladder. This is where Dan judges if it's going somewhere
 5. Fuel and fire, and drawing them as a volume in Unity
 6. Loose chunks, dust and small debris

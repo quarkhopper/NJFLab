@@ -35,6 +35,7 @@ public sealed class Dials
         foreach (var (name, value) in start) { _ = this[name]; values[name] = value; }
     }
 
+    public double AirCell => values["airCell"];
     public double SolidSize => values["solidSize"];
     public double StepSafety => values["stepSafety"];
     public double Duration => values["duration"];

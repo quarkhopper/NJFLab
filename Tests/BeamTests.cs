@@ -112,6 +112,76 @@ public class EvenPullTests
     public void Evenly_strong_block_takes_the_same_energy() => PullTests.Check(0, 0.05);
 }
 
+public class AirTests
+{
+    static RunResult Run(string scene, params (string, double)[] set)
+    {
+        var found = Scenes.Find(scene);
+        return found.Run(set.Aggregate(found.Standard, (d, s) => d.With(s.Item1, s.Item2)));
+    }
+
+    static void Close(Number n, double part) => Assert.True(Math.Abs(n.Value / n.Exact!.Value - 1) < part, $"{n.Name} is {n.Value} and should be {n.Exact}");
+
+    static void KeepsEnergy(RunResult r) => Assert.Equal(1, r.EnergyOut.Sum(e => e.Joule) / r.EnergyIn, 9);
+
+    [Fact]
+    public void Shock_tube_is_like_the_exact_answer()
+    {
+        var result = Run("tube", ("airCell", 0.0025));
+        Close(result.Numbers[0], 0.003);
+        Close(result.Numbers[1], 0.001);
+        Assert.InRange(result.Numbers[2].Value, 0, 0.2);
+        KeepsEnergy(result);
+    }
+
+    [Fact]
+    public void Shock_bounces_off_a_wall()
+    {
+        var result = Run("bounce", ("airCell", 0.005));
+        Close(result.Numbers[0], 0.005);
+        Close(result.Numbers[1], 0.01);
+        KeepsEnergy(result);
+    }
+
+    [Fact]
+    public void Blast_is_like_the_measured_ones()
+    {
+        var result = Run("blast", ("airCell", 0.1), ("slice", 1));
+        foreach (var n in result.Numbers.Where(n => n.Exact > 0)) Close(n, n.Unit == "ms" ? 0.05 : 0.3); // the top is cut off with cells this large
+        KeepsEnergy(result);
+    }
+
+    [Fact]
+    public void The_curves_are_those_of_Kingery_and_Bulmash()
+    {
+        // The curve they're a version of, for 1 m/kg^(1/3): U = -0.2144, and that in the polynomial of figure 4 in the paper
+        double u = -0.214362789151;
+        double[] c = [2.611368669, -1.69012801396, 0.00804973591951, 0.336743114941, -0.00516226351334, -0.0809228619858, -0.00478507266747, 0.00793030472242, 0.0007684469735];
+        double kilopascal = Math.Pow(10, c.Reverse().Aggregate(0.0, (sum, x) => sum * u + x));
+        Assert.InRange(Run("blast", ("airCell", 0.8), ("slice", 1)).Numbers[0].Exact!.Value / kilopascal, 0.99, 1.01);
+    }
+
+    /// <summary>The same in every direction, and still air stays exactly still.</summary>
+    [Fact]
+    public void Does_not_care_about_directions()
+    {
+        Edge[] walls = [Edge.Wall, Edge.Wall, Edge.Wall];
+        var air = new Air(12, 12, 12, 0.1, walls, walls);
+        air.Add(3, 3, 3, 1, 1e6);
+        for (int i = 0; i < 6; i++) air.Advance(0.5, 1);
+        for (int a = 0; a < 12; a++)
+            for (int b = 0; b < 12; b++)
+            {
+                Assert.Equal(1, air[a, b, 5].Pressure / air[b, 5, a].Pressure, 9);
+                Assert.Equal(1, air[a, b, 5].Pressure / air[5, a, b].Pressure, 9);
+            }
+        var calm = new Air(12, 12, 1, 0.1, walls, walls, round: true);
+        for (int i = 0; i < 6; i++) calm.Advance(0.5, 1);
+        Assert.Equal(Gas.Still.Pressure, calm[0, 5, 0].Pressure, 6);
+        Assert.Equal(default, calm[0, 5, 0].Speed);
+    }
+}
+
 public class FrameTests
 {
     [Fact]

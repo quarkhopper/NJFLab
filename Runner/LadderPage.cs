@@ -51,6 +51,14 @@ public static class LadderPage
         for (int m = 0; m < climb.Rungs[0].Result.Pictures.Count; m++)
         {
             var pictures = climb.Rungs.Select(r => r.Result.Pictures[m]).ToList();
+            if (pictures[0].Map is { } map)
+            {
+                html.Append($"<h3>{Safe(pictures[0].Moment)}: {Safe(map.Scale)}</h3><div class=row>");
+                for (int r = 0; r < pictures.Count; r++)
+                    html.Append($"<figure><img src='{Image(pictures[r].Map!)}' alt='The scene at {Safe(climb.Label(climb.Rungs[r]))}'><figcaption>{Safe(climb.Label(climb.Rungs[r]))}</figcaption></figure>");
+                html.Append("</div>");
+                continue;
+            }
             var all = pictures.SelectMany(p => p.Lines).SelectMany(l => l).ToList();
             double x0 = all.Min(p => p.X), x1 = all.Max(p => p.X), y0 = all.Min(p => p.Y), y1 = all.Max(p => p.Y);
             double edge = (x1 - x0) * 0.02;
@@ -77,7 +85,7 @@ public static class LadderPage
             if (first.Exact != null)
             {
                 Row("— exact answer", first.Unit, r => Dials.Text(r.Result.Numbers.First(n => n.Name == first.Name).Exact!.Value));
-                Row("— difference", "%", r => { var n = r.Result.Numbers.First(n => n.Name == first.Name); return Change(n.Value, n.Exact!.Value); });
+                if (first.Exact != 0) Row("— difference", "%", r => { var n = r.Result.Numbers.First(n => n.Name == first.Name); return Change(n.Value, n.Exact!.Value); });
             }
             if (before != null && first.Settles)
                 Row("— change since the kept ladder", "%", r => before.Find(r.Dials, first.Name) is { } old ? Change(r.Result.Numbers.First(n => n.Name == first.Name).Value, old) : "not known");
@@ -96,6 +104,28 @@ public static class LadderPage
         }
     }
 
+    /// <summary>A picture that's in the page itself, from light to dark blue. It's a BMP, because that's the least work.</summary>
+    static string Image(Map map)
+    {
+        int row = (map.Wide + 3) / 4 * 4, start = 14 + 40 + 1024;
+        var bytes = new byte[start + row * map.High];
+        using var to = new BinaryWriter(new MemoryStream(bytes));
+        to.Write("BM"u8); to.Write(bytes.Length); to.Write(0); to.Write(start);
+        to.Write(40); to.Write(map.Wide); to.Write(map.High); to.Write((short)1); to.Write((short)8);
+        for (int i = 0; i < 6; i++) to.Write(0);
+        (int R, int G, int B)[] blues = [(255, 255, 255), (0xb6, 0xd5, 0xf8), (0x51, 0x9c, 0xed), (0x23, 0x70, 0xcd), (0x0e, 0x3d, 0x7e)];
+        for (int i = 0; i < 256; i++)
+        {
+            double at = i / 255.0 * (blues.Length - 1);
+            int n = Math.Min((int)at, blues.Length - 2);
+            var (a, b) = (blues[n], blues[n + 1]);
+            to.Write((byte)(a.B + (at - n) * (b.B - a.B))); to.Write((byte)(a.G + (at - n) * (b.G - a.G))); to.Write((byte)(a.R + (at - n) * (b.R - a.R))); to.Write((byte)0);
+        }
+        for (int y = 0; y < map.High; y++)
+            for (int x = 0; x < map.Wide; x++) bytes[start + y * row + x] = (byte)(255 * map.Values[y * map.Wide + x]);
+        return "data:image/bmp;base64," + Convert.ToBase64String(bytes);
+    }
+
     static string Change(double now, double then) => (100 * (now / then - 1)).ToString("+0.0000;-0.0000;0", CultureInfo.InvariantCulture);
 
     static void Chart(StringBuilder html, Climb climb, string name, string unit, double[] values, double? exact)
@@ -112,7 +142,7 @@ public static class LadderPage
 
         html.Append($"<figure><figcaption>{Safe(name)}{(unit == "" ? "" : $" ({unit})")}</figcaption><svg class=chart viewBox='0 0 380 180' role=img aria-label='{Safe(name)}, the numbers are in the table'>");
         for (double t = Math.Ceiling(low / tick); t * tick <= high; t++)
-            html.Append($"<line class=grid x1={left} x2={right} y1={N(Y(t * tick))} y2={N(Y(t * tick))} /><text x={left - 8} y={N(Y(t * tick) + 4)} text-anchor=end>{Dials.Text(t * tick)}</text>");
+            html.Append($"<line class=grid x1={left} x2={right} y1={N(Y(t * tick))} y2={N(Y(t * tick))} /><text x={left - 8} y={N(Y(t * tick) + 4)} text-anchor=end>{Dials.Text(t * tick + 0.0)}</text>");
         if (exact is { } known)
             html.Append($"<line class=exact x1={left} x2={right} y1={N(Y(known))} y2={N(Y(known))} /><text x={left} y=12>- - exact: {Dials.Text(known)}</text>");
         html.Append($"<polyline class=line points='{string.Join(' ', values.Select((v, i) => $"{N(X(i))},{N(Y(v))}"))}'/>");
@@ -140,7 +170,7 @@ public static class LadderPage
         .verdicts{list-style:none;padding:0}.good{color:var(--good)}.wrong{color:var(--wrong)}
         .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
         figure{margin:0;padding:12px;background:var(--card);border-radius:8px}figcaption{font-size:14px}
-        svg{display:block;width:100%}
+        svg,img{display:block;width:100%}img{image-rendering:pixelated}
         .mesh{fill:none;stroke:var(--ink);stroke-width:.8px;vector-effect:non-scaling-stroke}
         .chart text{font-size:12px;fill:var(--ink2);font-variant-numeric:tabular-nums}
         .grid{stroke:var(--grid)}.exact{stroke:var(--ink2);stroke-width:1.5;stroke-dasharray:6 4}

@@ -57,6 +57,13 @@ public static class Ladder
         foreach (var first in climb.Rungs[0].Result.Numbers.Where(n => n.Settles))
         {
             var values = climb.Values(first.Name);
+            if (first.Exact == 0 && climb.Title != "stepSafety")
+            {
+                // How much it changes says nothing about a number that has to disappear, only how much is left of it
+                verdicts.Add(new(Shrinks([.. values.Select(v => Math.Abs(v.Value))], 0),
+                    $"{first.Name}: has to go to zero, and is {string.Join(", then ", values.Select(v => $"{Dials.Text(v.Value)} {v.Unit}"))}"));
+                continue;
+            }
             double size = values.Max(v => Math.Abs(v.Value));
             var steps = values.Zip(values.Skip(1), (a, b) => Math.Abs(b.Value - a.Value)).ToArray();
             verdicts.Add(new(Shrinks(steps, size * first.Enough),

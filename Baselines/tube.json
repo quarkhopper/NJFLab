@@ -1,0 +1,130 @@
+{
+  "Entries": [
+    {
+      "Dials": {
+        "airCell": 0.01,
+        "solidSize": 0.1,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.0006,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the shock": 557.280803882583,
+        "Pressure behind it": 30.293888384400333,
+        "Average difference in density": 0.5123081541041056,
+        "Cells": 100,
+        "Steps": 83
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.005,
+        "solidSize": 0.1,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.0006,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the shock": 555.9091623019252,
+        "Pressure behind it": 30.323762348455183,
+        "Average difference in density": 0.2757746244896369,
+        "Cells": 200,
+        "Steps": 166
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.0025,
+        "solidSize": 0.1,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.0006,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the shock": 554.7872842944639,
+        "Pressure behind it": 30.30928773241543,
+        "Average difference in density": 0.14310566942672429,
+        "Cells": 400,
+        "Steps": 334
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.01,
+        "solidSize": 0.1,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.0006,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the shock": 557.280803882583,
+        "Pressure behind it": 30.293888384400333,
+        "Average difference in density": 0.5123081541041056,
+        "Cells": 100,
+        "Steps": 83
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.01,
+        "solidSize": 0.1,
+        "stepSafety": 0.25,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.0006,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the shock": 555.9847018112165,
+        "Pressure behind it": 30.346037819406927,
+        "Average difference in density": 0.48765016229787883,
+        "Cells": 100,
+        "Steps": 165
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.01,
+        "solidSize": 0.1,
+        "stepSafety": 0.125,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.0006,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the shock": 555.8372817764148,
+        "Pressure behind it": 30.35012652480416,
+        "Average difference in density": 0.4806379620535598,
+        "Cells": 100,
+        "Steps": 331
+      }
+    }
+  ]
+}

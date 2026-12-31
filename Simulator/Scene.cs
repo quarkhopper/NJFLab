@@ -8,7 +8,10 @@ namespace NJFLab.Simulator;
 public sealed record Number(string Name, string Unit, double Value, double? Exact = null, bool Settles = true, double Enough = 5e-4);
 
 /// <summary>Lines to draw: what the scene looks like at one moment, in meters, seen from the side.</summary>
-public sealed record Picture(string Moment, IReadOnlyList<(double X, double Y)[]> Lines);
+public sealed record Picture(string Moment, IReadOnlyList<(double X, double Y)[]> Lines, Map? Map = null);
+
+/// <summary>How much there is of something at each place, from 0 to 1, row by row from the bottom. <paramref name="Scale"/> says what that means.</summary>
+public sealed record Map(int Wide, int High, float[] Values, string Scale);
 
 public sealed record RunResult(
     IReadOnlyList<Number> Numbers,
@@ -30,7 +33,7 @@ public interface IScene
 
 public static class Scenes
 {
-    public static readonly IScene[] All = [new BeamScene(), new KnockScene(), new PullScene()];
+    public static readonly IScene[] All = [new BeamScene(), new KnockScene(), new PullScene(), new TubeScene(), new BounceScene(), new BlastScene()];
 
     public static IScene Find(string name) =>
         All.FirstOrDefault(s => s.Name == name)

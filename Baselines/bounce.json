@@ -1,0 +1,124 @@
+{
+  "Entries": [
+    {
+      "Dials": {
+        "airCell": 0.02,
+        "solidSize": 0.1,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.003,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Pressure on the wall": 2221.699191645034,
+        "Speed of the bounced shock": 368.3835694967381,
+        "Cells": 100,
+        "Steps": 302
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.01,
+        "solidSize": 0.1,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.003,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Pressure on the wall": 2239.859951898998,
+        "Speed of the bounced shock": 364.1966687248827,
+        "Cells": 200,
+        "Steps": 602
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.005,
+        "solidSize": 0.1,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.003,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Pressure on the wall": 2240.636997713279,
+        "Speed of the bounced shock": 361.201656168802,
+        "Cells": 400,
+        "Steps": 1203
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.02,
+        "solidSize": 0.1,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.003,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Pressure on the wall": 2221.699191645034,
+        "Speed of the bounced shock": 368.3835694967381,
+        "Cells": 100,
+        "Steps": 302
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.02,
+        "solidSize": 0.1,
+        "stepSafety": 0.25,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.003,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Pressure on the wall": 2223.939286040941,
+        "Speed of the bounced shock": 368.29539958857634,
+        "Cells": 100,
+        "Steps": 603
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.02,
+        "solidSize": 0.1,
+        "stepSafety": 0.125,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.003,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Pressure on the wall": 2224.6492271497777,
+        "Speed of the bounced shock": 368.26804332483994,
+        "Cells": 100,
+        "Steps": 1205
+      }
+    }
+  ]
+}
