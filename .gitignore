@@ -1,0 +1,30 @@
+# Calculated frames and ladder pages: huge, and can be calculated again
+/Runs/
+
+# C#
+bin/
+obj/
+*.user
+.vs/
+TestResults/
+
+# Unity (Viewer/)
+/Viewer/[Ll]ibrary/
+/Viewer/[Tt]emp/
+/Viewer/[Ll]ogs/
+/Viewer/[Uu]ser[Ss]ettings/
+/Viewer/[Bb]uild/
+/Viewer/[Bb]uilds/
+/Viewer/[Mm]emoryCaptures/
+/Viewer/[Rr]ecordings/
+/Viewer/*.csproj
+/Viewer/*.sln
+/Viewer/*.slnx
+/Viewer/.vsconfig
+/Viewer/.utmp/
+
+# Editors and system
+.idea/
+.DS_Store
+Thumbs.db
+.claude/settings.local.json
