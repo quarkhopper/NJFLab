@@ -18,6 +18,12 @@ It is named after Nuclear Jet Fuel (NJF), the Teardown mod that came before it, 
 - Solids: finite elements, small irregular tetrahedra. They split where the material can't take more. Chunks that fly freely become rigid bodies.
 - First a version on the processor that's easy to check. The one on the graphics card has to give the same results.
 - Models come in as GLB (glTFast).
+- The tetrahedra have 10 points. The ones with 4 are far too stiff when they bend.
+- Cracks run between the tetrahedra, and what holds a crack together starts with the force that was there when it let go. So a jagged crack costs as much as the flat one it stands for, without any correction for the elements. `Cracks.cs` says how.
+
+## Known limits
+- Solids only bend and turn a little. A chunk that turns over would get stress from the turning alone. That has to be fixed before step 4 shows anything that flies.
+- Cracks know what they were attached to and nothing else: chunks go through each other. That's for step 6.
 
 ## Resolution
 ### The dials
@@ -75,7 +81,7 @@ From this folder. Ladder pages go in `Runs/` (not in git), the kept numbers in `
 |---|---|
 | `dotnet test Tests -c Release` | The tests with a known answer |
 | `dotnet run --project Runner -c Release -- ladder beam` | A ladder. `--rungs 4` climbs higher, `--keep` keeps the numbers if they're good |
-| `dotnet run --project Runner -c Release -- run beam --solidSize 0.05` | One run. Any dial can be set like that |
+| `dotnet run --project Runner -c Release -- run beam --solidSize 0.05` | One run, that saves its frames in `Runs/`. Any dial can be set like that |
 | `dotnet run --project Runner -c Release -- dials` | Lists the dials. `scenes` lists the scenes |
 
 ## Tests with a known answer
@@ -89,7 +95,7 @@ Before anything gets blown up:
 
 ## Steps
 1. The project, the dials, the runner and the ladder, with test 1 as the first thing on it
-2. Solids: tests 1 to 3, first as a slice
+2. Solids: tests 1 to 3, first as a slice (the scenes `beam`, `knock` and `pull`)
 3. Air: tests 4 to 6, first as a slice
 4. **One concrete wall, fixed at the edges, and one bomb.** On the ladder. This is where Dan judges if it's going somewhere
 5. Fuel and fire, and drawing them as a volume in Unity
@@ -98,6 +104,12 @@ Before anything gets blown up:
 8. More materials: steel that bends and tears, wood, glass
 
 Don't start a step before the one before it holds on the ladder.
+
+## Not decided yet
+- How the simulator gets on the graphics card: compute shaders in Unity, or a C# library that works without it. Decide that when the version on the processor is right
+- How the air and thin walls meet: the walls can be thinner than a cell
+- How glass breaks, since its crack zone is far too small to calculate
+- Which models to import first
 
 ## Working with Dan
 - He judges the look, and wants to test quickly. Give him something to look at early, and say what's proven and what isn't.

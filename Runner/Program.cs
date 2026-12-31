@@ -4,7 +4,7 @@ using NJFLab.Runner;
 using NJFLab.Simulator;
 
 const string Help = """
-    run <scene> [--dial value ...]      calculates a scene once
+    run <scene> [--dial value ...]      calculates a scene once, and saves the frames if it moves
     ladder <scene> [--dial value ...]   calculates it finer and finer, and makes a page of that
         --rungs 3     how many resolutions, each half the size of the one before. The dials you give are the coarsest
         --keep        if it's good, keep these numbers in Baselines to compare the next ladder with
@@ -39,11 +39,18 @@ static int Run(string[] args)
 {
     var (scene, dials, _, _) = Read(args, ladder: false);
     var clock = System.Diagnostics.Stopwatch.StartNew();
-    var result = scene.Run(dials);
+    string frames = Path.Combine(Root(), "Runs", scene.Name, "run-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Environment.ProcessId);
+    int saved = 0;
+    var result = scene.Run(dials, frame =>
+    {
+        Directory.CreateDirectory(frames);
+        frame.Save(Path.Combine(frames, $"{saved++:00000}.njf"));
+    });
     foreach (var n in result.Numbers)
         Console.WriteLine($"{n.Name}: {Dials.Text(n.Value)} {n.Unit}{(n.Exact is { } exact ? $" (exact: {Dials.Text(exact)})" : "")}");
     Console.WriteLine($"Energy: {Dials.Text(result.EnergyIn)} J went in. {string.Join(", ", result.EnergyOut.Select(e => $"{e.Where}: {Dials.Text(e.Joule)} J"))}");
     foreach (string note in result.Notes) Console.WriteLine($"Note: {note}");
+    if (saved > 0) Console.WriteLine($"{saved} frames in {frames}");
     Console.WriteLine($"Took {clock.Elapsed.TotalSeconds:0.0} s");
     return 0;
 }
@@ -56,7 +63,7 @@ static int Climb(string[] args)
     string root = Root(), baseline = Path.Combine(root, "Baselines", scene.Name + ".json");
     var before = File.Exists(baseline) ? JsonSerializer.Deserialize<Baseline>(File.ReadAllText(baseline)) : null;
     var now = Baseline.Of(climbs);
-    string folder = Path.Combine(root, "Runs", scene.Name, "ladder-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture));
+    string folder = Path.Combine(root, "Runs", scene.Name, "ladder-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Environment.ProcessId);
     Directory.CreateDirectory(folder);
     string page = Path.Combine(folder, "index.html"), numbers = JsonSerializer.Serialize(now, new JsonSerializerOptions { WriteIndented = true });
     File.WriteAllText(page, LadderPage.Make(scene, dials, climbs, skipped, before));
@@ -82,7 +89,7 @@ static (IScene Scene, Dials Dials, int Rungs, bool Keep) Read(string[] args, boo
 {
     if (args.Length < 2) throw new ArgumentException("Which scene? 'scenes' lists them");
     var scene = Scenes.Find(args[1]);
-    var dials = new Dials();
+    var dials = scene.Standard;
     int rungs = 3;
     bool keep = false;
     for (int i = 2; i < args.Length; i++)

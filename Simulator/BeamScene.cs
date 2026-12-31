@@ -11,7 +11,9 @@ public sealed class BeamScene : IScene
     public string What => $"A concrete beam of {Length} m long and {Height} x {FullWidth} m thick, fixed on the left, with {FullLoad} N pulling down the right end";
     public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "solidSize", "slice", "seed" };
 
-    public RunResult Run(Dials dials)
+    public Dials Standard { get; } = new();
+
+    public RunResult Run(Dials dials, Action<Frame>? save = null)
     {
         double width = dials.Slice > 0 ? Math.Min(dials.Slice, FullWidth) : FullWidth;
         double load = FullLoad * width / FullWidth; // a slice carries its own part of the load

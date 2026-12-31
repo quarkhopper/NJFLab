@@ -1,0 +1,136 @@
+{
+  "Entries": [
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.1,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.02,
+        "framesPerSecond": 2500,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Strength": 3.0467091293695314,
+        "Energy of the crack": 100.95404712275922,
+        "Pieces": 2,
+        "Tetrahedra": 18,
+        "Sides that let go": 2,
+        "Time step": 1.7765146280011546
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.05,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.02,
+        "framesPerSecond": 2500,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Strength": 3.0389249319410814,
+        "Energy of the crack": 102.89660518667685,
+        "Pieces": 2,
+        "Tetrahedra": 144,
+        "Sides that let go": 33,
+        "Time step": 0.7073324813357863
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.025,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.02,
+        "framesPerSecond": 2500,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Strength": 3.0315656790582604,
+        "Energy of the crack": 100.89231392576224,
+        "Pieces": 2,
+        "Tetrahedra": 1152,
+        "Sides that let go": 135,
+        "Time step": 0.24886289283510654
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.1,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.02,
+        "framesPerSecond": 2500,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Strength": 3.0467091293695314,
+        "Energy of the crack": 100.95404712275922,
+        "Pieces": 2,
+        "Tetrahedra": 18,
+        "Sides that let go": 2,
+        "Time step": 1.7765146280011546
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.1,
+        "stepSafety": 0.25,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.02,
+        "framesPerSecond": 2500,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Strength": 3.0464975868665025,
+        "Energy of the crack": 100.9458724950074,
+        "Pieces": 2,
+        "Tetrahedra": 18,
+        "Sides that let go": 2,
+        "Time step": 0.8882573140005773
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.1,
+        "stepSafety": 0.125,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.02,
+        "framesPerSecond": 2500,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Strength": 3.0464557099303713,
+        "Energy of the crack": 100.94295971946181,
+        "Pieces": 2,
+        "Tetrahedra": 18,
+        "Sides that let go": 2,
+        "Time step": 0.44412865700028864
+      }
+    }
+  ]
+}

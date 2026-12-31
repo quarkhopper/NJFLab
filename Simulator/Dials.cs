@@ -27,7 +27,18 @@ public sealed class Dials
     /// <summary>The dials somebody set, instead of leaving them at the default.</summary>
     public IReadOnlySet<string> Changed => changed;
 
+    public Dials() { }
+
+    /// <summary>Other values to start from, for one scene. These don't count as changed.</summary>
+    public Dials(params (string Name, double Value)[] start)
+    {
+        foreach (var (name, value) in start) { _ = this[name]; values[name] = value; }
+    }
+
     public double SolidSize => values["solidSize"];
+    public double StepSafety => values["stepSafety"];
+    public double Duration => values["duration"];
+    public double FramesPerSecond => values["framesPerSecond"];
     public double Slice => values["slice"];
     public int Seed => (int)values["seed"];
 

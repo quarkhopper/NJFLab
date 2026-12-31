@@ -59,15 +59,15 @@ public static class Ladder
             var values = climb.Values(first.Name);
             double size = values.Max(v => Math.Abs(v.Value));
             var steps = values.Zip(values.Skip(1), (a, b) => Math.Abs(b.Value - a.Value)).ToArray();
-            verdicts.Add(new(Shrinks(steps, size * 1e-7),
+            verdicts.Add(new(Shrinks(steps, size * first.Enough),
                 $"{first.Name}: each step finer changes it by {string.Join(", then ", steps.Select(s => Percent(s / size)))}"));
-            if (first.Exact == null) continue;
+            if (first.Exact == null || climb.Title == "stepSafety") continue; // a shorter step doesn't make up for large tetrahedra
             var off = values.Select(v => Math.Abs(v.Value / v.Exact!.Value - 1)).ToArray();
-            verdicts.Add(new(Shrinks(off, 0),
-                $"{first.Name}: the difference with the exact answer is {string.Join(", then ", off.Select(Percent))}"));
+            verdicts.Add(new(Shrinks(off, first.Enough),
+                $"{first.Name}: the difference with the exact answer is {string.Join(", then ", off.Select(Percent))} (below {Percent(first.Enough)} is close enough)"));
         }
         double lost = climb.Rungs.Max(EnergyOff);
-        verdicts.Add(new(lost < 1e-4, $"Energy: at most {Percent(lost)} of what went in is missing or came from nowhere"));
+        verdicts.Add(new(lost < 1e-6, $"Energy: at most {Percent(lost)} of what went in is missing or came from nowhere"));
         return verdicts;
     }
 

@@ -1,0 +1,130 @@
+{
+  "Entries": [
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.05,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.0012,
+        "framesPerSecond": 25000,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the knock": 3508.7673724086053,
+        "Energy that arrives": 98.88431980875757,
+        "Ripples behind it": 7.241141125291175,
+        "Tetrahedra": 480,
+        "Time step": 1.0184751145277626
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.025,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.0012,
+        "framesPerSecond": 25000,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the knock": 3524.1518123129626,
+        "Energy that arrives": 99.51065541625192,
+        "Ripples behind it": 2.7374782426947712,
+        "Tetrahedra": 3840,
+        "Time step": 0.2766108177311271
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.0125,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.0012,
+        "framesPerSecond": 25000,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the knock": 3528.8641726932437,
+        "Energy that arrives": 99.85101634089715,
+        "Ripples behind it": 1.261509231306579,
+        "Tetrahedra": 30720,
+        "Time step": 0.09051565361806449
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.05,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.0012,
+        "framesPerSecond": 25000,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the knock": 3508.7673724086053,
+        "Energy that arrives": 98.88431980875757,
+        "Ripples behind it": 7.241141125291175,
+        "Tetrahedra": 480,
+        "Time step": 1.0184751145277626
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.05,
+        "stepSafety": 0.25,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.0012,
+        "framesPerSecond": 25000,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the knock": 3508.700826249152,
+        "Energy that arrives": 98.88415176166752,
+        "Ripples behind it": 7.389264101532894,
+        "Tetrahedra": 480,
+        "Time step": 0.5092375572638813
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.05,
+        "stepSafety": 0.125,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 1,
+        "duration": 0.0012,
+        "framesPerSecond": 25000,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the knock": 3508.6865946239996,
+        "Energy that arrives": 98.88410849802752,
+        "Ripples behind it": 7.371444498499726,
+        "Tetrahedra": 480,
+        "Time step": 0.25461877863194066
+      }
+    }
+  ]
+}

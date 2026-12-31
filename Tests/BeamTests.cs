@@ -74,6 +74,63 @@ public class SolidTests
     }
 }
 
+/// <summary>The scenes that move, each in a class of its own so they're tested at the same time.</summary>
+public class KnockTests
+{
+    [Fact]
+    public void Travels_at_the_speed_of_sound()
+    {
+        var scene = Scenes.Find("knock");
+        var result = scene.Run(scene.Standard.With("solidSize", 0.025).With("slice", 0.025));
+        Assert.InRange(result.Numbers[0].Value / result.Numbers[0].Exact!.Value, 0.995, 1.005);
+        Assert.Equal(1, result.EnergyOut.Sum(e => e.Joule) / result.EnergyIn, 6);
+    }
+}
+
+public class PullTests
+{
+    [Theory]
+    [InlineData(0.05, 0.1), InlineData(0.05, 0.05)]
+    public void Breaks_at_its_strength_with_the_right_energy(double stronger, double size) => Check(stronger, size);
+
+    internal static void Check(double stronger, double size)
+    {
+        var scene = new PullScene(stronger);
+        var result = scene.Run(scene.Standard.With("solidSize", size).With("slice", 0.05).With("duration", 0.01));
+        var by = result.Numbers.ToDictionary(n => n.Name);
+        Assert.InRange(by["Strength"].Value, 2.95, 3.1);
+        Assert.InRange(by["Energy of the crack"].Value, 95, 106);
+        Assert.Equal(2, by["Pieces"].Value);
+        Assert.Equal(1, result.EnergyOut.Sum(e => e.Joule) / result.EnergyIn, 6);
+    }
+}
+
+public class EvenPullTests
+{
+    /// <summary>It lets go nearly everywhere at once, and still only the one real crack may cost anything.</summary>
+    [Fact]
+    public void Evenly_strong_block_takes_the_same_energy() => PullTests.Check(0, 0.05);
+}
+
+public class FrameTests
+{
+    [Fact]
+    public void Comes_back_from_a_file_the_same()
+    {
+        string file = Path.GetTempFileName();
+        try
+        {
+            var frame = new Frame(0.25, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [0, 1, 2, 3]);
+            frame.Save(file);
+            var back = Frame.Load(file);
+            Assert.Equal(frame.Time, back.Time);
+            Assert.Equal(frame.Points, back.Points);
+            Assert.Equal(frame.Tets, back.Tets);
+        }
+        finally { File.Delete(file); }
+    }
+}
+
 public class DialTests
 {
     [Fact]
