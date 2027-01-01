@@ -11,8 +11,8 @@ cbuffer Values : register(b0)
     float Heat, Needs, SootBefore, SootAfter, SootBurns, Backscatter;
     int WideX, WideY, WideZ, NarrowX, NarrowY, NarrowZ, Turn;
     float Sign;
-    int Second, Lifts, Axis, Watch, Drops;
-    float Seconds;
+    int Second, Lifts, Axis, Places, Drops;
+    float Seconds, Depth;  // how thick a layer of cells is, if there's only one
 };
 
 static const float G = 1.4, StillDensity = 1.225, StillPressure = 101325, Cold = 288.15;
@@ -45,7 +45,7 @@ float Oxygen(float4 a, float4 b, float soot) { return OxygenInAir * (a.x - b.y) 
 
 // ---------------------------------------------------------------- what flows between the cells
 
-struct Gas { float d; float3 v; float p; float4 rest; bool wall; }; // the first speed is along the axis
+struct Gas { float d; float3 v; float p; float4 rest; bool wall, leaves; }; // the first speed is along the axis
 struct Flow { float d; float3 v; float e; float4 rest; };
 
 float3 Turned(float3 v, int axis) { return axis == 0 ? v : axis == 1 ? v.yzx : v.zxy; }
@@ -61,6 +61,7 @@ Gas Get(int3 at, int axis)
     int i = Index(at);
     Gas g;
     g.wall = Covered[i] != 0;
+    g.leaves = past && edge == 2;
     if (past && edge == 2)
     {
         g.d = StillDensity; g.v = 0; g.p = StillPressure / Slow; g.rest = 0;
@@ -120,7 +121,7 @@ Flow Between(Gas a, Gas b, Gas c, Gas d)
     if (b.wall) { f.v.x = Against(r.d, -r.v.x, r.p); return f; }
     if (c.wall) { f.v.x = Against(l.d, l.v.x, l.p); return f; }
 
-    float cl = sqrt(G * l.p / l.d), cr = sqrt(G * r.p / r.d), z = min(1, max(length(l.v) / cl, length(r.v) / cr));
+    float cl = sqrt(G * l.p / l.d), cr = sqrt(G * r.p / r.d), z = b.leaves || c.leaves ? 1 : min(1, max(length(l.v) / cl, length(r.v) / cr));
     float3 sum = l.v + r.v, apart = z * (l.v - r.v);
     l.v = (sum + apart) / 2;
     r.v = (sum - apart) / 2;
@@ -165,13 +166,14 @@ void Go(int3 at : SV_DispatchThreadID, uint3 group : SV_GroupID, uint n : SV_Gro
             float moreC = 0;
             [unroll] for (int axis = 0; axis < 3; axis++)
             {
+                int place = at[axis], length = axis == 0 ? Wide : axis == 1 ? High : Deep;
+                if (length == 1) continue;
                 int3 one = int3(axis == 0, axis == 1, axis == 2);
                 Gas g0 = Get(at - 2 * one, axis), g1 = Get(at - one, axis), g2 = Get(at, axis), g3 = Get(at + one, axis), g4 = Get(at + 2 * one, axis);
                 Flow low = Between(g0, g1, g2, g3), high = Between(g1, g2, g3, g4);
                 moreA += float4(low.d - high.d, Back(low.v - high.v, axis));
                 moreB += float4(low.e - high.e, low.rest.xyz - high.rest.xyz);
                 moreC += low.rest.w - high.rest.w;
-                int place = at[axis], length = axis == 0 ? Wide : axis == 1 ? High : Deep;
                 if (place == 0) shared1[n] -= low.e + low.rest.z;
                 if (place == length - 1) shared1[n] += high.e + high.rest.z;
             }
@@ -194,12 +196,12 @@ void Go(int3 at : SV_DispatchThreadID, uint3 group : SV_GroupID, uint n : SV_Gro
     if (n > 0) return;
     float left = 0;
     for (int k = 0; k < 256; k++) left += shared1[k];
-    Books[group.x + (Wide + 7) / 8 * (group.y + (High + 7) / 8 * group.z)] += left * Step / 2 * Cell * Cell;
+    Books[group.x + (Wide + 7) / 8 * (group.y + (High + 7) / 8 * group.z)] += left * Step / 2 * Cell * Depth; // through the sides in z that's the same, because there are none in a thin scene
 }
 
 // ---------------------------------------------------------------- how long a step can be
 
-// The fastest wave, the square of the wind, how far off the pressure is, how fast light cools a cell (1/s), if something went wrong, and the pressure that's watched
+// The fastest wave, the square of the wind, how far off the pressure is, how fast light cools a cell (1/s), and if something went wrong
 RWStructuredBuffer<uint> Stats : register(u4);
 
 [numthreads(8, 8, 4)]
@@ -213,9 +215,8 @@ void Look(int3 at : SV_DispatchThreadID, uint n : SV_GroupIndex)
         float3 v = abs(a.yzw / a.x);
         float pressure = (G - 1) * (B[i].x - Moving(a));
         bool good = pressure > 0 && a.x > 0;
-        if (good) shared4[n] = float4(v.x + v.y + v.z + 3 * sqrt(G * pressure / a.x), dot(v, v), abs(pressure * Slow / StillPressure - 1), 0);
+        if (good) shared4[n] = float4(dot(v + sqrt(G * pressure / a.x), int3(Wide > 1, High > 1, Deep > 1)), dot(v, v), abs(pressure * Slow / StillPressure - 1), 0);
         else shared4[n] = float4(0, 0, 0, 1);
-        if (i == Watch) Stats[5] = asuint(pressure * Slow);
     }
     GroupMemoryBarrierWithGroupSync();
     if (n > 0) return;
@@ -225,6 +226,18 @@ void Look(int3 at : SV_DispatchThreadID, uint n : SV_GroupIndex)
     InterlockedMax(Stats[1], asuint(most.y));
     InterlockedMax(Stats[2], asuint(most.z));
     InterlockedMax(Stats[4], asuint(most.w));
+}
+
+// The pressure in a few cells
+StructuredBuffer<int> Cells : register(t4);
+RWStructuredBuffer<float> Pressures : register(u4);
+
+[numthreads(8, 1, 1)]
+void Measure(uint id : SV_DispatchThreadID)
+{
+    if (id >= (uint)Places) return;
+    int i = Cells[id];
+    Pressures[id] = Slow * (G - 1) * (B[i].x - Moving(A[i]));
 }
 
 // Slower sound: takes a part of the heat out
@@ -243,7 +256,7 @@ void Divide(int3 at : SV_DispatchThreadID, uint3 group : SV_GroupID, uint n : SV
     if (n > 0) return;
     float sum = 0;
     for (int k = 0; k < 256; k++) sum += shared1[k];
-    Books[3 * Groups + group.x + (Wide + 7) / 8 * (group.y + (High + 7) / 8 * group.z)] += sum * Cell * Cell * Cell;
+    Books[3 * Groups + group.x + (Wide + 7) / 8 * (group.y + (High + 7) / 8 * group.z)] += sum * Cell * Cell * Depth;
 }
 
 // ---------------------------------------------------------------- small eddies

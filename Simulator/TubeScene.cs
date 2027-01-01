@@ -8,13 +8,13 @@ public sealed class TubeScene : IScene
 
     public string Name => "tube";
     public string What => $"A closed tube of {Length} m, with 1 bar on the left of a sheet and 0.1 bar on the right. The sheet disappears";
-    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "stepSafety", "duration" };
+    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "graphics", "stepSafety", "duration" };
     public Dials Standard { get; } = new(("airCell", 0.01), ("duration", 0.0006));
 
     public RunResult Run(Dials dials, Action<Frame>? save = null)
     {
         int cells = (int)Math.Round(Length / dials.AirCell);
-        var air = new Air(cells, 1, 1, Length / cells, [Edge.Wall, Edge.Wall, Edge.Wall], [Edge.Wall, Edge.Wall, Edge.Wall]);
+        var air = new Air(cells, 1, 1, Length / cells, [Edge.Wall, Edge.Wall, Edge.Wall], [Edge.Wall, Edge.Wall, Edge.Wall]) { OnGraphics = dials.OnGraphics };
         air.Fill((x, y, z) => air.Middle(x, y, z).X < Sheet ? Full : Thin);
         var (moving0, heat0) = air.Energy();
         while (air.Time < dials.Duration) air.Advance(dials.StepSafety, dials.Duration);

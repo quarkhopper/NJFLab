@@ -10,8 +10,8 @@ public sealed class BlastScene : IScene
 
     public string Name => "blast";
     public string What => $"{Kilos} kg of TNT goes off in the open, far from the ground. The pressure is measured at {string.Join(", ", Distances.Select(d => $"{d:0.0}"))} m";
-    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "stepSafety", "duration", "slice" };
-    public Dials Standard { get; } = new(("airCell", 0.4), ("duration", 0.022));
+    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "graphics", "stepSafety", "duration", "slice" };
+    public Dials Standard { get; } = new(("airCell", 0.4), ("graphics", 1), ("duration", 0.022));
 
     public RunResult Run(Dials dials, Action<Frame>? save = null)
     {
@@ -19,13 +19,14 @@ public sealed class BlastScene : IScene
         // round one: a flat slice would be a long bar of explosives, and that's a different blast
         bool round = dials.Slice > 0;
         int cells = (int)Math.Round(Reach / dials.AirCell), copies = round ? 2 : 8;
-        var air = new Air(cells, cells, round ? 1 : cells, Reach / cells, [Edge.Wall, Edge.Wall, Edge.Wall], [Edge.Open, Edge.Open, round ? Edge.Wall : Edge.Open], round, fuel: Fuel.Tnt) { Lifts = false };
+        var air = new Air(cells, cells, round ? 1 : cells, Reach / cells, [Edge.Wall, Edge.Wall, Edge.Wall], [Edge.Open, Edge.Open, round ? Edge.Wall : Edge.Open], round, fuel: Fuel.Tnt) { Lifts = false, OnGraphics = dials.OnGraphics && !round };
         var (_, heat0) = air.Energy();
         Bomb.Put(air, default, Kilos, copies);
 
         double d2 = Math.Sqrt(0.5), d3 = Math.Sqrt(1.0 / 3);
         Vec3[] ways = round ? [new(1, 0, 0), new(0, 1, 0), new(d2, d2, 0)] : [new(1, 0, 0), new(d2, d2, 0), new(d3, d3, d3)];
         var seen = Distances.Select(_ => ways.Select(_ => new List<(double Time, double Over)> { (0, 0) }).ToArray()).ToArray();
+        var places = Distances.SelectMany(d => ways.Select(w => w * d)).ToArray();
         var pictures = new List<Picture>();
         (double Part, double Top)[] moments = [(0.1, 1000), (0.4, 200), (1, 80)];
         foreach (var (part, top) in moments)
@@ -34,9 +35,8 @@ public sealed class BlastScene : IScene
             while (air.Time < until)
             {
                 air.Advance(dials.StepSafety, until);
-                for (int d = 0; d < Distances.Length; d++)
-                    for (int w = 0; w < ways.Length; w++)
-                        seen[d][w].Add((air.Time, air.PressureAt(ways[w] * Distances[d]) - Gas.Still.Pressure));
+                var found = air.PressuresAt(places);
+                for (int n = 0; n < places.Length; n++) seen[n / ways.Length][n % ways.Length].Add((air.Time, found[n] - Gas.Still.Pressure));
             }
             pictures.Add(Look(air, until, top));
         }

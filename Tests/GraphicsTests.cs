@@ -7,6 +7,39 @@ namespace NJFLab.Tests;
 /// <summary>The graphics card has to give the same as the processor, as far as its 7 digits go. And nothing may get lost there.</summary>
 public class GraphicsTests(ITestOutputHelper output)
 {
+    /// <summary>When many threads ask at once, each has to wait until all results are back from the card.</summary>
+    [Fact]
+    public void ManyThreadsGetTheSameAir()
+    {
+        const int N = 64;
+        Edge[] still = [Edge.Still, Edge.Still, Edge.Still];
+        var air = new Air(N, N, N, 0.5, still, still, fuel: Fuel.Kerosene) { OnGraphics = true };
+        air.AddFuel(N / 2, N / 2, N / 2, 0.1, 1e6);
+        for (int turn = 0; turn < 20; turn++)
+        {
+            air.Advance(0.5, 1);
+            var found = new double[N * N];
+            Parallel.For(0, N * N, n => found[n] = air.FireAt(n % N, n / N, N / 2).Temperature);
+            for (int n = 0; n < N * N; n++) Assert.Equal(air.FireAt(n % N, n / N, N / 2).Temperature, found[n]);
+        }
+    }
+    /// <summary>The checks with a known answer have to come out the same on the card.</summary>
+    [Theory]
+    [InlineData("tube", 0.01)]
+    [InlineData("bounce", 0.02)]
+    [InlineData("blast", 0.4)]
+    public void ShocksAreTheSameOnTheCard(string name, double cell)
+    {
+        IScene scene = name == "tube" ? new TubeScene() : name == "bounce" ? new BounceScene() : new BlastScene();
+        var dials = scene.Standard.With("airCell", cell);
+        RunResult one = scene.Run(dials.With("graphics", 0)), card = scene.Run(dials.With("graphics", 1));
+        foreach (var (a, b) in one.Numbers.Zip(card.Numbers))
+        {
+            output.WriteLine($"{a.Name}: {a.Value} and {b.Value} {a.Unit}");
+            Assert.Equal(a.Value, b.Value, a.Name.StartsWith("Diff") ? 0.2 : Math.Max(1e-3, 0.002 * Math.Abs(a.Value)));
+        }
+    }
+
     [Theory]
     [InlineData(false, 0, 0)]
     [InlineData(true, 0, 0)]

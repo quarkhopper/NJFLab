@@ -1,0 +1,14 @@
+// How soot takes away light and glows. Fire.shader and Smoke.compute both need it.
+// Red, green and blue light, in micrometers
+static const float3 Waves = float3(0.61, 0.55, 0.465);
+
+// The glow of something black (Planck), compared to red at the temperature that fills the picture
+float3 GlowOf(float t, float whiteHot)
+{
+    const float C = 14388; // micrometer K
+    float3 glow = (exp(C / (Waves.r * whiteHot)) - 1) / (exp(min(C / (Waves * max(t, 300)), 80)) - 1);
+    return glow * pow(Waves.r / Waves, 5);
+}
+
+// The part of the light that soot (g/m3) takes away over this many meters. It takes up 5 / wavelength, times the part of the room it fills (1.8 million g fill 1 m3)
+float3 ShadeOf(float soot, float meters) { return 1 - exp(-5e6 / Waves * soot / 1.8e6 * meters); }

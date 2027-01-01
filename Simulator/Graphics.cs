@@ -90,6 +90,7 @@ public sealed unsafe class Graphics : IDisposable
     {
         uint* zero = stackalloc uint[4];
         ((delegate* unmanaged<nint, nint, uint*, void>)Method(context, 51))(context, list.Write, zero);
+        GC.KeepAlive(this);
     }
 
     /// <summary>Brings values to the card.</summary>
@@ -97,6 +98,7 @@ public sealed unsafe class Graphics : IDisposable
     {
         if (values.Length * sizeof(T) != list.Bytes) throw new ArgumentException($"That list has {list.Bytes} bytes, and not {values.Length} x {sizeof(T)}");
         fixed (T* data = values) ((delegate* unmanaged<nint, nint, uint, void*, void*, uint, uint, void>)Method(context, 48))(context, list.Buffer, 0, null, data, 0, 0);
+        GC.KeepAlive(this);
     }
 
     /// <summary>Gets values back. It waits until everything that was asked before is done.</summary>
@@ -109,6 +111,7 @@ public sealed unsafe class Graphics : IDisposable
         Check(((delegate* unmanaged<nint, nint, uint, uint, uint, Mapped*, int>)Method(context, 14))(context, list.Staging, 0, 1, 0, &map), "give back its results");
         new ReadOnlySpan<T>(map.Data, values.Length).CopyTo(values);
         ((delegate* unmanaged<nint, nint, uint, void>)Method(context, 15))(context, list.Staging, 0);
+        GC.KeepAlive(this);
     }
 
     /// <summary>The values that all programs can see. They have to be as many bytes as the list in the HLSL, at most.</summary>
@@ -118,6 +121,7 @@ public sealed unsafe class Graphics : IDisposable
         byte* data = stackalloc byte[ConstantBytes];
         *(T*)data = values;
         ((delegate* unmanaged<nint, nint, uint, void*, void*, uint, uint, void>)Method(context, 48))(context, constants, 0, null, data, 0, 0);
+        GC.KeepAlive(this);
     }
 
     /// <summary>Runs a program in x times y times z groups. A list can be read or written, and not both.</summary>
@@ -136,6 +140,7 @@ public sealed unsafe class Graphics : IDisposable
         ((delegate* unmanaged<nint, uint, uint, uint, void>)Method(context, 41))(context, (uint)x, (uint)y, (uint)z);
         setReads(context, 0, 8, none);
         setWrites(context, 0, 8, none, null);
+        GC.KeepAlive(this);
     }
 
     nint Compile(string program)
@@ -155,7 +160,8 @@ public sealed unsafe class Graphics : IDisposable
         return made;
     }
 
-    // Nobody has to remember to give the memory of the card back
+    // Nobody has to remember to give the memory of the card back. Each call above keeps this object alive until it's done, or else
+    // the memory can be gone in the middle of it
     ~Graphics() => Dispose();
 
     public void Dispose()

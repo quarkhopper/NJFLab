@@ -49,7 +49,8 @@ public sealed partial class Air
     /// <summary>How fast hot soot burns in air: 1 is like measured soot, and at 0 it stays forever.</summary>
     public double SootBurns { get; init; }
     /// <summary>Energy in J that left as light and heat rays.</summary>
-    public double Glowed { get { Home(); return field + (fine?.Glowed ?? 0); } private set => field = value - (fine?.Glowed ?? 0); }
+    public double Glowed { get { Home(); return glowedHere + (fine?.Glowed ?? 0); } }
+    double glowedHere;
     /// <summary>Energy in J from hot air being lifted.</summary>
     public double Lifted { get { Home(); return liftedHere + (fine?.Lifted ?? 0); } }
 
@@ -429,7 +430,7 @@ public sealed partial class Air
                 return lost;
             }, 64);
         }
-        Glowed += away * time;
+        glowedHere += away * time;
         setAside -= away * time * (1 - 1 / slow);
         double soonest = double.MaxValue;
         for (Air a = this; a.coarse != null; a = a.coarse) a.coarse.GainOfFine();

@@ -13,6 +13,8 @@ namespace NJFLab.Viewer
     /// Unity -batchmode -quit -projectPath Viewer -executeMethod NJFLab.Viewer.FilmMaker.Render -frames [folder] -out [folder]
     /// and if you want -every 2 -width 1280 -height 720 -distance 25 -aim 5 -turn 0.5 -sees 1500 (how far you can see through the haze, in m) -exposure 0 (-1 makes the finished picture half as bright)
     /// -white 1350 (the temperature that fills the picture, in K. Higher is a shorter exposure, and shows folds in a fire that would be all white)
+    /// -gives 0.2 (the part of the light that soot gives back. More shows more of the folds in dark smoke, and makes it grayer)
+    /// -sky 1 (how bright the sky is. It also lights the smoke and the ground)
     /// </summary>
     public static class FilmMaker
     {
@@ -41,6 +43,13 @@ namespace NJFLab.Viewer
             player.haze.sharedMaterial.SetFloat("_Sees", Number("sees", player.haze.sharedMaterial.GetFloat("_Sees")));
             player.fire = new Material(player.fire);
             player.fire.SetFloat("_WhiteHot", Number("white", player.fire.GetFloat("_WhiteHot")));
+            player.fire.SetFloat("_Gives", Number("gives", player.fire.GetFloat("_Gives")));
+            if (Number("sky", 1) is var bright && bright != 1)
+            {
+                var sky = RenderSettings.skybox = new Material(RenderSettings.skybox);
+                foreach (string name in new[] { "_Clouds", "_Gaps", "_Horizon" }) sky.SetColor(name, (sky.GetColor(name).linear * bright).gamma);
+                RenderSettings.ambientLight = (RenderSettings.ambientLight.linear * bright).gamma;
+            }
             if (Number("exposure", 0) != 0)
             {
                 var darker = new GameObject("Exposure", typeof(Volume)).GetComponent<Volume>();
@@ -120,6 +129,7 @@ if($('i').src!==all[n])$('i').src=all[n];$('t').value=n;$('s').textContent=now.t
                 return m;
             });
             player.fire = Asset("Fire.mat", () => new Material(Shader.Find("NJFLab/Fire")));
+            player.smoke = AssetDatabase.LoadAssetAtPath<ComputeShader>(Home + "Smoke.compute");
 
             var look = new GameObject("Look", typeof(Volume)).GetComponent<Volume>();
             look.sharedProfile = Asset("Look.asset", () => ScriptableObject.CreateInstance<VolumeProfile>());

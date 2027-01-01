@@ -14,13 +14,29 @@ public sealed partial class Air
     /// <summary>Work it out on the graphics card.</summary>
     public bool OnGraphics { get; init; }
     Card? card;
-    bool changed = true, ahead; // something was changed here, or the card is further than what's here
-    (int X, int Y, int Z) watch;
+    bool changed = true, fetching; // something was changed here, or the card's results are on their way
+    volatile bool ahead; // the card is further than what's here
 
-    /// <summary>Keeps an eye on the pressure in a cell. Asking for the air itself after each step would be slow.</summary>
-    public void Watch(int x, int y, int z) => watch = (x, y, z);
-    /// <summary>The highest pressure (Pa) that the watched cell had at the start of any step.</summary>
-    public double HighestWatched { get; private set; }
+    /// <summary>The pressure (Pa) at a few places. In each step that's a lot faster than asking for the air itself, when that's on the card.</summary>
+    public double[] PressuresAt(Vec3[] places)
+    {
+        if (!ahead) return [.. places.Select(PressureAt)];
+        var c = card!;
+        var around = places.SelectMany(p => Around(p)).ToArray();
+        if (c.Places == null || c.Places.Bytes != 4 * around.Length)
+        {
+            c.Places?.Dispose();
+            c.Pressures?.Dispose();
+            (c.Places, c.Pressures) = (c.Graphics.Make<int>(around.Length), c.Graphics.Make<float>(around.Length));
+        }
+        c.Graphics.Send<int>(c.Places, [.. around.Select(a => a.Cell)]);
+        c.Values.Places = around.Length;
+        c.Graphics.Set(c.Values);
+        c.Graphics.Run("Measure", [.. c.Now, c.Covered, c.Places], [null, null, null, null, c.Pressures], (around.Length + 7) / 8);
+        var found = new float[around.Length];
+        c.Graphics.Fetch<float>(c.Pressures!, found);
+        return [.. places.Select((_, n) => Enumerable.Range(8 * n, 8).Sum(k => around[k].Part * found[k]))];
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     struct Values
@@ -32,8 +48,8 @@ public sealed partial class Air
         public float Heat, Needs, SootBefore, SootAfter, SootBurns, Backscatter;
         public int WideX, WideY, WideZ, NarrowX, NarrowY, NarrowZ, Turn;
         public float Sign;
-        public int Second, Lifts, Axis, Watch, Drops;
-        public float Seconds;
+        public int Second, Lifts, Axis, Places, Drops;
+        public float Seconds, Depth;
     }
 
     // Not tuples, because C# may put room between the values of those
@@ -49,6 +65,7 @@ public sealed partial class Air
         public readonly int X, Y, Z, Groups, Lines; // groups of cells along each axis, and lines of light
         public readonly Graphics.List[] Now, Next;
         public readonly Graphics.List Covered, Stirs, Swirls, Books, Stats, Shade, Gain, Rays, Slots;
+        public Graphics.List? Places, Pressures;
         public Values Values;
         public bool Shone;
 
@@ -70,13 +87,14 @@ public sealed partial class Air
             Stats = Graphics.Make<uint>(8);
             Swirls = Graphics.Make<Three>(64 * 64 * 64);
             if (air.Backscatter > 0) Graphics.Send<Three>(Swirls, MemoryMarshal.Cast<float, Three>(Detail.Swirls(air.Seed)));
+            var fuel = air.Fuel ?? new(0, 0, 0, 0);
             Values = new()
             {
-                Wide = air.Wide, High = air.High, Deep = air.Deep, Groups = Groups, Cell = (float)air.Cell, Slow = (float)air.slow,
+                Wide = air.Wide, High = air.High, Deep = air.Deep, Groups = Groups, Cell = (float)air.Cell, Depth = (float)air.Depth, Slow = (float)air.slow,
                 LowX = (int)air.low[0], LowY = (int)air.low[1], LowZ = (int)air.low[2], HighX = (int)air.high[0], HighY = (int)air.high[1], HighZ = (int)air.high[2],
                 MirrorX = air.mirror[0] ? 1 : 0, MirrorZ = air.mirror[2] ? 1 : 0, Lifts = air.Lifts ? 1 : 0,
-                Heat = (float)air.Fuel!.Heat, Needs = (float)air.Fuel.Oxygen, SootBefore = (float)air.Fuel.SootBefore, SootAfter = (float)air.Fuel.SootAfter,
-                SootBurns = (float)air.SootBurns, Backscatter = (float)air.Backscatter, Watch = air.Index(air.watch.X, air.watch.Y, air.watch.Z),
+                Heat = (float)fuel.Heat, Needs = (float)fuel.Oxygen, SootBefore = (float)fuel.SootBefore, SootAfter = (float)fuel.SootAfter,
+                SootBurns = (float)air.SootBurns, Backscatter = (float)air.Backscatter,
             };
 
             Graphics.List[] Lists() => [Graphics.Make<Four>(air.count), Graphics.Make<Four>(air.count), Graphics.Make<float>(air.count)];
@@ -92,8 +110,9 @@ public sealed partial class Air
 
     void StartCard()
     {
-        if (Coarser > 1) throw new InvalidOperationException("The graphics card only does one size of cells for now, so 'sizes' has to be 1");
-        if (Fuel == null || round || size.Any(n => n < 4) || Walls is { Fixed: false }) throw new InvalidOperationException("The graphics card only does whole scenes with fuel, and walls that stand still");
+        if (Coarser > 1) throw new InvalidOperationException("The graphics card only does one size of cells for now, so 'sizes' has to be 1, or 'graphics' 0");
+        if (round || Walls is { Fixed: false }) throw new InvalidOperationException("The graphics card doesn't do round slices or walls that move yet, so 'graphics' has to be 0");
+        if (size.Any(n => n is 2 or 3) || Fuel != null && size.Any(n => n == 1)) throw new InvalidOperationException("The graphics card only does fuel in a whole scene, and scenes of at least 4 cells. So 'graphics' has to be 0");
         card = new(this);
     }
 
@@ -110,8 +129,8 @@ public sealed partial class Air
             for (int i = z * Wide * High; i < (z + 1) * Wide * High; i++)
             {
                 for (int q = 0; q < 4; q++) a[4 * i + q] = (float)now[q][i];
-                for (int q = 0; q < 4; q++) b[4 * i + q] = (float)now[4 + q][i];
-                c[i] = (float)now[8][i];
+                for (int q = 4; q < Math.Min(8, kinds); q++) b[4 * i + q - 4] = (float)now[q][i];
+                if (kinds > 8) c[i] = (float)now[8][i];
                 covered[i] = Covered(i) ? 1u : 0;
             }
         });
@@ -124,28 +143,35 @@ public sealed partial class Air
     }
 
     /// <summary>Gets the air back from the card, if that went on since the last time. Everything that reads the air asks this first.</summary>
-    void Home()
+    internal void Home()
     {
         if (!ahead) return;
-        ahead = false;
-        var a = new float[4 * count];
-        var b = new float[4 * count];
-        var c = new float[count];
-        var g = card!.Graphics;
-        g.Fetch(card.Now[0], MemoryMarshal.Cast<float, Four>(a.AsSpan()));
-        g.Fetch(card.Now[1], MemoryMarshal.Cast<float, Four>(b.AsSpan()));
-        g.Fetch<float>(card.Now[2], c);
-        Parallel.For(0, Deep, z =>
+        // Many threads can ask at once. One gets it, and the others wait until all of it is here
+        lock (size)
         {
-            for (int i = z * Wide * High; i < (z + 1) * Wide * High; i++)
+            if (!ahead || fetching) return;
+            fetching = true;
+            var a = new float[4 * count];
+            var b = new float[4 * count];
+            var c = new float[count];
+            var g = card!.Graphics;
+            g.Fetch(card.Now[0], MemoryMarshal.Cast<float, Four>(a.AsSpan()));
+            g.Fetch(card.Now[1], MemoryMarshal.Cast<float, Four>(b.AsSpan()));
+            g.Fetch<float>(card.Now[2], c);
+            Parallel.For(0, Deep, z =>
             {
-                for (int q = 0; q < 4; q++) now[q][i] = a[4 * i + q];
-                for (int q = 0; q < 4; q++) now[4 + q][i] = b[4 * i + q];
-                now[8][i] = c[i];
-            }
-        });
-        TakeBooks();
+                for (int i = z * Wide * High; i < (z + 1) * Wide * High; i++)
+                {
+                    for (int q = 0; q < 4; q++) now[q][i] = a[4 * i + q];
+                    for (int q = 4; q < Math.Min(8, kinds); q++) now[q][i] = b[4 * i + q - 4];
+                    if (kinds > 8) now[8][i] = c[i];
+                }
+            });
+            TakeBooks();
+            (ahead, fetching) = (false, false);
+        }
     }
+
     /// <summary>Somebody is going to change the air here, so the card needs it again.</summary>
     void Change()
     {
@@ -168,7 +194,7 @@ public sealed partial class Air
         heatHere += Sum(books, 2, c.Groups);
         setAside += Sum(books, 3, c.Groups) - Sum(rays, 1, c.Lines);
         liftedHere += Sum(books, 4, c.Groups);
-        Glowed += Sum(rays, 0, c.Lines);
+        glowedHere += Sum(rays, 0, c.Lines);
     }
 
     double LongestStepOnCard()
@@ -181,7 +207,6 @@ public sealed partial class Air
         float Value(uint bits) => BitConverter.UInt32BitsToSingle(bits);
         if (stats[4] != 0 || stats[0] == 0) throw new InvalidOperationException($"The air has no pressure left somewhere at {Dials.Text(Time)} s: the time step isn't stable");
         (wind, pressureOff) = (Math.Sqrt(Value(stats[1])), Value(stats[2]));
-        HighestWatched = Math.Max(HighestWatched, Value(stats[5]));
         if (c.Shone)
         {
             nextGlow = lastGlow + Math.Min(0.02 / Math.Max(Value(stats[3]), 1e-9), 1e-3);
@@ -208,6 +233,18 @@ public sealed partial class Air
         c.All("Go", [.. c.Now, c.Covered], [.. c.Next, c.Books]);
         v.Second = 1;
         c.All("Go", [.. c.Next, c.Covered], [.. c.Now, c.Books]);
+        if (Fuel != null) BurnOnCard(step);
+        Time += step;
+        Steps++;
+        ahead = true;
+        if (Fuel != null && Time >= nextGlow) ShineOnCard();
+        if (Steps % 64 == 0) TakeBooks();
+    }
+
+    void BurnOnCard(double step)
+    {
+        var c = card!;
+        ref var v = ref c.Values;
         if (Backscatter > 0)
         {
             pushes ??= new Random(Seed);
@@ -216,25 +253,24 @@ public sealed partial class Air
         }
         c.All("Stir", [.. c.Now, c.Covered, c.Swirls], [.. c.Next, null, c.Stirs]);
         c.All("Burn", [.. c.Next, c.Covered, c.Stirs], [.. c.Now, c.Books]);
-        Time += step;
-        Steps++;
-        ahead = true;
-        if (Time >= nextGlow)
+    }
+
+    void ShineOnCard()
+    {
+        var c = card!;
+        ref var v = ref c.Values;
+        v.Seconds = (float)(Time - lastGlow);
+        lastGlow = Time;
+        c.All("Shine", [.. c.Now, c.Covered], [null, null, null, null, null, c.Shade, c.Gain]);
+        for (int axis = 0; axis < 3; axis++)
         {
-            v.Seconds = (float)(Time - lastGlow);
-            lastGlow = Time;
-            c.All("Shine", [.. c.Now, c.Covered], [null, null, null, null, null, c.Shade, c.Gain]);
-            for (int axis = 0; axis < 3; axis++)
-            {
-                v.Axis = axis;
-                c.Graphics.Set(v);
-                int inner = axis == 0 ? High : Wide, outer = axis == 2 ? High : Deep;
-                c.Graphics.Run("Ray", [.. c.Now, c.Covered], [null, null, null, null, null, c.Shade, c.Gain, c.Rays], (inner + 7) / 8, (outer + 7) / 8);
-            }
-            c.All("Take", [], [null, c.Now[1], null, null, c.Stats, null, c.Gain]);
-            c.Shone = true;
+            v.Axis = axis;
+            c.Graphics.Set(v);
+            int inner = axis == 0 ? High : Wide, outer = axis == 2 ? High : Deep;
+            c.Graphics.Run("Ray", [.. c.Now, c.Covered], [null, null, null, null, null, c.Shade, c.Gain, c.Rays], (inner + 7) / 8, (outer + 7) / 8);
         }
-        if (Steps % 64 == 0) TakeBooks();
+        c.All("Take", [], [null, c.Now[1], null, null, c.Stats, null, c.Gain]);
+        c.Shone = true;
     }
 
     /// <summary>A drop like it's on the card.</summary>

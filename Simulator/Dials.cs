@@ -20,7 +20,7 @@ public sealed class Dials
         new("sootBurns", "", 0, "how fast hot soot burns away where it gets air: 1 is like measured soot, and at 0 it stays. Burning takes away the black smoke"),
         new("backscatter", "", 0, "how much of the energy that small eddies lose comes back as swirls. Those make smooth jets and flames break up. 0 is nothing, 1 is a start, and 4 tears them up"),
         new("slowSound", "", 0, "once the shock wave is gone, sound slows down until the wind goes at this part of its speed, so steps get longer. 0 is real sound, and 0.3 is a lot faster"),
-        new("graphics", "", 0, "1 works it out on the graphics card, and 0 on the processor. The card is a lot faster, and gives nearly the same. It only does one size of cells for now"),
+        new("graphics", "", 0, "1 works it out on the graphics card, and 0 on the processor. The card is a lot faster, and gives nearly the same. It only does one size of cells for now, so with more sizes it's always the processor"),
         new("dustBits", "", 10000, "how many light particles of debris"),
         new("couplingEvery", "", 1, "steps of the solid between exchanges with the air"),
         new("duration", "s", 1, "how much time is calculated"),
@@ -52,7 +52,7 @@ public sealed class Dials
     public double Soot => values["soot"];
     public double SootBurns => values["sootBurns"];
     public double Backscatter => values["backscatter"];
-    public bool OnGraphics => values["graphics"] > 0;
+    public bool OnGraphics => values["graphics"] > 0 && Coarser == 1;
     public double SlowSound => values["slowSound"];
     public double StepSafety => values["stepSafety"];
     public double Duration => values["duration"];

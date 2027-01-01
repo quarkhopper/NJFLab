@@ -7,7 +7,7 @@ public sealed class BounceScene : IScene
 
     public string Name => "bounce";
     public string What => $"A shock of {Over / 1000} kPa above still air goes through a tube, and bounces off the wall at the end";
-    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "stepSafety", "duration" };
+    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "graphics", "stepSafety", "duration" };
     public Dials Standard { get; } = new(("airCell", 0.02), ("duration", 0.003));
 
     public RunResult Run(Dials dials, Action<Frame>? save = null)
@@ -19,14 +19,14 @@ public sealed class BounceScene : IScene
         double back = behind.Speed.X / (dense - 1);
 
         int cells = (int)Math.Round(Length / dials.AirCell);
-        var air = new Air(cells, 1, 1, Length / cells, [Edge.Open, Edge.Wall, Edge.Wall], [Edge.Wall, Edge.Wall, Edge.Wall]);
+        var air = new Air(cells, 1, 1, Length / cells, [Edge.Open, Edge.Wall, Edge.Wall], [Edge.Wall, Edge.Wall, Edge.Wall]) { OnGraphics = dials.OnGraphics };
         air.Fill((x, y, z) => air.Middle(x, y, z).X < Start ? behind : still);
         var (moving0, heat0) = air.Energy();
         var wall = new List<(double Time, double Pressure)>();
         while (air.Time < dials.Duration)
         {
             air.Advance(dials.StepSafety, dials.Duration);
-            wall.Add((air.Time, air[cells - 1, 0, 0].Pressure));
+            wall.Add((air.Time, air.PressuresAt([air.Middle(cells - 1, 0, 0)])[0]));
         }
 
         double half = (behind.Pressure + bounced) / 2;

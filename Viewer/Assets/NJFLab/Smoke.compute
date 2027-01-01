@@ -1,0 +1,54 @@
+// How much light gets to each place in the smoke, from the fire, the sky and the ground. It looks around from there in many directions,
+// and smoke and walls in between take light away. So folds get dark, and smoke next to fire lights up. Fire.shader shows that light on the soot.
+#pragma kernel Gather
+#include "Smoke.hlsl"
+
+Texture3D<float2> _Fire; // temperature (K) and soot (g/m3)
+Texture3D<float> _Walls; // 1 in a wall
+SamplerState sampler_linear_clamp;
+RWTexture3D<float4> _Light;
+int3 _Count;
+int _From; // the layer where this part starts
+float _Meters, _WhiteHot; // how large a cell is, and the temperature that fills the picture
+float3 _Up, _Level, _Ground; // light from the sky above, from the horizon and from the ground
+
+static const int Ways = 48;
+
+[numthreads(4, 4, 4)]
+void Gather(int3 id : SV_DispatchThreadID)
+{
+    id.z += _From;
+    if (any(id >= _Count)) return;
+    _Light[id] = 0;
+    if (_Walls[id] > 0) return;
+    float3 uv = (id + 0.5) / _Count;
+    // Only where there's soot, or right next to it
+    float any_ = 0;
+    for (int k = 0; k < 8; k++) any_ += _Fire.SampleLevel(sampler_linear_clamp, uv + (float3(k & 1, k >> 1 & 1, k >> 2) * 2 - 1) / _Count, 0).g;
+    if (any_ < 1e-3) return;
+
+    float3 sum = 0;
+    for (int n = 0; n < Ways; n++)
+    {
+        // Evenly spread over a ball. It starts past the cell itself and the smooth edge around it: one cell of dense soot blocks nearly
+        // all light, and what you see of it is the outside
+        float up = 1 - (2 * n + 1.0) / Ways, flat_ = sqrt(1 - up * up), turn = 2.39996323 * n;
+        float3 way = float3(flat_ * cos(turn), up, flat_ * sin(turn)), at = id + 0.5 + 1.5 * way, through = 1;
+        [loop] for (int s = 0; s < 1024; s++, at += way)
+        {
+            if (any(at < 0) || any(at >= _Count))
+            {
+                sum += through * (up > 0 ? lerp(_Level, _Up, smoothstep(0, 0.35, up)) : _Ground);
+                break;
+            }
+            if (_Walls[int3(at)] > 0) break;
+            float2 fire = _Fire.SampleLevel(sampler_linear_clamp, at / _Count, 0);
+            if (fire.g <= 0) continue;
+            float3 shade = ShadeOf(fire.g, _Meters);
+            if (fire.r > 700) sum += through * shade * GlowOf(fire.r, _WhiteHot);
+            through *= 1 - shade;
+            if (through.r < 0.01) break;
+        }
+    }
+    _Light[id] = float4(sum / Ways, 1);
+}

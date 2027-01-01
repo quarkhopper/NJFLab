@@ -16,11 +16,13 @@ namespace NJFLab.Viewer
         [Tooltip("Air that lights up around the fire")] public Renderer haze;
 
         [Tooltip("What solid things are made of")] public Material solid;
+        [Tooltip("Works out how much light gets to the smoke")] public ComputeShader smoke;
 
         string[] files = Array.Empty<string>();
         MeshFilter solids;
         Transform box;
-        Texture3D cloud;
+        Texture3D cloud, walls;
+        RenderTexture lit;
         int shown = -1;
         double[] times;
         float now;
@@ -208,13 +210,12 @@ namespace NJFLab.Viewer
             middle *= skip * skip;
             if (glow != null) glow.intensity = 0;
             if (lights != null) foreach (var light in lights) light.intensity = 0;
-            fire.SetVector("_FireLight", default);
+            LightSmoke(frame, sum / (2 * (size[0] * size[1] + size[1] * size[2] + size[2] * size[0])));
             if (sum.x < 1e-4f) return;
             // From 0 to 1 in the box. A line along an axis doesn't say where on that axis the glow is, the others do
             for (int axis = 0; axis < 3; axis++) middle[axis] /= seen[axis] * size[axis];
             // What one direction gets, and Unity leaves out the pi that a dull surface spreads light over
             Vector3 strong = sum / 6 * frame.Cell * frame.Cell / Mathf.PI * fire.GetFloat("_Exposure");
-            fire.SetVector("_FireLight", sum / (2 * (size[0] * size[1] + size[1] * size[2] + size[2] * size[0])));
             if (glow == null) return;
             glow.transform.position = box.TransformPoint(middle);
             brightest = 0;
@@ -225,6 +226,42 @@ namespace NJFLab.Viewer
             glow.range = 1000;
             if (frame.Tets.Length > 0) ShineFromMany(frame, glows, shade, skip);
             ShowHaze();
+        }
+
+        /// <summary>Works out how much light from the fire, the sky and the ground gets to each place in the smoke.</summary>
+        void LightSmoke(FrameFile frame, Vector3 fromFire)
+        {
+            if (lit == null || lit.width != frame.Wide || lit.height != frame.High || lit.volumeDepth != frame.Deep)
+            {
+                if (lit != null) DestroyImmediate(lit);
+                if (walls != null) DestroyImmediate(walls);
+                lit = new RenderTexture(frame.Wide, frame.High, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear)
+                    { dimension = UnityEngine.Rendering.TextureDimension.Tex3D, volumeDepth = frame.Deep, enableRandomWrite = true, filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+                lit.Create();
+                walls = new Texture3D(frame.Wide, frame.High, frame.Deep, TextureFormat.R8, false) { filterMode = FilterMode.Point };
+            }
+            var wall = new byte[frame.Wide * frame.High * frame.Deep];
+            System.Threading.Tasks.Parallel.For(0, wall.Length, i => { if (frame.Fire[4 * i] == 0 && frame.Fire[4 * i + 1] == 0) wall[i] = 255; });
+            walls.SetPixelData(wall, 0);
+            walls.Apply(false);
+            var sky = RenderSettings.skybox;
+            Vector4 level = sky.GetColor("_Horizon").linear, up = (sky.GetColor("_Clouds").linear + sky.GetColor("_Gaps").linear) / 2;
+            smoke.SetTexture(0, "_Fire", cloud);
+            smoke.SetTexture(0, "_Walls", walls);
+            smoke.SetTexture(0, "_Light", lit);
+            smoke.SetInts("_Count", frame.Wide, frame.High, frame.Deep);
+            smoke.SetFloat("_Meters", frame.Cell);
+            smoke.SetFloat("_WhiteHot", fire.GetFloat("_WhiteHot"));
+            smoke.SetVector("_Up", up);
+            smoke.SetVector("_Level", level);
+            smoke.SetVector("_Ground", 0.15f * (up + (Vector4)fromFire / 2)); // soil gives back 15%, and the fire only shines on it from above
+            // In layers, because Windows stops a graphics card that's busy with one thing for two seconds
+            for (int z = 0; z < frame.Deep; z += 16)
+            {
+                smoke.SetInt("_From", z);
+                smoke.Dispatch(0, (frame.Wide + 3) / 4, (frame.High + 3) / 4, 4);
+            }
+            fire.SetTexture("_Light", lit);
         }
 
         const int Lights = 8;

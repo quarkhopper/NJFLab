@@ -43,6 +43,8 @@ public sealed partial class Air
         public int Row = int.MinValue;
         /// <summary>Nothing flows, and what's in here is old.</summary>
         public bool Empty;
+        /// <summary>It's past the edge of the scene, where waves go to and never come back from.</summary>
+        public bool Leaves;
     }
 
     static Eight Load(double[] list, int i) => Vector512.LoadUnsafe(ref MemoryMarshal.GetArrayDataReference(list), (nuint)i);
@@ -129,6 +131,7 @@ public sealed partial class Air
                 a.Row = n;
                 Edge edge = n < 0 ? low[axis] : high[axis];
                 bool past = n < 0 || n >= length;
+                a.Leaves = past && edge == Edge.Still;
                 int row = RowOf(!past ? n : edge == Edge.Wall ? n < 0 ? -1 - n : 2 * length - 1 - n : Math.Clamp(n, 0, length - 1)), start = row * Wide;
                 Array.Clear(a.On); Array.Clear(a.Split); Array.Clear(a.Covered);
                 if (Walls != null) Array.Copy(Walls.Covered, start, a.Covered, Pad, Wide);
@@ -247,6 +250,10 @@ public sealed partial class Air
             Eight eachL = one / dl, eachR = one / dr;
             Eight cl = Vector512.Sqrt(g * pl * eachL), cr = Vector512.Sqrt(g * pr * eachR);
             Eight z = Vector512.MinNative(one, Vector512.MaxNative(Vector512.Sqrt(ul * ul + vl * vl + wl * wl) / cl, Vector512.Sqrt(ur * ur + vr * vr + wr * wr) / cr));
+            ulong leaves = axis > 0 && (b.Leaves || c.Leaves) ? 0x0101010101010101ul : 0;
+            if (axis == 0 && x == Pad && low[0] == Edge.Still) leaves |= 1;
+            if (axis == 0 && x <= Pad + Wide && Pad + Wide < x + 8 && high[0] == Edge.Still) leaves |= 1ul << 8 * (Pad + Wide - x);
+            if (leaves != 0) z = Pick(Mask(leaves), one, z);
             Closer(ref ul, ref ur, z);
             Closer(ref vl, ref vr, z);
             Closer(ref wl, ref wr, z);

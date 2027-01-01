@@ -126,18 +126,21 @@ public sealed partial class Air
     }
 
     /// <summary>The pressure at any place, from the cells around it.</summary>
-    public double PressureAt(Vec3 place)
+    public double PressureAt(Vec3 place) => Around(place).Sum(a => a.Part > 0 ? a.Part * this[a.Cell % Wide, a.Cell / Wide % High, a.Cell / Wide / High].Pressure : 0);
+
+    // The eight cells around a place, and how much each one counts
+    (int Cell, double Part)[] Around(Vec3 place)
     {
         var (x, partX) = Between(place.X, Wide);
         var (y, partY) = Between(place.Y, High);
         var (z, partZ) = Between(place.Z, Deep);
-        double sum = 0;
+        var all = new (int, double)[8];
         for (int n = 0; n < 8; n++)
         {
             double part = ((n & 1) > 0 ? partX : 1 - partX) * ((n & 2) > 0 ? partY : 1 - partY) * ((n & 4) > 0 ? partZ : 1 - partZ);
-            if (part > 0) sum += part * this[x + (n & 1), y + (n >> 1 & 1), z + (n >> 2)].Pressure;
+            if (part > 0) all[n] = (Index(x + (n & 1), y + (n >> 1 & 1), z + (n >> 2)), part);
         }
-        return sum;
+        return all;
 
         (int, double) Between(double at, int cells)
         {
@@ -374,7 +377,6 @@ public sealed partial class Air
         if (SlowSound > 0 && SlowDown()) longest = LongestStep();
         double step = Math.Min(stepSafety * longest, until - Time);
         if (OnGraphics) { StepOnCard(step); return; }
-        HighestWatched = Math.Max(HighestWatched, this[watch.X, watch.Y, watch.Z].Pressure);
         foreach (var a in Grids()) if (a.next.Length == 0) (a.next, a.change) = (a.Lists(), a.Lists());
         Stage(false);
         Stage(true);
@@ -617,8 +619,11 @@ public sealed partial class Air
             double[][] Lists(int more) => [.. Enumerable.Range(0, kinds).Select(_ => new double[length + more])];
         }
 
+        bool leavesLow, leavesHigh; // what goes out there never comes back
+
         public void Edges(Edge low, Edge high, double stillPressure, bool atLow = true, bool atHigh = true)
         {
+            (leavesLow, leavesHigh) = (atLow && low == Edge.Still, atHigh && high == Edge.Still);
             for (int n = 0; n < 2; n++)
             {
                 if (atLow) Copy(1 - n, low == Edge.Wall ? 2 + n : 2, low);
@@ -758,8 +763,9 @@ public sealed partial class Air
         {
             double cl = Math.Sqrt(G * pl / dl), cr = Math.Sqrt(G * pr / dr);
             // This kind of method smooths as if everything goes as fast as sound. In a fire the wind is far slower, and its
-            // small swirls would be gone. So the jump in speed counts for less, the slower the air is (Thornber and others)
-            double z = Math.Min(1, Math.Max(Math.Sqrt(ul * ul + vl * vl + wl * wl) / cl, Math.Sqrt(ur * ur + vr * vr + wr * wr) / cr));
+            // small swirls would be gone. So the jump in speed counts for less, the slower the air is (Thornber and others).
+            // Not at the end of the scene, because without the jump in speed a wave can't leave, and bounces back
+            double z = side == 0 && leavesLow || side == length && leavesHigh ? 1 : Math.Min(1, Math.Max(Math.Sqrt(ul * ul + vl * vl + wl * wl) / cl, Math.Sqrt(ur * ur + vr * vr + wr * wr) / cr));
             (ul, ur) = Closer(ul, ur);
             (vl, vr) = Closer(vl, vr);
             (wl, wr) = Closer(wl, wr);

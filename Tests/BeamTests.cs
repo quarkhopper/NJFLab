@@ -407,7 +407,7 @@ public class FireTests
     public void More_sizes_of_cells_lose_nothing(double slowSound, int sizes)
     {
         var scene = Scenes.Find("fireball");
-        var dials = scene.Standard.With("slice", 1).With("airCell", 0.3333333).With("duration", 0.3).With("stepSafety", 0.8).With("slowSound", slowSound);
+        var dials = scene.Standard.With("graphics", 0).With("slice", 1).With("airCell", 0.3333333).With("duration", 0.3).With("stepSafety", 0.8).With("slowSound", slowSound);
         RunResult one = null!, two = null!;
         Parallel.Invoke(() => one = scene.Run(dials), () => two = scene.Run(dials.With("sizes", sizes)));
         double Of(RunResult r, string name) => r.Numbers.Single(n => n.Name == name).Value;
@@ -424,7 +424,7 @@ public class FireTests
     public void Small_eddies_that_push_back_make_no_energy(int sizes, double strength)
     {
         var scene = Scenes.Find("fireball");
-        var dials = scene.Standard.With("slice", 1).With("airCell", 0.5).With("sizes", sizes).With("duration", 0.3).With("stepSafety", 0.8).With("slowSound", 0.3);
+        var dials = scene.Standard.With("graphics", 0).With("slice", 1).With("airCell", 0.5).With("sizes", sizes).With("duration", 0.3).With("stepSafety", 0.8).With("slowSound", 0.3);
         RunResult without = null!, with = null!;
         Parallel.Invoke(() => without = scene.Run(dials), () => with = scene.Run(dials.With("backscatter", strength)));
         double Of(RunResult r, string name) => r.Numbers.Single(n => n.Name == name).Value;
@@ -437,7 +437,7 @@ public class FireTests
     public void Slower_sound_gives_nearly_the_same_fire()
     {
         var scene = Scenes.Find("fireball");
-        var dials = scene.Standard.With("slice", 1).With("airCell", 0.6666667).With("duration", 0.6).With("stepSafety", 0.8);
+        var dials = scene.Standard.With("graphics", 0).With("slice", 1).With("airCell", 0.6666667).With("duration", 0.6).With("stepSafety", 0.8);
         RunResult real = null!, slower = null!;
         Parallel.Invoke(() => real = scene.Run(dials), () => slower = scene.Run(dials.With("slowSound", 0.3)));
         double Of(RunResult r, string name) => r.Numbers.Single(n => n.Name == name).Value;
