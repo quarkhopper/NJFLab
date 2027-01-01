@@ -18,11 +18,15 @@ namespace NJFLab.Viewer
         [Tooltip("What solid things are made of")] public Material solid;
         [Tooltip("Works out how much light gets to the smoke")] public ComputeShader smoke;
 
+        /// <summary>Adds fine folds to the edge of the fire. Null leaves it as it was simulated.</summary>
+        public Shell shell;
+
         string[] files = Array.Empty<string>();
         MeshFilter solids;
         Transform box;
         Texture3D cloud, walls;
         RenderTexture lit;
+        Texture drawn; // the fire with its shell
         int shown = -1;
         double[] times;
         float now;
@@ -57,6 +61,34 @@ namespace NJFLab.Viewer
             Show(Mathf.Clamp(n < 0 ? ~n - 1 : n, 0, files.Length - 1));
         }
 
+        /// <summary>Lets the shell go on to this frame, without drawing it.</summary>
+        public void Skip(int n)
+        {
+            if (shell == null) return;
+            var frame = FrameFile.Load(files[n]);
+            if (frame.Wide == 0) return;
+            Fill(frame);
+            shell.Next(frame, cloud, walls, false);
+        }
+
+        /// <summary>Brings the fire and the walls to the graphics card.</summary>
+        void Fill(FrameFile frame)
+        {
+            if (cloud == null || cloud.width != frame.Wide || cloud.height != frame.High || cloud.depth != frame.Deep)
+            {
+                if (cloud != null) DestroyImmediate(cloud);
+                if (walls != null) DestroyImmediate(walls);
+                cloud = new Texture3D(frame.Wide, frame.High, frame.Deep, TextureFormat.RGHalf, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+                walls = new Texture3D(frame.Wide, frame.High, frame.Deep, TextureFormat.R8, false) { filterMode = FilterMode.Point };
+            }
+            cloud.SetPixelData(frame.Tets.Length > 0 ? WarmWalls(frame) : frame.Fire, 0);
+            cloud.Apply(false);
+            var wall = new byte[frame.Wide * frame.High * frame.Deep];
+            System.Threading.Tasks.Parallel.For(0, wall.Length, i => { if (frame.Fire[4 * i] == 0 && frame.Fire[4 * i + 1] == 0) wall[i] = 255; });
+            walls.SetPixelData(wall, 0);
+            walls.Apply(false);
+        }
+
         public void Show(int n)
         {
             if (n == shown) return;
@@ -85,18 +117,14 @@ namespace NJFLab.Viewer
             ShowHaze();
             if (frame.Wide == 0) return;
 
-            if (cloud == null || cloud.width != frame.Wide || cloud.height != frame.High || cloud.depth != frame.Deep)
-            {
-                if (cloud != null) DestroyImmediate(cloud);
-                cloud = new Texture3D(frame.Wide, frame.High, frame.Deep, TextureFormat.RGHalf, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
-            }
-            cloud.SetPixelData(frame.Tets.Length > 0 ? WarmWalls(frame) : frame.Fire, 0);
-            cloud.Apply(false);
+            Fill(frame);
+            drawn = shell?.Next(frame, cloud, walls, true) ?? cloud;
             var cells = new Vector3(frame.Wide, frame.High, frame.Deep);
             box.localPosition = frame.Low;
             box.localScale = cells * frame.Cell;
-            fire.SetTexture("_Fire", cloud);
-            fire.SetVector("_Cells", cells);
+            fire.SetTexture("_Fire", drawn);
+            fire.SetVector("_Cells", cells * (drawn.width / frame.Wide));
+            fire.SetInteger("_Steps", 500 * (drawn.width / frame.Wide)); // too few shows as a hatch pattern
             fire.SetVector("_Size", cells * frame.Cell);
             Shine(frame);
         }
@@ -234,19 +262,13 @@ namespace NJFLab.Viewer
             if (lit == null || lit.width != frame.Wide || lit.height != frame.High || lit.volumeDepth != frame.Deep)
             {
                 if (lit != null) DestroyImmediate(lit);
-                if (walls != null) DestroyImmediate(walls);
                 lit = new RenderTexture(frame.Wide, frame.High, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear)
                     { dimension = UnityEngine.Rendering.TextureDimension.Tex3D, volumeDepth = frame.Deep, enableRandomWrite = true, filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
                 lit.Create();
-                walls = new Texture3D(frame.Wide, frame.High, frame.Deep, TextureFormat.R8, false) { filterMode = FilterMode.Point };
             }
-            var wall = new byte[frame.Wide * frame.High * frame.Deep];
-            System.Threading.Tasks.Parallel.For(0, wall.Length, i => { if (frame.Fire[4 * i] == 0 && frame.Fire[4 * i + 1] == 0) wall[i] = 255; });
-            walls.SetPixelData(wall, 0);
-            walls.Apply(false);
             var sky = RenderSettings.skybox;
             Vector4 level = sky.GetColor("_Horizon").linear, up = (sky.GetColor("_Clouds").linear + sky.GetColor("_Gaps").linear) / 2;
-            smoke.SetTexture(0, "_Fire", cloud);
+            smoke.SetTexture(0, "_Fire", drawn);
             smoke.SetTexture(0, "_Walls", walls);
             smoke.SetTexture(0, "_Light", lit);
             smoke.SetInts("_Count", frame.Wide, frame.High, frame.Deep);

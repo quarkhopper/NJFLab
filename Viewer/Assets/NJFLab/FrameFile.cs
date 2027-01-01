@@ -15,6 +15,8 @@ namespace NJFLab.Viewer
         public int Wide, High, Deep;
         /// <summary>Temperature (K) and soot (g/m3) as half floats, just like the graphics card wants them.</summary>
         public byte[] Fire;
+        /// <summary>The wind in x, y and z and the speed of the small eddies (m/s), as half floats too. Null if the file doesn't have them.</summary>
+        public byte[] Flow;
 
         public static FrameFile Load(string file)
         {
@@ -29,6 +31,7 @@ namespace NJFLab.Viewer
             f.Low = new Vector3(from.ReadSingle(), from.ReadSingle(), from.ReadSingle());
             f.Cell = from.ReadSingle();
             f.Fire = from.ReadBytes(4 * f.Wide * f.High * f.Deep);
+            if (kind == "NJF3") f.Flow = from.ReadBytes(8 * f.Wide * f.High * f.Deep);
             return f;
         }
     }

@@ -10,16 +10,16 @@ public sealed class RoomScene : IScene
 
     public string Name => "room";
     public string What => "Jet fuel goes off inside a closed building with ten windows and walls that can't break. It's 16 x 12 x 8 m inside";
-    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "sizes", "fuel", "fuelBits", "fingers", "soot", "sootBurns", "backscatter", "slowSound", "graphics", "stepSafety", "duration", "framesPerSecond", "seed" };
-    public Dials Standard { get; } = new(("airCell", 0.8), ("fuel", 30), ("fuelBits", 32000), ("fingers", 0.12), ("slowSound", 0.3), ("graphics", 1), ("stepSafety", 0.8), ("duration", 3), ("framesPerSecond", 30));
+    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "sizes", "fuel", "fuelBits", "fingers", "soot", "sootBurns", "backscatter", "slowSound", "graphics", "stepSafety", "duration", "framesPerSecond", "space", "seed" };
+    public Dials Standard { get; } = new(("airCell", 0.8), ("fuel", 30), ("fuelBits", 1e6), ("fingers", 0.12), ("slowSound", 0.3), ("graphics", 1), ("stepSafety", 0.8), ("duration", 3), ("framesPerSecond", 30));
 
     public RunResult Run(Dials dials, Action<Frame>? save = null)
     {
         double kilos = dials.Kilos, cell = dials.AirCell, large = cell * dials.Coarser, radius = 0.3 * Math.Cbrt(kilos / 10), charge = kilos / 100, burst = charge * Bomb.EnergyPerKilo / 2;
         int Cells(double meters) => Math.Max(1, (int)Math.Round(meters / cell));
         // Everything starts and ends at the side of a cell, or a wall would have holes
-        int wall = Cells(0.4), wide = 2 * Cells(8), high = Cells(8), deep = 2 * Cells(6), around = Cells(Math.Max(20, 4 * Math.Cbrt(kilos))), left = around + wall, front = around + wall;
-        int tall = high + wall + Cells(Math.Max(24, 4 * Math.Cbrt(kilos)));
+        int wall = Cells(0.4), wide = 2 * Cells(8), high = Cells(8), deep = 2 * Cells(6), around = Cells(dials.Space * Math.Max(20, 4 * Math.Cbrt(kilos))), left = around + wall, front = around + wall;
+        int tall = high + wall + Cells(dials.Space * Math.Max(24, 4 * Math.Cbrt(kilos)));
         var air = new Air((wide + 2 * left) / dials.Coarser, tall / dials.Coarser, (deep + 2 * front) / dials.Coarser, large, [Edge.Still, Edge.Wall, Edge.Still], [Edge.Still, Edge.Still, Edge.Still], fuel: Fuel.Kerosene with { SootAfter = dials.Soot })
             { SlowSound = dials.SlowSound, Coarser = dials.Coarser, SootBurns = dials.SootBurns, Backscatter = dials.Backscatter, Seed = dials.Seed, OnGraphics = dials.OnGraphics };
         int low = Cells(2.4), top = Cells(4.8);

@@ -1,0 +1,120 @@
+// The shell: a field of its own in the air at the edge of an explosion, in finer cells. The simulation gives the large shape,
+// and here swirls that were too small for it push its surface around. Shell.cs says how it works.
+#pragma kernel Carry
+#pragma kernel Push
+#pragma kernel Bread
+
+Texture3D<float2> _Fire;    // temperature (K) and soot (g/m3) of the simulation
+Texture3D<float4> _Flow;    // wind, and the speed of the small eddies (m/s)
+Texture3D<float> _Walls;
+Texture3D<float4> _Swirls;  // a pattern that repeats, with an average speed of 1
+Texture3D<float4> _WasA, _WasB, _Was; // from the step before
+RWTexture3D<float4> _ToA, _ToB, _To;
+RWTexture3D<float2> _Out;
+SamplerState sampler_linear_clamp, sampler_linear_repeat, sampler_point_clamp;
+
+int3 _Count, _Cells; // of what's written, and of the simulation
+int _From;
+float3 _Low, _Size, _LowWas, _SizeWas; // m, the box now and in the step before
+float _Cell, _Step, _Strength, _Wide, _Holds, _PartA;
+float _Calm; // m/s. Edges where the small eddies are slower get no breading
+float _NewA, _NewB;  // 1 if that one starts again
+float4 _MoveA, _MoveB;
+
+float3 At(int3 id) { return _Low + (id + 0.5) / _Count * _Size; }
+float3 Uv(float3 at) { return (at - _Low) / _Size; }
+float4 Before(Texture3D<float4> from, float3 at)
+{
+    float3 uv = (at - _LowWas) / _SizeWas;
+    return any(uv < 0) || any(uv > 1) ? 0 : from.SampleLevel(sampler_linear_clamp, uv, 0);
+}
+bool Wall(float3 at) { return _Walls.SampleLevel(sampler_point_clamp, Uv(at), 0) > 0; }
+float3 Wind(float3 at) { return _Flow.SampleLevel(sampler_linear_clamp, Uv(at), 0).xyz; }
+
+// How far the wind carried the air since the pattern started again. So swirls go along with it
+[numthreads(4, 4, 4)]
+void Carry(int3 id : SV_DispatchThreadID)
+{
+    id.z += _From;
+    if (any(id >= _Count)) return;
+    float3 at = At(id), wind = Wind(at - Wind(at) * _Step / 2), back = at - wind * _Step;
+    _ToA[id] = float4(Before(_WasA, back).xyz * (1 - _NewA) - wind * _Step, 0);
+    _ToB[id] = float4(Before(_WasB, back).xyz * (1 - _NewB) - wind * _Step, 0);
+}
+
+float3 Swirl(float3 a, float3 b, float wide)
+{
+    // The pattern is 8 swirls wide. Two of them take turns, so that none gets stretched out for long
+    float other = 1 - _PartA;
+    return (_PartA * _Swirls.SampleLevel(sampler_linear_repeat, a / (8 * wide) + _MoveA.xyz * wide, 0).xyz
+        + other * _Swirls.SampleLevel(sampler_linear_repeat, b / (8 * wide) + _MoveB.xyz * wide, 0).xyz) / sqrt(_PartA * _PartA + other * other);
+}
+
+[numthreads(4, 4, 4)]
+void Push(int3 id : SV_DispatchThreadID)
+{
+    id.z += _From;
+    if (any(id >= _Count)) return;
+    _To[id] = 0;
+    float3 at = At(id);
+    if (Wall(at)) return;
+    float4 flow = _Flow.SampleLevel(sampler_linear_clamp, Uv(at), 0);
+    float2 here = _Fire.SampleLevel(sampler_linear_clamp, Uv(at), 0), least = here, most = here;
+    float eddies = flow.w;
+    for (int k = 0; k < 6; k++)
+    {
+        float3 next = at + (k >> 1 == int3(0, 1, 2)) * (k & 1 ? 0.5 : -0.5) * _Wide;
+        float2 there = _Fire.SampleLevel(sampler_linear_clamp, Uv(next), 0);
+        least = min(least, there);
+        most = max(most, there);
+        eddies = max(eddies, _Flow.SampleLevel(sampler_linear_clamp, Uv(next), 0).w);
+    }
+    // Only at an edge: where the heat or the soot changes a lot within the width of a swirl
+    float edge = most.y < 1e-3 ? 0 : saturate(max((most.y - least.y) / most.y, (most.x - least.x) / 1000));
+    float speed = _Strength * eddies * edge * (_Calm > 0 ? smoothstep(0.8, 1.2, eddies / _Calm) : 1);
+
+    float3 wind = Wind(at - flow.xyz * _Step / 2), push = 0;
+    if (speed > 0.01)
+    {
+        float3 a = at + _WasA.SampleLevel(sampler_linear_clamp, Uv(at), 0).xyz, b = at + _WasB.SampleLevel(sampler_linear_clamp, Uv(at), 0).xyz;
+        // In turbulence the speed goes with the third root of how wide a swirl is
+        float wide = _Wide;
+        for (int n = 0; n < 4; n++, wide /= 2) push += pow(max(wide / _Cell, 1e-3), 1.0 / 3) * Swirl(a, b, wide);
+        push *= speed;
+    }
+    float3 back = at - (wind + push) * _Step, from = back + Before(_Was, back).xyz;
+    // Where this bit came from goes along with the wind over there
+    from += Wind(from) * _Step;
+    float3 off = from - at;
+    // What's stretched too far has mixed by now, and goes back to the simulation
+    off *= exp(-_Step * length(push) / (_Holds * _Wide));
+    if (Wall(at + off)) off *= 0.5;
+    if (Wall(at + off)) off = 0;
+    _To[id] = float4(off, 0);
+}
+
+// Smooth between the cells (cubic), like in Fire.shader
+float2 Look(float3 uv)
+{
+    float3 at = uv * _Cells - 0.5, whole = floor(at), f = at - whole;
+    float3 w0 = (1 - f) * (1 - f) * (1 - f) / 6, w1 = (4 - 6 * f * f + 3 * f * f * f) / 6, w3 = f * f * f / 6, w2 = 1 - w0 - w1 - w3;
+    float3 a = w0 + w1, b = w2 + w3, low = (whole - 0.5 + w1 / a) / _Cells, high = (whole + 1.5 + w3 / b) / _Cells;
+    float2 sum = 0;
+    for (int k = 0; k < 8; k++)
+    {
+        bool3 up = bool3(k & 1, k >> 1 & 1, k >> 2);
+        float3 w = up ? b : a;
+        sum += w.x * w.y * w.z * _Fire.SampleLevel(sampler_linear_clamp, up ? high : low, 0);
+    }
+    return sum;
+}
+
+// The fire as it's drawn: what the simulation has at the place that each bit came from
+[numthreads(4, 4, 4)]
+void Bread(int3 id : SV_DispatchThreadID)
+{
+    id.z += _From;
+    if (any(id >= _Count)) return;
+    float3 uv = (id + 0.5) / _Count;
+    _Out[id] = Look(uv + _Was.SampleLevel(sampler_linear_clamp, uv, 0).xyz / _Size);
+}

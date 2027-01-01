@@ -12,7 +12,7 @@ public sealed class FireballScene : IScene
     public string Name => "fireball";
     public string What => $"Jet fuel in drops of {Drop * 1000} mm is thrown out by 1% as much TNT, above the ground, and burns. 10 kg starts at 7 m";
     public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "sizes", "fuel", "fuelBits", "fingers", "soot", "sootBurns", "backscatter", "slowSound", "graphics", "stepSafety", "duration", "framesPerSecond", "slice", "seed" };
-    public Dials Standard { get; } = new(("airCell", 0.5), ("graphics", 1), ("duration", 1.5), ("framesPerSecond", 60));
+    public Dials Standard { get; } = new(("airCell", 0.5), ("fuelBits", 1e6), ("graphics", 1), ("duration", 1.5), ("framesPerSecond", 60));
 
     public RunResult Run(Dials dials, Action<Frame>? save = null)
     {

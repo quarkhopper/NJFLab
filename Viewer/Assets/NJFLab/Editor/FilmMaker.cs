@@ -15,6 +15,10 @@ namespace NJFLab.Viewer
     /// -white 1350 (the temperature that fills the picture, in K. Higher is a shorter exposure, and shows folds in a fire that would be all white)
     /// -gives 0.2 (the part of the light that soot gives back. More shows more of the folds in dark smoke, and makes it grayer)
     /// -sky 1 (how bright the sky is. It also lights the smoke and the ground)
+    /// -from 1.7 (how high the camera is, in m)
+    /// -breading 1 (which part of the edge gets fine folds, the most violent places first. 0 is off, the standard, 0.1 only the most violent, and 1 everywhere), with
+    /// -crisp 6 (how strong), -crumbs 8 (the widest folds, in cells), -loose 2 (how far they can push the surface) and -finer 2 (cells in one of the simulation). See Shell.cs
+    /// -only 9,30,60 (only these frames)
     /// </summary>
     public static class FilmMaker
     {
@@ -58,19 +62,24 @@ namespace NJFLab.Viewer
                 darker.profile.Add<ColorAdjustments>().postExposure.Override(Number("exposure", 0));
             }
             player.Open(player.folder);
+            if (Number("breading", 0) > 0) player.shell = new Shell(AssetDatabase.LoadAssetAtPath<ComputeShader>(Home + "Shell.compute"), Number("breading", 0), Number("crisp", 6), Number("crumbs", 8), Number("loose", 2), (int)Number("finer", 2));
+
+            var only = Argument("only")?.Split(',');
             var all = new System.Collections.Generic.List<string>();
-            for (int n = 0; n < player.Count; n += every)
+            for (int n = 0; n < player.Count; n++)
             {
+                if (only != null ? Array.IndexOf(only, n.ToString()) < 0 : n % every > 0) { player.Skip(n); continue; }
                 player.Show(n);
                 camera.Render();
                 RenderTexture.active = target;
                 picture.ReadPixels(new Rect(0, 0, width, height), 0, 0);
                 byte[] jpg = picture.EncodeToJPG(92);
-                File.WriteAllBytes(Path.Combine(to, $"{n / every:00000}.jpg"), jpg);
+                File.WriteAllBytes(Path.Combine(to, $"{all.Count:00000}.jpg"), jpg);
                 all.Add($"\"{Convert.ToBase64String(jpg)}\"");
             }
             File.WriteAllText(Path.Combine(to, "film.html"), Page.Replace("PICTURES", string.Join(",", all)).Replace("SECONDS", player.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-            Debug.Log($"NJFLab: {(player.Count + every - 1) / every} pictures in {to}");
+            player.shell?.Dispose();
+            Debug.Log($"NJFLab: {all.Count} pictures in {to}");
         }
 
         /// <summary>Plays the pictures in a browser, until there are real videos.</summary>
@@ -96,7 +105,7 @@ if($('i').src!==all[n])$('i').src=all[n];$('t').value=n;$('s').textContent=now.t
             var camera = new GameObject("Camera", typeof(Camera), typeof(AudioListener)) { tag = "MainCamera" }.GetComponent<Camera>();
             camera.clearFlags = CameraClearFlags.Skybox;
             camera.fieldOfView = 40;
-            camera.transform.position = new Vector3(Mathf.Sin(turn) * distance, 1.7f, -Mathf.Cos(turn) * distance);
+            camera.transform.position = new Vector3(Mathf.Sin(turn) * distance, Number("from", 1.7f), -Mathf.Cos(turn) * distance);
             camera.transform.LookAt(new Vector3(0, aim, 0));
             var more = camera.GetUniversalAdditionalCameraData();
             (more.renderPostProcessing, more.requiresDepthTexture) = (true, true);

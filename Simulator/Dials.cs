@@ -14,7 +14,7 @@ public sealed class Dials
         new("solidSize", "m", 0.1, "size of the tetrahedra"),
         new("stepSafety", "", 0.5, "part of the longest stable time step that's used"),
         new("fuel", "kg", 10, "how much fuel the fireball has. The scene, the charge and the height grow along, so choose larger cells and a longer time for more fuel"),
-        new("fuelBits", "", 4000, "how many bits the fuel is divided into"),
+        new("fuelBits", "", 4000, "how many bits the fuel is divided into. Each one gives its fuel to one cell, so with too few a fire burns out too soon. Half the cells needs 8 times as many"),
         new("fingers", "m", 0.08, "how wide the widest fingers are that the fuel is thrown out in. They grow along with the fire, so narrow ones give small billows and wide ones a few large lobes"),
         new("soot", "", 0.08, "part of the fuel that turns to soot where it burns without air to spare. More makes more smoke, and a fire that cools faster"),
         new("sootBurns", "", 0, "how fast hot soot burns away where it gets air: 1 is like measured soot, and at 0 it stays. Burning takes away the black smoke"),
@@ -26,6 +26,7 @@ public sealed class Dials
         new("duration", "s", 1, "how much time is calculated"),
         new("framesPerSecond", "1/s", 30, "how many frames of each second are saved"),
         new("slice", "m", 0, "thickness of a thin slice of the scene, 0 for all of it"),
+        new("space", "times", 1, "how much air there is around the building in `room`, in each direction. What gets to the edge of it leaves the scene, so give a long run more"),
         new("seed", "", 1, "the same seed gives the same run"),
     ];
 
@@ -58,6 +59,7 @@ public sealed class Dials
     public double Duration => values["duration"];
     public double FramesPerSecond => values["framesPerSecond"];
     public double Slice => values["slice"];
+    public double Space => values["space"];
     public int Seed => (int)values["seed"];
 
     public double this[string name] =>

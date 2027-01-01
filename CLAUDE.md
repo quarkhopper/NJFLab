@@ -15,7 +15,7 @@ The mod isn't called that because it simulates fuel for a nuclear jet engine, bu
 - **Test runs stay short.** Try ideas on small, short fireballs that take a few minutes at most. Long runs are for films and for proof. The skill `improve-the-look` says how to work like that.
 - **One real simulation comes first, and passes second** (Dan, 2027-01-01, after seeing the passes). With added passes the fire kept the shape of the first pass, with something swirling inside it: "a fancy inflatable lava lamp". Texture has to grow out of the surface, so the real simulation has to make it. First one version that looks really good, and then faster. The number of cell sizes is a dial (`sizes`), and the cells are a tree that splits and goes back together while it runs. Measured in `room`: the passes hardly change the surface, and lumps that push the surface out only gave larger smooth blobs, so those were taken out again. The passes below stay as tools.
 - **Passes, not everything at once** (Dan, 2027-01-01, see the one above). A coarse pass calculates the bones: the large shape, and all that touches the world, like pressure, heat and wind. After that it's known what's going to happen, so finer passes only have to add detail, without pressure or sound and only where the fire is. The detail may be steered: where it goes, how large the billows are and how rough. Chance is only there so it doesn't repeat. The wind of the coarse pass carries it, so it moves like a part of the explosion, and it can be switched off. The detailed simulation (17 cm for 10 kg) stays the reference for what detail should look like, and the video of the mod is the look to get to.
-- **A shell on top of the bones** (Dan's idea, 2027-01-01, not built: "like a pork chop rolled in breading"). The simulation gives the bones, and a field of its own, with finer cells, lives in the air at the edge of the explosion and gives it more definition. It follows the edge, so the fine cells only go where the detail shows. The second pass swirled inside the shape and left the surface smooth, so the shell has to be able to push that surface around.
+- **A shell on top of the bones**, or the breading (Dan, 2027-01-01: "like a pork chop rolled in breading"). The simulation gives the bones, and a field of its own, with finer cells, lives at the edge of the explosion and gives it more definition. **Built** in the renderer, see [The breading](#the-breading).
 - **Patches go back in to the coarse data** (Dan's idea, 2027-01-01, not built). A coarse pass doesn't see small things around it, like a doorway, a crack or a thin wall. So a later pass looks for where those matter, works out just that patch in fine cells, and puts the result back in the coarse data. From the moment that it changes something, like a wall that breaks, the coarse pass goes on again from there. Fire can't run backward, because mixing and burning can't be undone. So going back is jumping to a saved state, patching it, and running forward again. For films that can be done as often as needed. In real time the patch has to be there before the coarse pass is, so doorways and thin walls are looked up when the scene loads. Nothing may get lost at the edges of a patch. For when the fire meets walls. The second pass for the fire (`Detail.cs`) only adds detail and changes nothing in the coarse data.
 - **The simulation never knows about rooms and windows** (Dan, 2027-01-01). It only sees cells that are blocked or open, and what happens has to emerge. So no jets that are aimed through an opening. The building in `room` is only a test scene.
 - **Bones that are missing have to come from the first pass.** The second pass can only roughen what's there, so a jet that the first pass loses never shows up. A pass 0, or mixed cell sizes again, may look for where the surroundings shape the flow: open cells squeezed between blocked ones, whatever shape that is, and where the air speeds up or the pressure drops steeply. Those places get fine cells, and the jet comes by itself. **Built** for where it's tight, with more than one of `sizes`: large cells that are partly a wall, and places with at most 4 large cells between two walls, always have fine cells (`LookAround` in `Blocks.cs`). There's no rule yet for where the pressure drops steeply outside of the fire.
@@ -63,7 +63,7 @@ The mod isn't called that because it simulates fuel for a nuclear jet engine, bu
 
 ## Known limits
 - Far from a bomb the pressure is still 8 to 11% below the measured one (`blast` with cells of 5 cm, 91 s on the card). Near the bomb it's 3% off there, and was 10% with cells of 10 cm. The shock arrives up to 6% too early. Don't raise the energy of the bomb to hide it.
-- Fire burns out sooner with finer cells, until about 12 cm. There it lasts about half as long as the formula says. See the ladder under [Sources](#sources).
+- Fire burns out sooner with finer cells, and it hasn't settled. With 6 cm it lasts 23% shorter than the formula says. Half of that gap was too few `fuelBits`. See the ladder under [Sources](#sources).
 - Chunks only feel the side they broke off from, until they've slid half a side away from it. After that they go through each other. That's for step 6.
 - Fuel burns as soon as it's mixed with air. It needs no spark and can't go out. Hot air also has the same 'springiness' (1.4) as cold air, so it gets a bit too large for its heat.
 - Drops of fuel stay whole. Real ones are torn to mist by wind this strong (Weber number above 12), so ours fly too far and leave soot around the fire. Tearing them was tried, also with the energy of small eddies: the mist stays in one dense cloud, and only 27% of the fuel burns with cells of 0.5 m and 15% with 0.33 m.
@@ -80,7 +80,7 @@ Each one can be changed alone, from the command line and in Unity:
 | `solidSize` | Size of the tetrahedra, in meters |
 | `stepSafety` | Part of the longest stable time step that's used. The step itself always follows from the sizes, nobody sets it by hand |
 | `fuel` | Kilos of fuel in `fireball`. The scene grows along, so give it larger cells, wider `fingers` and a longer `duration` too |
-| `fuelBits` | How many bits the fuel is divided into |
+| `fuelBits` | How many bits the fuel is divided into. Each one gives its fuel to one cell, so with too few a fire burns out too soon. Half the cells needs 8 times as many. 1 million is the standard, and hardly takes time on the card |
 | `fingers` | How wide the widest fingers are that the fuel is thrown out in, in meters. Also for the look: 0.08 is an assumption, and no measurement was found |
 | `soot` | Part of the fuel that turns to soot where it burns without air to spare. All smoke is soot. This one is for the look, and isn't a resolution |
 | `sootBurns` | How fast hot soot burns away where it gets air. 1 is like measured soot, and 0 (the standard) keeps it all. Also for the look |
@@ -92,6 +92,7 @@ Each one can be changed alone, from the command line and in Unity:
 | `couplingEvery` | How many steps of the solid go by between exchanges with the air |
 | `duration`, `framesPerSecond` | How much is calculated, and how much of it is saved |
 | `slice` | A thin slice instead of the whole scene, for quick tests |
+| `space` | How much air there is around the building in `room`, 1 is normal. What gets to the edge of it leaves the scene, and a ton does that within 1.6 s. 1.75 for 4 s |
 | `seed` | The same seed gives the same run |
 
 ### Rules that keep them honest
@@ -206,16 +207,18 @@ What the numbers and methods in the code come from. New ones go in here too. 'Re
 
 A fireball is measured from the side, as a circle with the same area. It used to be a flat cut through the fire, and that made it look 29% too narrow. Seen from the side, the one with cells of 17 cm is 12.5 m, and the formula says 12.5 m. It hasn't settled yet: 9.7 m with cells of 67 cm, about 12 m with 25 cm, 12.5 m with 17 cm. The formula comes from far larger fires, so a match isn't proof.
 
-The ladder of a quarter `fireball` on the card, `ladder fireball --slice 1 --airCell 0.5 --slowSound 0.3 --stepSafety 0.8`, averages of five seeds with 1.5 s:
+**Too few bits of fuel made fire burn out too soon.** Each bit gives its fuel to one cell. With 4,000 bits finer cells stayed empty in between, so the ladder refined the cells and not the fuel. Whole fireballs, 1.5 s, seed 1, how long they last (the formula says 0.97 s, and 12.5 m wide):
 
-| Cells | Width | Lasts | Burned |
-|---|---|---|---|
-| 50 cm | 10.0 m | 1.16 s | 99.0% |
-| 25 cm | 10.9 m | 0.81 s | 99.6% |
-| 12.5 cm | 11.5 m | 0.59 s | 99.1% |
-| The formula | 12.5 m | 0.97 s | |
+| Cells | 4,000 bits | 64,000 bits | 1 million bits | Width with 1 million |
+|---|---|---|---|---|
+| 50 cm | 1.21 s | | 1.24 s (128,000) | 10.4 m |
+| 25 cm | 0.88 s | 1.07 s | 1.10 s | 11.6 m |
+| 17 cm | 0.72 s | 0.91 s | 0.98 s | 12.3 m |
+| 12.5 cm | | 0.80 s | 0.89 s | 12.6 m |
 
-How long it lasts gets shorter with each of the five seeds. One size finer (6.25 cm, 231 s on the card, only seed 1 and 1 s) it stops: that seed gives 0.86, 0.77, 0.57 and then 0.56 s. That's 43% below the formula. That comes from far larger fires, so it may not hold for 10 kg. But the first suspect is how fast the small eddies mix fuel and air: that goes with their speed divided by the size of a cell, and the 4 of Magnussen isn't confirmed (others use 0.35 to 4). The width isn't settled at 6.25 cm: 13.9 m, against 11.1 m for the same seed with 12.5 cm. So step 5 isn't proven yet. It also means that a film with finer cells can have a shorter fire, and not only other folds. The blast ladder is good everywhere.
+With 1 million bits and five seeds it's 1.08 to 1.13 s at 25 cm, and 0.93 to 1.02 s at 17 cm.
+
+The ladder of a quarter, `ladder fireball --slice 1 --slowSound 0.3 --stepSafety 0.8`, gives 1.22, 1.12 and 0.88 s with 50, 25 and 12.5 cm, and one size finer (6.25 cm, 8 million bits, seed 1) 0.74 s and 11.9 m. A quarter burns out sooner than a whole one. Everything on that ladder settles, except how long it lasts: each finer size still makes it shorter. So step 5 isn't proven yet. The next suspect is how fast the small eddies mix fuel and air: that goes with their speed divided by the size of a cell, and the 4 of Magnussen isn't confirmed (others use 0.35 to 4). The formula comes from far larger fires, so it may not hold for 10 kg, and the 4 may not be tuned to hit it. The blast ladder is good everywhere.
 
 One ton of fuel (`--fuel 1000 --fingers 0.3 --duration 5`, same seed), to see how coarse the bones can be. The formula says 58 m and 4.5 s:
 
@@ -232,6 +235,14 @@ One light goes straight through walls. So with solids in the frames there are ei
 `Smoke.compute` works out how much light gets to each place in the smoke: from the fire, the sky and the ground, in 48 directions, with smoke and walls in the way. So folds are dark and smoke next to fire lights up. Soot gives back a part of it (`-gives` of `FilmMaker`, 0.2 is an assumption). That light is only followed once, and doesn't go on from soot to soot.
 
 Late smoke still looks black against the standard sky, and that's because the sky is so dark: brightened, the folds are there. `-sky 8` makes the sky and its light 8 times as bright, and then they show. Open fires keep 1, that Dan approved.
+
+### The breading
+`Shell.cs` and `Shell.compute` give the edge of the fire and the smoke fine folds, on the card, while the film is made. It's a field of its own: for each place, how far away the bit of fire there comes from in the simulation. Swirls that were too small for the simulation change that, and go along with its wind. So the surface itself gets pushed around and folds, no heat or soot is added, and nothing gets blurred by being carried around. That's the difference with the second pass. It only changes the picture, and needs frames with the wind in them.
+
+- `-breading` is the level (Dan): which part of the edge gets it. The places where the small eddies are strongest come first. 0 is off, 0.15 is only the most violent places, and 1 is every edge. Places are ranked for each frame by itself, with the same rule for every scene.
+- `-crisp 6` is how strong it pushes. 1 is what the simulation says, so 6 is for the look. `-crumbs 8` is how wide the widest folds are, in cells. `-loose 2` is how far the surface can be pushed before it goes back. `-finer 2` is how fine its cells are.
+- It takes about 0.1 s for each frame of a ton with 30 cm cells, and the level doesn't make it faster yet: all cells are still gone through.
+- `-from` is the height of the camera.
 
 ### Smooth balloons out of the windows
 One ton in `room` came out as smooth balloons, also with cells of 40 cm and no passes. Three causes:
