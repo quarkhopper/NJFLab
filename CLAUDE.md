@@ -173,6 +173,8 @@ What the numbers and methods in the code come from. New ones go in here too. 'Re
 
 A fireball is measured from the side, as a circle with the same area. It used to be a flat cut through the fire, and that made it look 29% too narrow. Seen from the side, the one with cells of 17 cm is 12.5 m, and the formula says 12.5 m. It hasn't settled yet: 9.7 m with cells of 67 cm, about 12 m with 25 cm, 12.5 m with 17 cm. The formula comes from far larger fires, so a match isn't proof.
 
+With the sharper air (`Meet`) the whole one with 17 cm is 12.1 m. The ladder of a quarter was stopped before its finest size (12.5 cm), so step 5 isn't proven yet. With 50 and 25 cm it's 11.1 m wide both times, lasts 0.80 and 0.81 s, and burns 92 and 98%. Run it again with `ladder fireball --slice 1 --airCell 0.5 --coarser 2 --slowSound 0.3 --stepSafety 0.8 --duration 1`, and then `ladder blast`. The finest size takes more than 12 minutes.
+
 ## Effects in the renderer
 For later, once the strict simulation is as good as we can practically get it. Then the renderer may get rules of its own, that add what the simulation can't give. Nothing of this is built.
 - An effect stays out of the way of what the simulation makes. Where the simulated feature looks better, the effect gives way.
