@@ -626,6 +626,13 @@ public sealed partial class Air
         void Meet(int side, double dl, double ul, double vl, double wl, double pl, double dr, double ur, double vr, double wr, double pr)
         {
             double cl = Math.Sqrt(G * pl / dl), cr = Math.Sqrt(G * pr / dr);
+            // This kind of method smooths as if everything goes as fast as sound. In a fire the wind is far slower, and its
+            // small swirls would be gone. So the jump in speed counts for less, the slower the air is (Thornber and others)
+            double z = Math.Min(1, Math.Max(Math.Sqrt(ul * ul + vl * vl + wl * wl) / cl, Math.Sqrt(ur * ur + vr * vr + wr * wr) / cr));
+            (ul, ur) = Closer(ul, ur);
+            (vl, vr) = Closer(vl, vr);
+            (wl, wr) = Closer(wl, wr);
+            (double, double) Closer(double a, double b) => ((a + b + z * (a - b)) / 2, (a + b - z * (a - b)) / 2);
 
             // The fastest waves to both sides, from the averages of Roe and from both sides themselves
             double rl = Math.Sqrt(dl), rr = Math.Sqrt(dr), both = 1 / (rl + rr);

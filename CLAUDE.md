@@ -29,7 +29,7 @@ The mod isn't called that because it simulates fuel for a nuclear jet engine, bu
 - The tetrahedra have 10 points. The ones with 4 are far too stiff when they bend.
 - Cracks run between the tetrahedra, and what holds a crack together starts with the force that was there when it let go. So a jagged crack costs as much as the flat one it stands for, without any correction for the elements. `Cracks.cs` says how.
 - Solids can turn as far as they want, and concrete gets crushed above 30 MPa. Without the crushing, a cracked wall that's stuck between stiff edges springs back like an arch.
-- The air is mass, momentum and energy in cells (`Air.cs`). A shock is about two cells thick, so large cells cut off the top of the pressure.
+- The air is mass, momentum and energy in cells (`Air.cs`). A shock is about two cells thick, so large cells cut off the top of the pressure. Where the air is much slower than sound, the jumps in speed between cells count for less (`Meet`). Without that it smooths as if everything goes as fast as sound, and the small folds of a fire are gone. A quarter fireball with cells of 0.33 m has 28 to 34% more edge at 0.5 s, with five different seeds, and a light ball that rises is 1.8% off instead of 4.9%. It takes a third more steps, because the wind gets faster.
 - Air and solids meet along lines in x, y and z, several for each cell of air (`Exchange.cs`). Where a line hits the solid, the air gets the exact answer for something that moves that fast, and the solid gets that pressure. So a wall can be thinner than a cell, and a gap smaller than one. What the solid takes is settled with the same cells.
 - The fire is two more things that flow along with the air: what came out of the bomb, and how much of that can still burn (`Fire.cs`). Oxygen and soot follow from those. Fuel burns as fast as eddies mix it with air. Eddies smaller than a cell have their own store of energy: it comes from shear and from the wakes of drops, and fades to heat. Without it the fire burned on far too long. Hot soot glows and cools the fire.
 - Liquid fuel flies as drops (`FuelBits.cs`) that turn to vapor at the rate of real burning drops. Fuel that starts as a gas hardly mixes: it stays one cloud and only burns on its outside.
@@ -112,6 +112,8 @@ From this folder. Ladder pages go in `Runs/` (not in git), the kept numbers in `
 | Unity: menu `NJFLab` > `Play the frames of a run` | Plays a fire. `FilmMaker.cs` says how to make pictures from the command line |
 | `dotnet run --project Runner -c Release -- dials` | Lists the dials. `scenes` lists the scenes |
 
+- **One seed is one roll of the dice.** Use the same seed on both sides to see what a change does. But before calling something an effect or a bias, like one side that burns longer, repeat it with about five seeds. In Dan's earlier project a seed that never changed looked like biases that didn't exist.
+
 ## Tests with a known answer
 Before anything gets blown up:
 1. A beam that's fixed on one side bends by P x L^3 / (3 x E x I)
@@ -164,6 +166,7 @@ What the numbers and methods in the code come from. New ones go in here too. 'Re
 | Drops that burn (`FuelBits.cs`) | D. B. Spalding, *The combustion of liquid fuels*, Symposium (International) on Combustion 4(1), 847-864 (1953) | Traced |
 | Drops in wind (`FuelBits.cs`) | W. E. Ranz and W. R. Marshall, *Evaporation from drops*, Chemical Engineering Progress 48, from p. 141 (1952) | Traced |
 | What flows between cells of air (`Air.cs`) | E. F. Toro, M. Spruce and W. Speares, *Restoration of the contact surface in the HLL-Riemann solver*, Shock Waves 4, 25-34 (1994), [doi.org/10.1007/BF01414629](https://doi.org/10.1007/BF01414629) | Traced |
+| Less smoothing in slow air (`Air.cs`) | B. Thornber, A. Mosedale, D. Drikakis, D. Youngs and R. Williams, *An improved reconstruction method for compressible flows with low Mach number features*, J. Computational Physics 227(10), 4873-4894 (2008). Later papers of Thornber ([arXiv:1911.01617](https://arxiv.org/abs/1911.01617), [arXiv:1803.10502](https://arxiv.org/abs/1803.10502)) say that it's used like this, with the same kind of method. The formula itself is from memory and not checked in the paper, but ours is tested: shocks stay the same, and the rising ball gets better at each size | Traced |
 | The shock tube (`TubeScene.cs`) | G. A. Sod, *A survey of several finite difference methods for systems of nonlinear hyperbolic conservation laws*, J. Computational Physics 27, 1-31 (1978) | Traced |
 
 A fireball is measured from the side, as a circle with the same area. It used to be a flat cut through the fire, and that made it look 29% too narrow. Seen from the side, the one with cells of 17 cm is 12.5 m, and the formula says 12.5 m. It hasn't settled yet: 9.7 m with cells of 67 cm, about 12 m with 25 cm, 12.5 m with 17 cm. The formula comes from far larger fires, so a match isn't proof.
@@ -222,6 +225,7 @@ It's for the look, so what makes soot and dust can be an assumption. Write each 
 - Where fuel burns with no air to spare, a part of it turns to soot (`soot`, 8% is a guess). With more air it makes less, and a drop that burns alone in the open hardly makes any. With a fixed part everywhere, stray drops hid the fire in a black ball.
 - Soot that's hot and gets air would burn up again. That isn't in there.
 - Soot goes along with the air, and never falls or sticks to something.
+- Dan saw that the soot looks like a closed membrane over the fire, where fire should peek through now and then. What to try, in this order: sharper turbulence, hot soot that burns away where it meets fresh air, and then soot that sticks together. Clumps stay around a thousandth of a millimeter in two seconds, so they'd still float along, but large flakes could look good as debris that falls.
 - Dust doesn't exist yet (step 6).
 
 ## Not decided yet

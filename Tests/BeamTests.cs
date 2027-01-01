@@ -351,8 +351,8 @@ public class FireTests
     [Fact]
     public void Hot_air_rises_as_fast_as_it_should()
     {
-        double coarse = 1 - Rising(0.05), fine = 1 - Rising(0.025);
-        Assert.InRange(fine, 0, 0.06);
+        double coarse = Math.Abs(1 - Rising(0.05)), fine = Math.Abs(1 - Rising(0.025));
+        Assert.InRange(fine, 0, 0.03);
         Assert.InRange(fine / coarse, 0, 0.65); // what's left is the edge of the ball, that gets smeared over a cell or two
     }
 
@@ -386,7 +386,7 @@ public class FireTests
     public void Two_sizes_of_cells_lose_nothing(double slowSound)
     {
         var scene = Scenes.Find("fireball");
-        var dials = scene.Standard.With("slice", 1).With("airCell", 0.5).With("duration", 0.3).With("stepSafety", 0.8).With("slowSound", slowSound);
+        var dials = scene.Standard.With("slice", 1).With("airCell", 0.3333333).With("duration", 0.3).With("stepSafety", 0.8).With("slowSound", slowSound);
         RunResult one = null!, two = null!;
         Parallel.Invoke(() => one = scene.Run(dials), () => two = scene.Run(dials.With("coarser", 2)));
         double Of(RunResult r, string name) => r.Numbers.Single(n => n.Name == name).Value;

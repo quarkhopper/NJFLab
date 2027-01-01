@@ -36,8 +36,6 @@ public sealed partial class Air
 
     /// <summary>How many times larger the cells are where nothing happens. 1 gives all of them the same size, and otherwise it's 2.</summary>
     public int Coarser { get; init; } = 1;
-    /// <summary>The part of the scene that's in small cells now.</summary>
-    public double PartFine => fine == null ? 0 : (double)under.Length / count;
     /// <summary>All cells that are worked out.</summary>
     public int CellsNow => count + 7 * under.Length;
 
@@ -68,6 +66,7 @@ public sealed partial class Air
             fine.rowOn = new bool[fine.High * fine.Deep];
             off = new bool[count];
         }
+        Average(false); // since the last time, drops and light changed the small cells
         int[] blocks = [.. size.Select(n => (n + Rules.Block - 1) / Rules.Block)];
         int all = blocks[0] * blocks[1] * blocks[2];
         if (blockOn.Length == 0) blockOn = new bool[all];
