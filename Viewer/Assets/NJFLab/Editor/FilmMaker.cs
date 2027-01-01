@@ -15,7 +15,7 @@ namespace NJFLab.Viewer
     /// -white 1350 (the temperature that fills the picture, in K. Higher is a shorter exposure, and shows folds in a fire that would be all white)
     /// -gives 0.2 (the part of the light that soot gives back. More shows more of the folds in dark smoke, and makes it grayer)
     /// -sky 1 (how bright the sky is. It also lights the smoke and the ground)
-    /// -from 1.7 (how high the camera is, in m)
+    /// -from 1.7 (how high the camera is, in m) and -ground 0.15 (the part of the light that the ground gives back. That's soil, and pale dry ground gives about 0.4)
     /// -breading 1 (which part of the edge gets fine folds, the most violent places first. 0 is off, the standard, 0.1 only the most violent, and 1 everywhere), with
     /// -crisp 6 (how strong), -crumbs 8 (the widest folds, in cells), -loose 2 (how far they can push the surface) and -finer 2 (cells in one of the simulation). See Shell.cs
     /// -only 9,30,60 (only these frames)
@@ -53,6 +53,12 @@ namespace NJFLab.Viewer
                 var sky = RenderSettings.skybox = new Material(RenderSettings.skybox);
                 foreach (string name in new[] { "_Clouds", "_Gaps", "_Horizon" }) sky.SetColor(name, (sky.GetColor(name).linear * bright).gamma);
                 RenderSettings.ambientLight = (RenderSettings.ambientLight.linear * bright).gamma;
+            }
+            if (Number("ground", 0.15f) is var pale && pale != 0.15f)
+            {
+                var ground = GameObject.Find("Ground").GetComponent<MeshRenderer>();
+                ground.sharedMaterial = new Material(ground.sharedMaterial);
+                ground.sharedMaterial.color = (ground.sharedMaterial.color.linear * (pale / 0.15f)).gamma;
             }
             if (Number("exposure", 0) != 0)
             {
