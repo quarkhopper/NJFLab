@@ -155,7 +155,7 @@ namespace NJFLab.Viewer
             }
             glow.color = new Color(1, strong.y / strong.x, strong.z / strong.x).gamma; // Unity turns it back
             glow.intensity = strong.x;
-            glow.range = 200;
+            glow.range = 1000;
         }
     }
 }

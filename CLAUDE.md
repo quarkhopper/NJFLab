@@ -13,6 +13,7 @@ The mod isn't called that because it simulates fuel for a nuclear jet engine, bu
 - **Fine cells go in the fire.** Turbulence makes the folds, and a swirl needs roughly 4 to 8 cells to survive. So the fire and its edge get fine cells, and the air around it coarse ones that only carry pressure and wind. Built for the fire, as `coarser` (`Blocks.cs`), and not for scenes with walls yet. That finer cells bring out the folds shows on the ladder of a quarter `fireball`: smooth with 67 and 33 cm, rolled up with 17 cm.
 - **The system decides where fine cells go.** That's a part of its own, and it looks at what the flow does and not at which scene it is. Fine: interfaces, like the edge of the fire and of the smoke, strong shear, steep changes in heat, and later walls and cracks. Coarse: where the flow is uniform, where it isn't important, and what can't be seen from any side. That last one counts least, because hidden flow pushes the edge around and comes out a moment later. The principles are the same everywhere, only how exact they're worked out differs. So nothing may get lost where two sizes meet. It needs two ways of looking, and either one can ask for fine cells. Geometry: where is the edge now? Dynamics: where is the flow about to become turbulent, because shear is strong or growing? When things change fast it leans to the fine side, and a block goes back to large cells late.
 - **Test runs stay short.** Try ideas on small, short fireballs that take a few minutes at most. Long runs are for films and for proof. The skill `improve-the-look` says how to work like that.
+- **Passes, not everything at once** (Dan, 2027-01-01). A coarse pass calculates the bones: the large shape, and all that touches the world, like pressure, heat and wind. After that it's known what's going to happen, so finer passes only have to add detail, without pressure or sound and only where the fire is. The detail may be steered: where it goes, how large the billows are and how rough. Chance is only there so it doesn't repeat. The wind of the coarse pass carries it, so it moves like a part of the explosion, and it can be switched off. The detailed simulation (17 cm for 10 kg) stays the reference for what detail should look like, and the video of the mod is the look to get to.
 - **It's rendered first and gets fast later.** A frame may take as long as it needs. Keep the simulator so separate that a real-time one can take its place.
 - **No visible voxels.** Grids and elements are for calculating. What you see is the smooth model.
 - **Every resolution can be changed.** See below. This isn't a feature for later, it's how we find out if something is right.
@@ -56,6 +57,7 @@ Each one can be changed alone, from the command line and in Unity:
 | `airCell` | Size of the cells of air, in meters |
 | `solidSize` | Size of the tetrahedra, in meters |
 | `stepSafety` | Part of the longest stable time step that's used. The step itself always follows from the sizes, nobody sets it by hand |
+| `fuel` | Kilos of fuel in `fireball`. The scene grows along, so give it larger cells, wider `fingers` and a longer `duration` too |
 | `fuelBits` | How many bits the fuel is divided into |
 | `fingers` | How wide the widest fingers are that the fuel is thrown out in, in meters. Also for the look: 0.08 is an assumption, and no measurement was found |
 | `soot` | Part of the fuel that turns to soot where it burns without air to spare. All smoke is soot. This one is for the look, and isn't a resolution |
@@ -177,6 +179,14 @@ What the numbers and methods in the code come from. New ones go in here too. 'Re
 A fireball is measured from the side, as a circle with the same area. It used to be a flat cut through the fire, and that made it look 29% too narrow. Seen from the side, the one with cells of 17 cm is 12.5 m, and the formula says 12.5 m. It hasn't settled yet: 9.7 m with cells of 67 cm, about 12 m with 25 cm, 12.5 m with 17 cm. The formula comes from far larger fires, so a match isn't proof.
 
 With the sharper air (`Meet`) the whole one with 17 cm is 12.1 m. The ladder of a quarter was stopped before its finest size (12.5 cm), so step 5 isn't proven yet. With 50 and 25 cm it's 11.1 m wide both times, lasts 0.80 and 0.81 s, and burns 92 and 98%. Run it again with `ladder fireball --slice 1 --airCell 0.5 --coarser 2 --slowSound 0.3 --stepSafety 0.8 --duration 1`, and then `ladder blast`. The finest size takes more than 12 minutes.
+
+One ton of fuel (`--fuel 1000 --fingers 0.3 --duration 5`, same seed), to see how coarse the bones can be. The formula says 58 m and 4.5 s:
+
+| Cells | Time | Width | Lasts | Burned | Look |
+|---|---|---|---|---|---|
+| 1.16 m | 125 s | 52 m | 4.4 s | 86% | A round ball of lumps. Dan: "the bones of a huge explosion" |
+| 1.55 m | 44 s | 54 m | 4.4 s | 89% | The same bones, softer |
+| 2.32 m | 14 s | 47 m | 4.5 s | 80% | One smooth blob, the lumps are gone |
 
 ## Effects in the renderer
 For later, once the strict simulation is as good as we can practically get it. Then the renderer may get rules of its own, that add what the simulation can't give. Nothing of this is built.

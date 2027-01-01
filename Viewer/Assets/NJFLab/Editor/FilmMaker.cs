@@ -81,7 +81,7 @@ if($('i').src!==all[n])$('i').src=all[n];$('t').value=n;$('s').textContent=now.t
 
             var ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
             ground.name = "Ground";
-            ground.transform.localScale = Vector3.one * 30;
+            ground.transform.localScale = Vector3.one * 200;
             ground.GetComponent<MeshRenderer>().sharedMaterial = Asset("Ground.mat", () =>
             {
                 var m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = new Color(0.43f, 0.41f, 0.38f) /* gives back 15% of the light, like soil */ };

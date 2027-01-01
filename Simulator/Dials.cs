@@ -13,6 +13,7 @@ public sealed class Dials
         new("coarser", "", 1, "how many times larger the cells of air are where nothing happens: 1 or 2. Cells at the edges of the fire stay as small as airCell"),
         new("solidSize", "m", 0.1, "size of the tetrahedra"),
         new("stepSafety", "", 0.5, "part of the longest stable time step that's used"),
+        new("fuel", "kg", 10, "how much fuel the fireball has. The scene, the charge and the height grow along, so choose larger cells and a longer time for more fuel"),
         new("fuelBits", "", 4000, "how many bits the fuel is divided into"),
         new("fingers", "m", 0.08, "how wide the widest fingers are that the fuel is thrown out in. They grow along with the fire, so narrow ones give small billows and wide ones a few large lobes"),
         new("soot", "", 0.08, "part of the fuel that turns to soot where it burns without air to spare. More makes more smoke, and a fire that cools faster"),
@@ -43,6 +44,7 @@ public sealed class Dials
     public double AirCell => values["airCell"];
     public int Coarser => (int)values["coarser"];
     public double SolidSize => values["solidSize"];
+    public double Kilos => values["fuel"];
     public int FuelBits => (int)values["fuelBits"];
     public double Fingers => values["fingers"];
     public double Soot => values["soot"];
