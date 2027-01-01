@@ -1,0 +1,322 @@
+namespace NJFLab.Simulator;
+
+/// <summary>How the second pass adds detail.</summary>
+/// <param name="Finer">How many small cells go in one of the first pass, along each side.</param>
+/// <param name="Strength">How hard the added swirls blow. 1 is as hard as the first pass says that the eddies are it couldn't calculate, and 0 adds none.</param>
+/// <param name="Billows">How wide the largest added swirls are, in m. 0 makes them 4 cells of the first pass, about the smallest it can do itself.</param>
+/// <param name="Follows">In s, how fast detail fades back to what the first pass says.</param>
+public sealed record DetailDials(int Finer = 4, double Strength = 1, double Billows = 0, double Follows = 0.5, int Seed = 1);
+
+/// <summary>
+/// The second pass. The first one already knows how the fire goes, so this only has to carry its heat and soot along in
+/// smaller cells, without pressure, burning or sound. Swirls that were too small for the first pass are added to
+/// its wind, as strong as the eddies were there (the idea of Kim, Thuerey, James and Gross). They only push: the fire
+/// rolls up in them by itself. They go along with the wind too, or the detail would stand still while the fire goes by.
+///
+/// For each small cell it goes back along the wind to where that bit was in the last frame. What is wider than the
+/// largest swirl is kept the same as in the first pass, so the large shape stays.
+/// </summary>
+public sealed class Detail(DetailDials dials)
+{
+    const int Tile = 64, PerSwirl = 8; // cells of the pattern of swirls, and how many of them one swirl is wide
+    const int Trips = 4;               // parts that the way back is divided in
+    const float Cold = 288.15f;
+
+    /// <summary>A box of cells with some numbers in each one.</summary>
+    sealed class Box(Vec3 low, double cell, int wide, int high, int deep, int kinds)
+    {
+        public readonly Vec3 Low = low;
+        public readonly double Cell = cell;
+        public readonly int Wide = wide, High = high, Deep = deep, Kinds = kinds;
+        public readonly float[] All = new float[wide * high * deep * kinds];
+
+        /// <summary>Between the middles of the cells around a place. Outside of the box it's what's at the edge.</summary>
+        public void Look(double px, double py, double pz, Span<float> to)
+        {
+            double x = Math.Clamp((px - Low.X) / Cell - 0.5, 0, Wide - 1.001), y = Math.Clamp((py - Low.Y) / Cell - 0.5, 0, High - 1.001), z = Math.Clamp((pz - Low.Z) / Cell - 0.5, 0, Deep - 1.001);
+            int i = (int)x, j = (int)y, k = (int)z, at = Kinds * (i + Wide * (j + High * k)), up = Kinds * Wide, deeper = up * High;
+            float a = (float)(x - i), b = (float)(y - j), c = (float)(z - k);
+            for (int q = 0; q < to.Length; q++, at++)
+            {
+                float low = (All[at] * (1 - a) + All[at + Kinds] * a) * (1 - b) + (All[at + up] * (1 - a) + All[at + up + Kinds] * a) * b;
+                float top = (All[at + deeper] * (1 - a) + All[at + deeper + Kinds] * a) * (1 - b) + (All[at + deeper + up] * (1 - a) + All[at + deeper + up + Kinds] * a) * b;
+                to[q] = low * (1 - c) + top * c;
+            }
+        }
+
+        /// <summary>The same with a curve through four cells in each direction, which blurs far less. It can't get higher or lower than the cells next to the place.</summary>
+        public void LookSharp(double px, double py, double pz, Span<float> to)
+        {
+            double x = (px - Low.X) / Cell - 0.5, y = (py - Low.Y) / Cell - 0.5, z = (pz - Low.Z) / Cell - 0.5;
+            int i = (int)Math.Floor(x), j = (int)Math.Floor(y), k = (int)Math.Floor(z);
+            if (i < 1 || j < 1 || k < 1 || i > Wide - 3 || j > High - 3 || k > Deep - 3) { Look(px, py, pz, to); return; }
+            Span<float> wx = stackalloc float[4], wy = stackalloc float[4], wz = stackalloc float[4];
+            Curve((float)(x - i), wx); Curve((float)(y - j), wy); Curve((float)(z - k), wz);
+            for (int q = 0; q < to.Length; q++)
+            {
+                float sum = 0, least = float.MaxValue, most = float.MinValue;
+                for (int c = 0; c < 4; c++)
+                    for (int b = 0; b < 4; b++)
+                    {
+                        int at = Kinds * (i - 1 + Wide * (j - 1 + b + High * (k - 1 + c))) + q;
+                        float one = All[at + Kinds], two = All[at + 2 * Kinds];
+                        sum += wz[c] * wy[b] * (wx[0] * All[at] + wx[1] * one + wx[2] * two + wx[3] * All[at + 3 * Kinds]);
+                        if (b is 1 or 2 && c is 1 or 2) (least, most) = (Math.Min(least, Math.Min(one, two)), Math.Max(most, Math.Max(one, two)));
+                    }
+                to[q] = Math.Clamp(sum, least, most);
+            }
+        }
+
+        static void Curve(float t, Span<float> w)
+        {
+            w[0] = t * (-0.5f + t * (1 - 0.5f * t));
+            w[1] = 1 + t * t * (-2.5f + 1.5f * t);
+            w[2] = t * (0.5f + t * (2 - 1.5f * t));
+            w[3] = t * t * (-0.5f + 0.5f * t);
+        }
+
+        /// <summary>Does something with every cell: its number, and the place of its middle.</summary>
+        public void Each(Action<int, Vec3> what) => Parallel.For(0, High * Deep, row =>
+        {
+            for (int x = 0, i = row * Wide; x < Wide; x++, i++)
+                what(i, Low + new Vec3(x + 0.5, row % High + 0.5, row / High + 0.5) * Cell);
+        });
+
+        /// <summary>The most there is around each cell, this many cells to each side.</summary>
+        public Box Most(int reach)
+        {
+            var box = this;
+            for (int axis = 0; axis < 3; axis++)
+            {
+                var from = box;
+                var to = new Box(Low, Cell, Wide, High, Deep, Kinds);
+                int length = axis == 0 ? Wide : axis == 1 ? High : Deep, cells = axis == 0 ? 1 : axis == 1 ? Wide : Wide * High;
+                Parallel.For(0, Wide * High * Deep, i =>
+                {
+                    int at = i / cells % length;
+                    for (int q = 0; q < Kinds; q++)
+                    {
+                        float most = 0;
+                        for (int n = Math.Max(0, at - reach); n <= Math.Min(length - 1, at + reach); n++) most = Math.Max(most, from.All[Kinds * (i + (n - at) * cells) + q]);
+                        to.All[Kinds * i + q] = most;
+                    }
+                });
+                box = to;
+            }
+            return box;
+        }
+
+        /// <summary>The average of what's around each cell, this many cells to each side. Three times, so it's round.</summary>
+        public Box Smooth(int reach)
+        {
+            var box = this;
+            for (int n = 0; n < 3; n++)
+                for (int axis = 0; axis < 3; axis++)
+                {
+                    var from = box;
+                    var to = new Box(Low, Cell, Wide, High, Deep, Kinds);
+                    int length = axis == 0 ? Wide : axis == 1 ? High : Deep, stride = Kinds * (axis == 0 ? 1 : axis == 1 ? Wide : Wide * High);
+                    int inner = axis == 0 ? High : Wide, outer = axis == 2 ? High : Deep;
+                    int innerStride = Kinds * (axis == 0 ? Wide : 1), outerStride = Kinds * (axis == 2 ? Wide : Wide * High);
+                    Parallel.For(0, outer, o =>
+                    {
+                        for (int l = 0; l < inner; l++)
+                            for (int q = 0; q < Kinds; q++)
+                            {
+                                int start = o * outerStride + l * innerStride + q;
+                                double sum = 0;
+                                for (int c = 0; c < Math.Min(reach, length); c++) sum += from.All[start + c * stride];
+                                for (int c = 0; c < length; c++)
+                                {
+                                    if (c + reach < length) sum += from.All[start + (c + reach) * stride];
+                                    if (c - reach - 1 >= 0) sum -= from.All[start + (c - reach - 1) * stride];
+                                    to.All[start + c * stride] = (float)(sum / (2 * reach + 1)); // outside of the box there's nothing
+                                }
+                            }
+                    });
+                    box = to;
+                }
+            return box;
+        }
+    }
+
+    readonly float[] swirls = Swirls(dials.Seed);
+    Frame? last;
+    Box? fire, lastBase, lastWind, lastPlaces;
+    readonly int[] turn = [-1, -1];
+    readonly Vec3[] shift = new Vec3[2];
+
+    /// <summary>The next frame of the first pass, in order. Gives it back in small cells.</summary>
+    public Frame Next(Frame frame)
+    {
+        if (frame.Fire is not { } f) { (last, fire) = (null, null); return frame; }
+        if (f.Flow == null) throw new InvalidOperationException("These frames don't have the wind in them. Calculate the fire again, because older runs didn't save it");
+        // Heat above cold air and soot, and then the wind
+        var given = new Box(f.Low, f.Cell, f.Wide, f.High, f.Deep, 2);
+        var wind = new Box(f.Low, f.Cell, f.Wide, f.High, f.Deep, 4);
+        Parallel.For(0, f.Wide * f.High * f.Deep, i =>
+        {
+            given.All[2 * i] = Math.Max(0, (float)f.Values[2 * i] - Cold);
+            given.All[2 * i + 1] = (float)f.Values[2 * i + 1];
+            for (int q = 0; q < 4; q++) wind.All[4 * i + q] = (float)f.Flow[4 * i + q];
+        });
+        var now = new Box(f.Low, f.Cell / dials.Finer, f.Wide * dials.Finer, f.High * dials.Finer, f.Deep * dials.Finer, 2);
+        double billows = dials.Billows > 0 ? dials.Billows : 4 * f.Cell;
+        var places = new Box(f.Low, f.Cell, f.Wide, f.High, f.Deep, 6);
+
+        if (fire == null || last == null) now.Each((i, at) => given.LookSharp(at.X, at.Y, at.Z, now.All.AsSpan(2 * i, 2)));
+        else Carry(frame.Time, frame.Time - last.Time);
+        if (fire == null) places.Each((i, at) => { for (int n = 0; n < 2; n++) Put(places, i, n, at); });
+        (last, fire, lastBase, lastWind, lastPlaces) = (frame, now, given, wind, places);
+
+        var values = new Half[now.All.Length];
+        Parallel.For(0, now.Wide * now.High * now.Deep, i => (values[2 * i], values[2 * i + 1]) = ((Half)(Cold + now.All[2 * i]), (Half)now.All[2 * i + 1]));
+        return frame with { Fire = new(now.Low, now.Cell, now.Wide, now.High, now.Deep, values) };
+
+        void Carry(double time, double step)
+        {
+            // The pattern gets stretched by the wind, so it starts again now and then. There are two, and one is always strong while the other one starts
+            double life = 2 * dials.Follows;
+            Span<double> weights = stackalloc double[2];
+            bool[] fresh = new bool[2];
+            for (int n = 0; n < 2; n++)
+            {
+                double phase = time / life + 0.5 * n;
+                fresh[n] = (int)phase != turn[n];
+                turn[n] = (int)phase;
+                if (fresh[n]) { var random = new Random(dials.Seed * 7919 + 2 * turn[n] + n); shift[n] = new Vec3(random.NextDouble(), random.NextDouble(), random.NextDouble()) * 1000; }
+                weights[n] = 1 - Math.Abs(2 * (phase - Math.Floor(phase)) - 1);
+            }
+            double both = Math.Sqrt(weights[0] * weights[0] + weights[1] * weights[1]), first = weights[0] / both, second = weights[1] / both;
+            places.Each((i, at) =>
+            {
+                Span<float> w = stackalloc float[4], old = stackalloc float[6];
+                Vec3 from = at;
+                for (int n = 0; n < Trips; n++) from -= Wind(from, (n + 0.5) / Trips, w) * (step / Trips);
+                lastPlaces!.Look(from.X, from.Y, from.Z, old);
+                bool inside = from.X > lastPlaces.Low.X && from.Y > lastPlaces.Low.Y && from.Z > lastPlaces.Low.Z && from.X < lastPlaces.Low.X + lastPlaces.Wide * lastPlaces.Cell
+                    && from.Y < lastPlaces.Low.Y + lastPlaces.High * lastPlaces.Cell && from.Z < lastPlaces.Low.Z + lastPlaces.Deep * lastPlaces.Cell;
+                for (int n = 0; n < 2; n++) Put(places, i, n, fresh[n] ? at : inside ? new(old[3 * n], old[3 * n + 1], old[3 * n + 2]) : from);
+            });
+
+            // Octaves of swirls, each half as wide. In real turbulence their speed goes down with the third root of that
+            int octaves = Math.Max(1, (int)Math.Floor(Math.Log2(billows / (3 * now.Cell))) + 1);
+            double strong = 0;
+            for (int o = 0; o < octaves; o++) strong += Math.Pow(0.5, 2.0 * o / 3);
+            strong = dials.Strength / Math.Sqrt(strong);
+            now.Each((i, at) =>
+            {
+                Span<float> w = stackalloc float[4], place = stackalloc float[6];
+                Vec3 from = at;
+                places.Look(at.X, at.Y, at.Z, place);
+                wind.Look(at.X, at.Y, at.Z, w);
+                Vec3 push = default;
+                if (w[3] > 0.01f && strong > 0)
+                    for (int o = 0; o < octaves; o++)
+                    {
+                        double scale = PerSwirl * (1 << o) / billows, part = Math.Pow(0.5, o / 3.0);
+                        push += Swirl(new Vec3(place[0], place[1], place[2]) * scale + shift[0]) * (first * part);
+                        push += Swirl(new Vec3(place[3], place[4], place[5]) * scale + shift[1]) * (second * part);
+                    }
+                push *= strong * w[3];
+                for (int n = 0; n < Trips; n++) from -= (Wind(from, (n + 0.5) / Trips, w) + push) * (step / Trips);
+                fire!.LookSharp(from.X, from.Y, from.Z, now.All.AsSpan(2 * i, 2));
+            });
+
+            // What's wider than the largest swirl has to stay as it was
+            var mine = new Box(f.Low, f.Cell, f.Wide, f.High, f.Deep, 2);
+            Parallel.For(0, mine.High * mine.Deep, row =>
+            {
+                int finer = dials.Finer;
+                for (int x = 0; x < mine.Wide; x++)
+                    for (int q = 0; q < 2; q++)
+                    {
+                        double sum = 0;
+                        for (int c = 0; c < finer; c++) for (int b = 0; b < finer; b++) for (int a = 0; a < finer; a++)
+                            sum += now.All[2 * (x * finer + a + now.Wide * (row % mine.High * finer + b + now.High * (row / mine.High * finer + c))) + q];
+                        mine.All[2 * (x + row * mine.Wide) + q] = (float)(sum / (finer * finer * finer));
+                    }
+            });
+            int reach = Math.Max(1, (int)Math.Round(billows / f.Cell / 4));
+            Box wanted = given.Smooth(reach), have = mine.Smooth(reach), limit = given.Most(1);
+            float follow = (float)(1 - Math.Exp(-step / dials.Follows));
+            now.Each((i, at) =>
+            {
+                Span<float> want = stackalloc float[2], has = stackalloc float[2], exact = stackalloc float[2], most = stackalloc float[2];
+                wanted.Look(at.X, at.Y, at.Z, want);
+                have.Look(at.X, at.Y, at.Z, has);
+                given.Look(at.X, at.Y, at.Z, exact);
+                limit.Look(at.X, at.Y, at.Z, most);
+                for (int q = 0; q < 2; q++)
+                {
+                    float value = now.All[2 * i + q] * Math.Clamp(want[q] / Math.Max(has[q], 1e-6f), 0.5f, 2);
+                    // New fire can't come from making nothing larger
+                    float much = Math.Max(follow, 1 - Math.Min(1, 2 * has[q] / Math.Max(want[q], 1e-6f)));
+                    // It can't get hotter or blacker than the first pass is around there. A flash that's a bit too hot fills the whole picture
+                    now.All[2 * i + q] = Math.Min(value + (exact[q] - value) * much, Math.Max(most[q], exact[q]));
+                }
+            });
+        }
+
+        Vec3 Wind(Vec3 at, double back, Span<float> w)
+        {
+            wind.Look(at.X, at.Y, at.Z, w);
+            Vec3 late = new(w[0], w[1], w[2]);
+            lastWind!.Look(at.X, at.Y, at.Z, w);
+            return late * (1 - back) + new Vec3(w[0], w[1], w[2]) * back;
+        }
+    }
+
+    static void Put(Box box, int i, int n, Vec3 at) => (box.All[6 * i + 3 * n], box.All[6 * i + 3 * n + 1], box.All[6 * i + 3 * n + 2]) = ((float)at.X, (float)at.Y, (float)at.Z);
+
+    Vec3 Swirl(Vec3 at)
+    {
+        int i = (int)Math.Floor(at.X), j = (int)Math.Floor(at.Y), k = (int)Math.Floor(at.Z);
+        float a = (float)(at.X - i), b = (float)(at.Y - j), c = (float)(at.Z - k), x = 0, y = 0, z = 0;
+        for (int n = 0; n < 8; n++)
+        {
+            float part = ((n & 1) > 0 ? a : 1 - a) * ((n & 2) > 0 ? b : 1 - b) * ((n & 4) > 0 ? c : 1 - c);
+            int p = 3 * ((i + (n & 1) & Tile - 1) + Tile * ((j + (n >> 1 & 1) & Tile - 1) + Tile * (k + (n >> 2) & Tile - 1)));
+            x += part * swirls[p]; y += part * swirls[p + 1]; z += part * swirls[p + 2];
+        }
+        return new(x, y, z);
+    }
+
+    /// <summary>A block of swirls that fits to itself on all sides. They only turn and never press, because they're the curl of something random. Together they're 1 m/s.</summary>
+    static float[] Swirls(int seed)
+    {
+        const int Random = 2 * Tile / PerSwirl;
+        var random = new Random(seed);
+        var dots = Enumerable.Range(0, 3 * Random * Random * Random).Select(_ => 2 * random.NextDouble() - 1).ToArray();
+        var turns = new double[3 * Tile * Tile * Tile];
+        double[,] weights = new double[Tile, 4];
+        for (int n = 0; n < Tile; n++)
+        {
+            double t = (double)n * Random / Tile % 1;
+            (weights[n, 0], weights[n, 1], weights[n, 2], weights[n, 3]) = ((1 - t) * (1 - t) * (1 - t) / 6, (4 - 6 * t * t + 3 * t * t * t) / 6, (1 + 3 * t + 3 * t * t - 3 * t * t * t) / 6, t * t * t / 6);
+        }
+        Parallel.For(0, Tile, z =>
+        {
+            for (int y = 0; y < Tile; y++) for (int x = 0; x < Tile; x++) for (int n = 0; n < 64; n++)
+            {
+                double part = weights[x, n & 3] * weights[y, n >> 2 & 3] * weights[z, n >> 4];
+                int from = (x * Random / Tile + (n & 3)) % Random + Random * ((y * Random / Tile + (n >> 2 & 3)) % Random + Random * ((z * Random / Tile + (n >> 4)) % Random));
+                for (int q = 0; q < 3; q++) turns[3 * (x + Tile * (y + Tile * z)) + q] += part * dots[3 * from + q];
+            }
+        });
+        var all = new float[turns.Length];
+        double sum = 0;
+        for (int z = 0; z < Tile; z++) for (int y = 0; y < Tile; y++) for (int x = 0; x < Tile; x++)
+        {
+            double D(int q, int dx, int dy, int dz) => At(q, x + dx, y + dy, z + dz) - At(q, x - dx, y - dy, z - dz);
+            double u = D(2, 0, 1, 0) - D(1, 0, 0, 1), v = D(0, 0, 0, 1) - D(2, 1, 0, 0), w = D(1, 1, 0, 0) - D(0, 0, 1, 0);
+            int i = 3 * (x + Tile * (y + Tile * z));
+            (all[i], all[i + 1], all[i + 2]) = ((float)u, (float)v, (float)w);
+            sum += u * u + v * v + w * w;
+        }
+        float one = (float)(1 / Math.Sqrt(sum / (Tile * Tile * Tile)));
+        for (int i = 0; i < all.Length; i++) all[i] *= one;
+        return all;
+        double At(int q, int x, int y, int z) => turns[3 * ((x & Tile - 1) + Tile * ((y & Tile - 1) + Tile * (z & Tile - 1))) + q];
+    }
+}

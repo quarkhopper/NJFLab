@@ -103,6 +103,7 @@ public sealed partial class Air
         for (int axis = 0; axis < 3; axis++) (low[axis], top[axis]) = (Math.Max(0, low[axis] - 1), Math.Min(size[axis] - 1, top[axis] + 1));
         int wide = times * (top[0] - low[0] + 1), high = times * (top[1] - low[1] + 1), deep = times * (top[2] - low[2] + 1);
         var values = new Half[2 * wide * high * deep];
+        var flow = new Half[4 * wide * high * deep];
         Parallel.For(0, deep, z =>
         {
             for (int y = 0; y < high; y++)
@@ -112,9 +113,11 @@ public sealed partial class Air
                     if (Covered(Index(low[0] + x / times, low[1] + y / times, low[2] + z / times))) continue;
                     var (hot, soot) = FineFireAt(times * low[0] + x, times * low[1] + y, times * low[2] + z);
                     (values[to], values[to + 1]) = ((Half)hot, (Half)(1000 * soot));
+                    var (wind, eddies) = FineFlowAt(times * low[0] + x, times * low[1] + y, times * low[2] + z);
+                    (flow[2 * to], flow[2 * to + 1], flow[2 * to + 2], flow[2 * to + 3]) = ((Half)wind.X, (Half)wind.Y, (Half)wind.Z, (Half)eddies);
                 }
         });
-        return new(new(low[0] * Cell - zero.X, low[1] * Cell, low[2] * Cell - zero.Z), Cell / times, wide, high, deep, values);
+        return new(new(low[0] * Cell - zero.X, low[1] * Cell, low[2] * Cell - zero.Z), Cell / times, wide, high, deep, values, flow);
     }
     /// <summary>The cell at a place, or -1 if that isn't in the scene.</summary>
     internal int CellAt(Vec3 at)

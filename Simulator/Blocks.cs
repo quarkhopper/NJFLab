@@ -50,6 +50,14 @@ public sealed partial class Air
         if (fine == null) return FireAt(x, y, z);
         return fine.off[fine.Index(x, y, z)] ? FireAt(x / 2, y / 2, z / 2) : fine.FireAt(x, y, z);
     }
+    /// <summary>The wind and the speed of the small eddies (m/s), counted in the smallest cells there are.</summary>
+    (Vec3 Wind, double Eddies) FineFlowAt(int x, int y, int z)
+    {
+        if (fine != null) { int f = fine.Index(x, y, z); return fine.off[f] ? FlowAt(Index(x / 2, y / 2, z / 2)) : fine.FlowAt(f); }
+        return FlowAt(Index(x, y, z));
+    }
+    (Vec3, double) FlowAt(int i) => (new Vec3(now[1][i], now[2][i], now[3][i]) * (1 / now[0][i]), Math.Sqrt(2 * Math.Max(0, now[7][i]) / now[0][i]));
+
     public double FineCell => fine == null ? Cell : Cell / 2;
     public (int Wide, int High, int Deep) FineSize => fine == null ? (Wide, High, Deep) : (fine.Wide, fine.High, fine.Deep);
 

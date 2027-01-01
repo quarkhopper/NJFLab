@@ -9,6 +9,12 @@ const string Help = """
         --rungs 3     how many resolutions, each half the size of the one before. The dials you give are the coarsest
         --keep        if it's good, keep these numbers in Baselines to compare the next ladder with
     film <folder>                       makes the film again from the frames that a run saved
+    detail <folder> [--dial value ...]  the second pass: adds small billows to the frames of a fire, and saves them in a folder next to it
+        --finer 4     small cells along each side of a cell of the first pass
+        --strength 1  how hard the added swirls blow. 1 is what the first pass says, 0 adds none
+        --billows 0   how wide the largest ones are (m). 0 is 4 cells of the first pass
+        --follows 0.5 how fast detail fades back to the first pass (s)
+        --seed 1
     dials                               lists all dials
     scenes                              lists all scenes
     """;
@@ -20,6 +26,7 @@ try
         "run" => Run(args),
         "ladder" => Climb(args),
         "film" => MakeFilm(args),
+        "detail" => AddDetail(args),
         "dials" => Print(Dials.All.Select(d => $"{d.Name,-16} {Dials.Text(d.Default) + " " + d.Unit,-10} {d.What}")),
         "scenes" => Print(Scenes.All.Select(s => $"{s.Name,-10} {s.What}. Uses {string.Join(", ", s.Uses)}")),
         _ => Print([Help]),
@@ -69,6 +76,45 @@ static int MakeFilm(string[] args)
     if (files.Length < 2) throw new ArgumentException($"There are no frames to film in {folder}");
     Film.Make($"NJFLab: {Path.GetFileName(Path.GetDirectoryName(folder))}", files, film);
     Console.WriteLine($"Film: {film}");
+    return 0;
+}
+
+static int AddDetail(string[] args)
+{
+    if (args.Length < 2 || !Directory.Exists(args[1])) throw new ArgumentException("Which folder with frames? A run says where it puts them");
+    var dials = new DetailDials();
+    for (int i = 2; i < args.Length; i += 2)
+    {
+        if (i + 1 >= args.Length || !double.TryParse(args[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out double value) || value < 0)
+            throw new ArgumentException($"{args[i]} needs a number, like 0.5");
+        dials = args[i] switch
+        {
+            "--finer" when value is >= 1 and <= 16 => dials with { Finer = (int)value },
+            "--strength" => dials with { Strength = value },
+            "--billows" => dials with { Billows = value },
+            "--follows" when value > 0 => dials with { Follows = value },
+            "--seed" => dials with { Seed = (int)value },
+            _ => throw new ArgumentException($"The second pass has no {args[i]} {args[i + 1]}"),
+        };
+    }
+    string from = Path.GetFullPath(args[1]).TrimEnd(Path.DirectorySeparatorChar), to = from + "-detail-" + DateTime.Now.ToString("HHmmss", CultureInfo.InvariantCulture);
+    string[] files = [.. Directory.GetFiles(from, "*.njf").Order()];
+    if (files.Length == 0) throw new ArgumentException($"There are no frames in {from}");
+    Directory.CreateDirectory(to);
+    var detail = new Detail(dials);
+    var work = new System.Diagnostics.Stopwatch();
+    double length = 0;
+    foreach (string file in files)
+    {
+        var frame = Frame.Load(file);
+        work.Start();
+        var finer = detail.Next(frame);
+        work.Stop();
+        finer.Save(Path.Combine(to, Path.GetFileName(file)));
+        length = frame.Time;
+    }
+    Console.WriteLine($"{files.Length} frames in {to}");
+    Console.WriteLine($"Took {work.Elapsed.TotalSeconds:0.0} s for {length:0.0} s of fire, without reading and writing");
     return 0;
 }
 
