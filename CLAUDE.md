@@ -222,6 +222,15 @@ The outline of the smoke was smooth because the pull back to the first pass was 
 
 `--finer 8` adds a third size of swirls, in cells of 19 cm, and that gives the grit: small curls on the larger flames. With `--strength 2.5 --follows 3` it takes 137 s and 10.5 GB for 3 s of fire, because all cells are small. A third pass of its own should only work along the edge that shows. That isn't built.
 
+**Opaque fire.** A ton that came out of the building looked like jelly. Two causes, and the fixes are the same in every frame:
+- The lit haze was added on top of everything, as if smoke couldn't block it. Now it's drawn behind the fire, and `Fire.shader` adds only what's in front of and in the smoke (`Haze.hlsl`).
+- Cells at the edge average flame and cold air, so the fire gets a skin of soot of about 600 K that hides 2000 K behind it. It's about 3 cells thick with cells of 0.6, 0.8 and 1.2 m, so it comes from the cells and not from the fire. `--unmixed 2` takes flame and air apart again where the heat changes within a few cells. Heat and soot stay the same together. It's off at 0, the standard.
+
+Don't solve something like this with a rule for the first moments (Dan): rules go by what the flow does there, and never by the clock.
+
+**The pass in between** (Dan's idea). `--between 7` first adds swirls of 7 m, in the cells of the first pass, and the small detail comes on top of that. It breaks up smooth balls that are left from the first pass, also in their outline. 5 m keeps more of the large shape, and 10 m less. The first pass already made swirls that wide, so these are extra, for the look. It's off at 0, the standard. In the first 0.02 to 0.08 s it makes the flash brighter. One ton in `room`, 1.6 s at 120 frames per second with `--finer 3`: 300 s for the first pass and 236 s for these two. Still wrong: in the first 0.05 s the fire outside is a flat tan cloud that you can partly see through.
+
+`-exposure` of `FilmMaker` makes a film darker or lighter: -1 is half as bright. Very bright fire is fine, because that can be set afterwards.
 ## Effects in the renderer
 For later, once the strict simulation is as good as we can practically get it. Then the renderer may get rules of its own, that add what the simulation can't give. Nothing of this is built.
 - Dan's split: the 'bones' are simulated, and do everything that touches the world: pressure, heat, wind, breaking things. The 'fluff' on top may be made up. Consider it when the large shape of a film is right and only the small detail is missing. Until then it stays pure, and Dan decides when that is.

@@ -9,6 +9,7 @@ Shader "NJFLab/Fire"
         _WhiteHot ("Temperature that fills the picture (K)", Float) = 1100
         _Smoke ("Color of the smoke", Color) = (0.05, 0.045, 0.04, 1)
         _Steps ("Steps", Integer) = 500
+        _Sees ("How far you can see through the haze (m)", Float) = 1500
     }
     SubShader
     {
@@ -34,9 +35,11 @@ Shader "NJFLab/Fire"
                 float4 _Cells;
                 float4 _Smoke;
                 float4 _FireLight; // what the fire itself shines on the smoke
-                float _Exposure, _WhiteHot;
+                float _Exposure, _WhiteHot, _Sees;
                 int _Steps;
             CBUFFER_END
+
+            #include "Haze.hlsl"
 
             struct Varyings { float4 clip : SV_POSITION; float3 world : TEXCOORD0; };
 
@@ -88,6 +91,8 @@ Shader "NJFLab/Fire"
                 float step = (far - near) / _Steps;
                 float at = near + step * InterleavedGradientNoise(i.clip.xy, 0);
                 float3 light = 0, through = 1;
+                // Of the lit air the blend keeps as much as gets through everything. What's closer gets through better, so that's missing
+                float3 lit = HazeUpTo(eye, way, near, _Sees), air = lit;
                 for (int n = 0; n < _Steps; n++, at += step)
                 {
                     float2 fire = Look(from + dir * at);
@@ -95,9 +100,16 @@ Shader "NJFLab/Fire"
                     float3 shade = 1 - exp(-5e6 / Waves * fire.y / 1.8e6 * step);
                     light += through * shade * (Glow(fire.x) + _Smoke.rgb * _FireLight.rgb);
                     through *= 1 - shade;
+                    if (n % 10 == 9)
+                    {
+                        float3 next = HazeUpTo(eye, way, at, _Sees);
+                        air += through * (next - lit);
+                        lit = next;
+                    }
                     if (through.r < 0.003) break;
                 }
-                return float4(light * _Exposure, dot(through, 1.0 / 3));
+                float gets = dot(through, 1.0 / 3);
+                return float4(light * _Exposure + max(air - gets * lit, 0), gets);
             }
             ENDHLSL
         }

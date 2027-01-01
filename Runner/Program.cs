@@ -14,6 +14,8 @@ const string Help = """
         --strength 10 how hard the added swirls blow. 1 is what the first pass says, 0 adds none, and 10 is for the look
         --billows 0   how wide the largest ones are (m). 0 is 4 cells of the first pass
         --follows 3   how fast detail fades back to the first pass (s)
+        --unmixed 0   how much flame and clean air stay apart at sharp edges, so the fire doesn't get a cold skin. 2 is a good start
+        --between 0   how wide the swirls are of a pass in between, that breaks up large smooth shapes (m)
         --seed 1
     dials                               lists all dials
     scenes                              lists all scenes
@@ -93,6 +95,8 @@ static int AddDetail(string[] args)
             "--strength" => dials with { Strength = value },
             "--billows" => dials with { Billows = value },
             "--follows" when value > 0 => dials with { Follows = value },
+            "--unmixed" when value >= 0 => dials with { Unmixed = value },
+            "--between" => dials with { Between = value },
             "--seed" => dials with { Seed = (int)value },
             _ => throw new ArgumentException($"The second pass has no {args[i]} {args[i + 1]}"),
         };

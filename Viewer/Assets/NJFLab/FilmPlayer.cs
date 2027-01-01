@@ -183,6 +183,8 @@ namespace NJFLab.Viewer
                     if (t > 700) glows[i][c] = Mathf.Exp(14388 / (waves[0] * full) - 14388 / (waves[c] * t)) * Mathf.Pow(waves[0] / waves[c], 5);
                 }
             });
+            // In a large fire not every line is needed to know how much light gets out
+            int skip = count > 15000000 ? 4 : count > 3000000 ? 2 : 1;
             Vector3 sum = default, middle = default, seen = default;
             for (int axis = 0; axis < 3; axis++)
             {
@@ -190,6 +192,7 @@ namespace NJFLab.Viewer
                 for (int line = 0; line < size[a] * size[b]; line++)
                     for (int way = -1; way <= 1; way += 2)
                     {
+                        if (line % size[a] % skip > 0 || line / size[a] % skip > 0) break;
                         int i = line % size[a] * stride[a] + line / size[a] * stride[b] + (way < 0 ? (size[axis] - 1) * stride[axis] : 0);
                         Vector3 ray = default;
                         for (int n = 0; n < size[axis]; n++, i += way * stride[axis]) ray += Vector3.Scale(glows[i] - ray, shade[i]);
@@ -200,6 +203,9 @@ namespace NJFLab.Viewer
                         middle[b] += ray.x * (line / size[a] + 0.5f);
                     }
             }
+            sum *= skip * skip;
+            seen *= skip * skip;
+            middle *= skip * skip;
             if (glow != null) glow.intensity = 0;
             if (lights != null) foreach (var light in lights) light.intensity = 0;
             fire.SetVector("_FireLight", default);
@@ -217,7 +223,7 @@ namespace NJFLab.Viewer
             glow.color = new Color(1, strong.y / strong.x, strong.z / strong.x).gamma; // Unity turns it back
             glow.intensity = strong.x;
             glow.range = 1000;
-            if (frame.Tets.Length > 0) ShineFromMany(frame, glows, shade);
+            if (frame.Tets.Length > 0) ShineFromMany(frame, glows, shade, skip);
             ShowHaze();
         }
 
@@ -236,15 +242,16 @@ namespace NJFLab.Viewer
         void ShowHaze()
         {
             if (haze == null) return;
-            haze.sharedMaterial.SetVectorArray("_FiresAt", hazeAt);
-            haze.sharedMaterial.SetVectorArray("_FiresStrong", hazeStrong);
+            Shader.SetGlobalVectorArray("_FiresAt", hazeAt);
+            Shader.SetGlobalVectorArray("_FiresStrong", hazeStrong);
+            fire.SetFloat("_Sees", haze.sharedMaterial.GetFloat("_Sees"));
         }
 
         /// <summary>
         /// With walls around it, one light isn't enough: what burns in a room only comes out of the openings. So the fire
         /// is divided in parts, and the brightest ones get a light with shadows, in the middle of what glows there.
         /// </summary>
-        void ShineFromMany(FrameFile frame, Vector3[] glows, Vector3[] shade)
+        void ShineFromMany(FrameFile frame, Vector3[] glows, Vector3[] shade, int skip)
         {
             const int Parts = 4;
             int[] size = { frame.Wide, frame.High, frame.Deep }, stride = { 1, frame.Wide, frame.Wide * frame.High };
@@ -258,6 +265,7 @@ namespace NJFLab.Viewer
                 for (int line = 0; line < size[a] * size[b]; line++)
                     for (int way = -1; way <= 1; way += 2)
                     {
+                        if (line % size[a] % skip > 0 || line / size[a] % skip > 0) break;
                         int i = line % size[a] * stride[a] + line / size[a] * stride[b] + (way < 0 ? (size[axis] - 1) * stride[axis] : 0);
                         bool wall = false;
                         Vector3 through = Vector3.one; // from here back to where it gets out
@@ -290,7 +298,7 @@ namespace NJFLab.Viewer
             glow.intensity = 0;
             Array.Clear(hazeStrong, 0, Lights);
             if (total.x <= 0) return;
-            float meter = frame.Cell * frame.Cell / 6 / Mathf.PI * fire.GetFloat("_Exposure");
+            float meter = skip * skip * frame.Cell * frame.Cell / 6 / Mathf.PI * fire.GetFloat("_Exposure");
             var best = Enumerable.Range(0, strong.Length).OrderByDescending(n => strong[n].x).Take(Lights).Where(n => strong[n].x > 0).ToArray();
             float more = total.x / best.Sum(n => strong[n].x); // the rest isn't lost
             for (int n = 0; n < best.Length; n++)

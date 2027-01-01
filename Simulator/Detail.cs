@@ -5,7 +5,9 @@ namespace NJFLab.Simulator;
 /// <param name="Strength">How hard the added swirls blow. 1 is as hard as the first pass says that the eddies are it couldn't calculate, and 0 adds none. Dan chose 10 for the look.</param>
 /// <param name="Billows">How wide the largest added swirls are, in m. 0 makes them 4 cells of the first pass, about the smallest it can do itself. Where that had cells twice as large, they're twice as wide.</param>
 /// <param name="Follows">In s, how fast detail fades back to what the first pass says.</param>
-public sealed record DetailDials(int Finer = 4, double Strength = 10, double Billows = 0, double Follows = 3, int Seed = 1);
+/// <param name="Unmixed">How much flame and clean air stay apart within a cell of the first pass. That averages them, so fire gets a skin of cold soot, about 3 cells thick at any size of cells. It goes by how steep the heat changes there: an edge that's only a few cells wide can't have been mixed yet, and a wide one is. 2 takes away most of the skin, and 0 leaves it.</param>
+/// <param name="Between">In m, how wide the swirls are of a pass in between, that breaks up the large smooth shapes before the small detail comes. About as wide as those shapes. 0 leaves it out. The first pass already made swirls this wide, so these are extra, for the look.</param>
+public sealed record DetailDials(int Finer = 4, double Strength = 10, double Billows = 0, double Follows = 3, double Unmixed = 0, double Between = 0, int Seed = 1);
 
 /// <summary>
 /// The second pass. The first one already knows how the fire goes, so this only has to carry its heat and soot along in
@@ -19,6 +21,10 @@ public sealed record DetailDials(int Finer = 4, double Strength = 10, double Bil
 /// </summary>
 public sealed class Detail(DetailDials dials)
 {
+    /// <summary>The pass in between has the cells of the first one. In turbulence the speed of swirls goes up with the third root of how wide they are.</summary>
+    Detail? between;
+    bool isBetween;
+
     const int Tile = 64, PerSwirl = 8; // cells of the pattern of swirls, and how many of them one swirl is wide
     const int Trips = 4;               // parts that the way back is divided in
     const float Cold = 288.15f;
@@ -131,7 +137,7 @@ public sealed class Detail(DetailDials dials)
                                 {
                                     if (c + reach < length) sum += from.All[start + (c + reach) * stride];
                                     if (c - reach - 1 >= 0) sum -= from.All[start + (c - reach - 1) * stride];
-                                    to.All[start + c * stride] = (float)(sum / (2 * reach + 1)); // outside of the box there's nothing
+                                    to.All[start + c * stride] = (float)Math.Max(0, sum / (2 * reach + 1)); // outside of the box there's nothing
                                 }
                             }
                     });
@@ -152,6 +158,13 @@ public sealed class Detail(DetailDials dials)
     {
         if (frame.Fire is not { } f) { (last, fire) = (null, null); return frame; }
         if (f.Flow == null) throw new InvalidOperationException("These frames don't have the wind in them. Calculate the fire again, because older runs didn't save it");
+        if (dials.Between > 0)
+        {
+            between ??= new(dials with { Finer = 1, Billows = dials.Between, Strength = dials.Strength * Math.Cbrt(dials.Between / (4 * f.Cell)), Unmixed = 0, Between = 0, Seed = dials.Seed + 1000 }) { isBetween = true };
+            frame = between.Next(frame);
+            f = frame.Fire!;
+        }
+        if (isBetween) f = WithRoom(f, (int)Math.Round(dials.Billows / f.Cell / 2) + 2);
         // Heat above cold air and soot, and then the wind
         var given = new Box(f.Low, f.Cell, f.Wide, f.High, f.Deep, 2);
         var wind = new Box(f.Low, f.Cell, f.Wide, f.High, f.Deep, 4);
@@ -159,7 +172,7 @@ public sealed class Detail(DetailDials dials)
         {
             given.All[2 * i] = Math.Max(0, (float)f.Values[2 * i] - Cold);
             given.All[2 * i + 1] = (float)f.Values[2 * i + 1];
-            for (int q = 0; q < 4; q++) wind.All[4 * i + q] = (float)f.Flow[4 * i + q];
+            for (int q = 0; q < 4; q++) wind.All[4 * i + q] = (float)f.Flow![4 * i + q];
         });
         // 0 K is a wall. Nothing comes out of it, and what's next to it doesn't count what's in it
         var walls = new bool[f.Wide * f.High * f.Deep];
@@ -170,10 +183,10 @@ public sealed class Detail(DetailDials dials)
         // Eight cells that are all the same were one large cell in the first pass
         var large = new Box(f.Low, f.Cell, f.Wide, f.High, f.Deep, 1);
         bool twoSizes = false;
-        for (int z = 0; z + 1 < f.Deep; z += 2) for (int y = 0; y + 1 < f.High; y += 2) for (int x = 0; x + 1 < f.Wide; x += 2)
+        if (!isBetween) for (int z = 0; z + 1 < f.Deep; z += 2) for (int y = 0; y + 1 < f.High; y += 2) for (int x = 0; x + 1 < f.Wide; x += 2)
         {
             int i = x + f.Wide * (y + f.High * z);
-            bool same = f.Flow[4 * i + 3] > Half.Zero;
+            bool same = f.Flow![4 * i + 3] > Half.Zero;
             for (int n = 1; n < 8 && same; n++)
             {
                 int j = i + (n & 1) + f.Wide * ((n >> 1 & 1) + f.High * (n >> 2));
@@ -185,6 +198,8 @@ public sealed class Detail(DetailDials dials)
             for (int n = 0; n < 8; n++) large.All[i + (n & 1) + f.Wide * ((n >> 1 & 1) + f.High * (n >> 2))] = 1;
         }
         var places = new Box(f.Low, f.Cell, f.Wide, f.High, f.Deep, 6);
+        // The next pass has to go along with the swirls of this one
+        var flow = isBetween ? (Half[])f.Flow!.Clone() : null;
 
         if (fire == null || last == null) now.Each((i, at) => { if (!Wall(at)) { at = Clear(at, f.Cell); given.LookSharp(at.X, at.Y, at.Z, now.All.AsSpan(2 * i, 2)); } });
         else Carry(frame.Time, frame.Time - last.Time);
@@ -192,14 +207,77 @@ public sealed class Detail(DetailDials dials)
         (last, fire, lastBase, lastWind, lastPlaces) = (frame, now, given, wind, places);
 
         var values = new Half[now.All.Length];
-        now.Each((i, at) => { if (!Wall(at)) (values[2 * i], values[2 * i + 1]) = ((Half)(Cold + now.All[2 * i]), (Half)now.All[2 * i + 1]); });
-        return frame with { Fire = new(now.Low, now.Cell, now.Wide, now.High, now.Deep, values) };
+        Box? hottest = dials.Unmixed > 0 ? given.Most(2) : null, edges = dials.Unmixed > 0 ? Edges() : null;
+        var (old, young) = Weights(frame.Time);
+        now.Each((i, at) =>
+        {
+            if (Wall(at)) return;
+            float heat = now.All[2 * i], soot = now.All[2 * i + 1];
+            if (hottest != null && heat > 0) Unmix(at, ref heat, ref soot);
+            (values[2 * i], values[2 * i + 1]) = ((Half)(Cold + heat), (Half)soot);
+        });
+        return frame with { Fire = new(now.Low, now.Cell, now.Wide, now.High, now.Deep, values, flow) };
+
+        // A cell at the edge is partly flame and partly clean air. So that part of the small cells gets all of its heat and
+        // soot, and the rest nothing. Together that's as much as it was. Which ones goes along with the wind
+        void Unmix(Vec3 at, ref float heat, ref float soot)
+        {
+            Span<float> most = stackalloc float[2], place = stackalloc float[6], edge = stackalloc float[1];
+            edges!.Look(at.X, at.Y, at.Z, edge);
+            float apart = edge[0];
+            if (apart < 0.01f) return;
+            hottest!.Look(at.X, at.Y, at.Z, most);
+            float part = Math.Clamp(heat / Math.Max(most[0], 1), 0.05f, 1);
+            if (part > 0.98f) return;
+            places.Look(at.X, at.Y, at.Z, place);
+            double chance = 0;
+            for (int o = 0; o < 2; o++)
+            {
+                double scale = PerSwirl * (1 << o) / billows;
+                chance += (Swirl(new Vec3(place[0], place[1], place[2]) * scale + shift[0]).X * old + Swirl(new Vec3(place[3], place[4], place[5]) * scale + shift[1]).X * young) * (o == 0 ? 0.8 : 0.6);
+            }
+            // From 0 to 1, with each as often as the others
+            chance = 1 / (1 + Math.Exp(-1.7 * Math.Sqrt(3) * chance));
+            double on = Math.Clamp((part - chance) / 0.15 + 0.5, 0, 1);
+            heat += (float)(apart * (heat / part * on - heat));
+            soot += (float)(apart * (soot / part * on - soot));
+        }
+
+        // How far flame and air are apart in each cell of the first pass, from 0 to 1. The usual estimate for what's too
+        // small for the cells: it varies as much as the square of what changes from one cell to the next
+        Box Edges()
+        {
+            var box = new Box(f.Low, f.Cell, f.Wide, f.High, f.Deep, 1);
+            int[] size = [f.Wide, f.High, f.Deep], stride = [1, f.Wide, f.Wide * f.High];
+            Parallel.For(0, box.All.Length, i =>
+            {
+                float heat = given.All[2 * i], most = hottest!.All[2 * i];
+                if (walls[i] || heat <= 0 || most < 50) return;
+                int reach = large.All[i] > 0 ? 2 : 1; // to the next cell, also where those are twice as large
+                double varies = 0, part = heat / most;
+                for (int axis = 0; axis < 3; axis++)
+                {
+                    int at = i / stride[axis] % size[axis];
+                    double changes = (Heat(at + reach, i + reach * stride[axis], axis) - Heat(at - reach, i - reach * stride[axis], axis)) / 2 / most;
+                    varies += changes * changes;
+                }
+                box.All[i] = (float)Math.Clamp(dials.Unmixed * varies / Math.Max(part * (1 - part), 0.05), 0, 1);
+                float Heat(int at, int other, int axis) => at < 0 || at >= size[axis] || walls[other] ? heat : given.All[2 * other];
+            });
+            return box;
+        }
+
+        (double, double) Weights(double time)
+        {
+            double phase = time / (2 * dials.Follows), a = Weight(phase), b = Weight(phase + 0.5), all = Math.Sqrt(a * a + b * b);
+            return (a / all, b / all);
+            static double Weight(double phase) => 1 - Math.Abs(2 * (phase - Math.Floor(phase)) - 1);
+        }
 
         void Carry(double time, double step)
         {
             // The pattern gets stretched by the wind, so it starts again now and then. There are two, and one is always strong while the other one starts
             double life = 2 * dials.Follows;
-            Span<double> weights = stackalloc double[2];
             bool[] fresh = new bool[2];
             for (int n = 0; n < 2; n++)
             {
@@ -207,9 +285,8 @@ public sealed class Detail(DetailDials dials)
                 fresh[n] = (int)phase != turn[n];
                 turn[n] = (int)phase;
                 if (fresh[n]) { var random = new Random(dials.Seed * 7919 + 2 * turn[n] + n); shift[n] = new Vec3(random.NextDouble(), random.NextDouble(), random.NextDouble()) * 1000; }
-                weights[n] = 1 - Math.Abs(2 * (phase - Math.Floor(phase)) - 1);
             }
-            double both = Math.Sqrt(weights[0] * weights[0] + weights[1] * weights[1]), first = weights[0] / both, second = weights[1] / both;
+            var (first, second) = Weights(time);
             places.Each((i, at) =>
             {
                 Span<float> w = stackalloc float[4], old = stackalloc float[6];
@@ -249,6 +326,7 @@ public sealed class Detail(DetailDials dials)
                         push += Swirl(new Vec3(place[3], place[4], place[5]) * scale + shift[1]) * (second * part);
                     }
                 push *= w[3];
+                if (flow != null) (flow[4 * i], flow[4 * i + 1], flow[4 * i + 2]) = ((Half)(w[0] + push.X), (Half)(w[1] + push.Y), (Half)(w[2] + push.Z));
                 for (int n = 0; n < Trips; n++) from = Go(from, (Wind(from, (n + 0.5) / Trips, w) + push) * (step / Trips));
                 from = Clear(from, now.Cell);
                 fire!.LookSharp(from.X, from.Y, from.Z, now.All.AsSpan(2 * i, 2));
@@ -296,13 +374,14 @@ public sealed class Detail(DetailDials dials)
                     for (int q = 0; q < 2; q++) value[q] += (other[q] - value[q]) * amount;
                 }
                 most[1] = far[1]; // smoke may bulge out as far as a billow
+                if (isBetween) most[0] = far[0]; // and here the fire too, or its large shapes stay as they were
                 for (int q = 0; q < 2; q++)
                 {
                     float value = now.All[2 * i + q] * Math.Clamp(want[q] / Math.Max(has[q], 1e-6f), 0.5f, 2);
                     // New fire can't come from making nothing larger. A dent that a swirl made has to stay, so only where nearly nothing is left
-                    float much = Math.Max(follow, 1 - Math.Min(1, 8 * has[q] / Math.Max(want[q], 1e-6f)));
+                    float much = Math.Max(follow, 1 - Math.Clamp(8 * has[q] / Math.Max(want[q], 1e-6f), 0, 1));
                     // It can't get hotter or blacker than the first pass is around there. A flash that's a bit too hot fills the whole picture
-                    now.All[2 * i + q] = Math.Min(value + (exact[q] - value) * much, Math.Max(most[q], exact[q]));
+                    now.All[2 * i + q] = Math.Clamp(value + (exact[q] - value) * much, 0, Math.Max(0, Math.Max(most[q], exact[q])));
                 }
             });
         }
@@ -335,6 +414,25 @@ public sealed class Detail(DetailDials dials)
             lastWind!.Look(at.X, at.Y, at.Z, w);
             return late * (1 - back) + new Vec3(w[0], w[1], w[2]) * back;
         }
+    }
+
+    /// <summary>The same fire with more cold air around it, so what gets pushed out doesn't stop at a flat side. Nothing goes below the ground.</summary>
+    static Volume WithRoom(Volume f, int cells)
+    {
+        int under = Math.Clamp((int)Math.Round(f.Low.Y / f.Cell), 0, cells), wide = f.Wide + 2 * cells, high = f.High + under + cells, deep = f.Deep + 2 * cells;
+        Half[] values = new Half[2 * wide * high * deep], flow = new Half[4 * wide * high * deep];
+        Parallel.For(0, high * deep, row =>
+        {
+            int y = row % high - under, z = row / high - cells;
+            for (int n = 0; n < wide; n++)
+            {
+                int x = n - cells, to = n + row * wide, from = Math.Clamp(x, 0, f.Wide - 1) + f.Wide * (Math.Clamp(y, 0, f.High - 1) + f.High * Math.Clamp(z, 0, f.Deep - 1));
+                bool inside = x >= 0 && y >= 0 && z >= 0 && x < f.Wide && y < f.High && z < f.Deep;
+                (values[2 * to], values[2 * to + 1]) = inside ? (f.Values[2 * from], f.Values[2 * from + 1]) : ((Half)Cold, Half.Zero);
+                for (int q = 0; q < 4; q++) flow[4 * to + q] = f.Flow![4 * from + q];
+            }
+        });
+        return new(f.Low - new Vec3(cells, under, cells) * f.Cell, f.Cell, wide, high, deep, values, flow);
     }
 
     static void Put(Box box, int i, int n, Vec3 at) => (box.All[6 * i + 3 * n], box.All[6 * i + 3 * n + 1], box.All[6 * i + 3 * n + 2]) = ((float)at.X, (float)at.Y, (float)at.Z);

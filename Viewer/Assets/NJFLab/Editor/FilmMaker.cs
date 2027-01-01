@@ -11,7 +11,7 @@ namespace NJFLab.Viewer
     /// <summary>
     /// Makes the scene that plays a run, and pictures of it. From the command line:
     /// Unity -batchmode -quit -projectPath Viewer -executeMethod NJFLab.Viewer.FilmMaker.Render -frames [folder] -out [folder]
-    /// and if you want -every 2 -width 1280 -height 720 -distance 25 -aim 5 -turn 0.5 -sees 1500 (how far you can see through the haze, in m)
+    /// and if you want -every 2 -width 1280 -height 720 -distance 25 -aim 5 -turn 0.5 -sees 1500 (how far you can see through the haze, in m) -exposure 0 (-1 is half as bright)
     /// </summary>
     public static class FilmMaker
     {
@@ -38,6 +38,13 @@ namespace NJFLab.Viewer
             // Only for this film, and not in the material that's kept
             player.haze.sharedMaterial = new Material(player.haze.sharedMaterial);
             player.haze.sharedMaterial.SetFloat("_Sees", Number("sees", player.haze.sharedMaterial.GetFloat("_Sees")));
+            if (Number("exposure", 0) != 0)
+            {
+                var darker = new GameObject("Exposure", typeof(Volume)).GetComponent<Volume>();
+                darker.priority = 1;
+                darker.profile = ScriptableObject.CreateInstance<VolumeProfile>();
+                darker.profile.Add<ColorAdjustments>().postExposure.Override(Number("exposure", 0));
+            }
             player.Open(player.folder);
             var all = new System.Collections.Generic.List<string>();
             for (int n = 0; n < player.Count; n += every)
@@ -59,9 +66,9 @@ namespace NJFLab.Viewer
 <style>html,body{margin:0;height:100%;background:#000;color:#aaa;font:14px system-ui}body{display:flex;flex-direction:column}img{flex:1;min-height:0;object-fit:contain}
 div{display:flex;gap:12px;padding:10px;align-items:center}input{flex:1}button,select{background:#222;color:#ddd;border:0;border-radius:4px;padding:6px 12px}</style>
 <img id=""i"" alt=""The film""><div><button id=""p"">Pause</button><input id=""t"" type=""range"" min=""0"" step=""1"" value=""0"" aria-label=""Time""><span id=""s""></span>
-<select id=""v"" aria-label=""Speed""><option value=""1"">As fast as real</option><option value=""0.5"" selected>Half speed</option><option value=""0.2"">Slow motion</option></select></div>
+<select id=""v"" aria-label=""Speed""><option value=""1"">As fast as real</option><option value=""0.5"" selected>Half speed</option><option value=""0.2"">Slow motion</option><option value=""0.05"">20 times slower</option></select></div>
 <script>const all=[PICTURES].map(d=>{const i=new Image();i.src='data:image/jpeg;base64,'+d;return i.src}),long=SECONDS,$=n=>document.getElementById(n);
-let now=0,last=0,play=true;$('t').max=all.length-1;$('p').onclick=()=>{play=!play;$('p').textContent=play?'Pause':'Play'};
+if(long<1)$('v').value='0.05';let now=0,last=0,play=true;$('t').max=all.length-1;$('p').onclick=()=>{play=!play;$('p').textContent=play?'Pause':'Play'};
 $('t').oninput=()=>{now=$('t').value/(all.length-1)*long;if(play)$('p').click()};
 function step(ms){if(play)now=(now+(ms-last)/1000*$('v').value)%long;last=ms;const n=Math.round(now/long*(all.length-1));
 if($('i').src!==all[n])$('i').src=all[n];$('t').value=n;$('s').textContent=now.toFixed(2)+' s';requestAnimationFrame(step)}requestAnimationFrame(step)</script></html>";
