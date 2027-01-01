@@ -2,10 +2,10 @@ namespace NJFLab.Simulator;
 
 /// <summary>How the second pass adds detail.</summary>
 /// <param name="Finer">How many small cells go in one of the first pass, along each side.</param>
-/// <param name="Strength">How hard the added swirls blow. 1 is as hard as the first pass says that the eddies are it couldn't calculate, and 0 adds none.</param>
+/// <param name="Strength">How hard the added swirls blow. 1 is as hard as the first pass says that the eddies are it couldn't calculate, and 0 adds none. Dan chose 10 for the look.</param>
 /// <param name="Billows">How wide the largest added swirls are, in m. 0 makes them 4 cells of the first pass, about the smallest it can do itself.</param>
 /// <param name="Follows">In s, how fast detail fades back to what the first pass says.</param>
-public sealed record DetailDials(int Finer = 4, double Strength = 1, double Billows = 0, double Follows = 0.5, int Seed = 1);
+public sealed record DetailDials(int Finer = 4, double Strength = 10, double Billows = 0, double Follows = 3, int Seed = 1);
 
 /// <summary>
 /// The second pass. The first one already knows how the fire goes, so this only has to carry its heat and soot along in

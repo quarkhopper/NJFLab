@@ -11,9 +11,9 @@ const string Help = """
     film <folder>                       makes the film again from the frames that a run saved
     detail <folder> [--dial value ...]  the second pass: adds small billows to the frames of a fire, and saves them in a folder next to it
         --finer 4     small cells along each side of a cell of the first pass
-        --strength 1  how hard the added swirls blow. 1 is what the first pass says, 0 adds none
+        --strength 10 how hard the added swirls blow. 1 is what the first pass says, 0 adds none, and 10 is for the look
         --billows 0   how wide the largest ones are (m). 0 is 4 cells of the first pass
-        --follows 0.5 how fast detail fades back to the first pass (s)
+        --follows 3   how fast detail fades back to the first pass (s)
         --seed 1
     dials                               lists all dials
     scenes                              lists all scenes
