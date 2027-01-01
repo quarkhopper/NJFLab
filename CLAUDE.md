@@ -62,8 +62,8 @@ The mod isn't called that because it simulates fuel for a nuclear jet engine, bu
 - Two sides of a crack let go of each other for good once they're half a side apart in any place. A chunk that folds open around an edge otherwise makes energy from nothing (`FoldingTests`).
 
 ## Known limits
-- Far from a bomb the pressure is still about 10% below the measured one (`blast` with cells of 10 cm), also now that the TNT keeps burning. Finer cells bring it closer. Near the bomb the shock arrives 7% too early. Don't raise the energy of the bomb to hide it.
-- Air is still slow: 4 million cells take almost 3 minutes for the 22 ms of `blast`.
+- Far from a bomb the pressure is still 8 to 11% below the measured one (`blast` with cells of 5 cm, 91 s on the card). Near the bomb it's 3% off there, and was 10% with cells of 10 cm. The shock arrives up to 6% too early. Don't raise the energy of the bomb to hide it.
+- Fire burns out sooner with finer cells, until about 12 cm. There it lasts about half as long as the formula says. See the ladder under [Sources](#sources).
 - Chunks only feel the side they broke off from, until they've slid half a side away from it. After that they go through each other. That's for step 6.
 - Fuel burns as soon as it's mixed with air. It needs no spark and can't go out. Hot air also has the same 'springiness' (1.4) as cold air, so it gets a bit too large for its heat.
 - Drops of fuel stay whole. Real ones are torn to mist by wind this strong (Weber number above 12), so ours fly too far and leave soot around the fire. Tearing them was tried, also with the energy of small eddies: the mist stays in one dense cloud, and only 27% of the fuel burns with cells of 0.5 m and 15% with 0.33 m.
@@ -206,7 +206,16 @@ What the numbers and methods in the code come from. New ones go in here too. 'Re
 
 A fireball is measured from the side, as a circle with the same area. It used to be a flat cut through the fire, and that made it look 29% too narrow. Seen from the side, the one with cells of 17 cm is 12.5 m, and the formula says 12.5 m. It hasn't settled yet: 9.7 m with cells of 67 cm, about 12 m with 25 cm, 12.5 m with 17 cm. The formula comes from far larger fires, so a match isn't proof.
 
-With the sharper air (`Meet`) the whole one with 17 cm is 12.1 m. The ladder of a quarter was stopped before its finest size (12.5 cm), so step 5 isn't proven yet. With 50 and 25 cm it's 11.1 m wide both times, lasts 0.80 and 0.81 s, and burns 92 and 98%. Run it again with `ladder fireball --slice 1 --airCell 0.5 --sizes 2 --slowSound 0.3 --stepSafety 0.8 --duration 1`, and then `ladder blast`. The finest size takes more than 12 minutes.
+The ladder of a quarter `fireball` on the card, `ladder fireball --slice 1 --airCell 0.5 --slowSound 0.3 --stepSafety 0.8`, averages of five seeds with 1.5 s:
+
+| Cells | Width | Lasts | Burned |
+|---|---|---|---|
+| 50 cm | 10.0 m | 1.16 s | 99.0% |
+| 25 cm | 10.9 m | 0.81 s | 99.6% |
+| 12.5 cm | 11.5 m | 0.59 s | 99.1% |
+| The formula | 12.5 m | 0.97 s | |
+
+How long it lasts gets shorter with each of the five seeds. One size finer (6.25 cm, 231 s on the card, only seed 1 and 1 s) it stops: that seed gives 0.86, 0.77, 0.57 and then 0.56 s. That's 43% below the formula. That comes from far larger fires, so it may not hold for 10 kg. But the first suspect is how fast the small eddies mix fuel and air: that goes with their speed divided by the size of a cell, and the 4 of Magnussen isn't confirmed (others use 0.35 to 4). The width isn't settled at 6.25 cm: 13.9 m, against 11.1 m for the same seed with 12.5 cm. So step 5 isn't proven yet. It also means that a film with finer cells can have a shorter fire, and not only other folds. The blast ladder is good everywhere.
 
 One ton of fuel (`--fuel 1000 --fingers 0.3 --duration 5`, same seed), to see how coarse the bones can be. The formula says 58 m and 4.5 s:
 

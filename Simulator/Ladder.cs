@@ -77,7 +77,9 @@ public static class Ladder
                 $"{first.Name}: the difference with the exact answer is {string.Join(", then ", off.Select(Percent))} (below {Percent(first.Enough)} is close enough)"));
         }
         double lost = climb.Rungs.Max(EnergyOff);
-        verdicts.Add(new(lost < 1e-6, $"Energy: at most {Percent(lost)} of what went in is missing or came from nowhere"));
+        // The graphics card counts with 7 digits, and that adds up over thousands of steps
+        double enough = climb.Rungs.Any(r => r.Dials.OnGraphics) ? 1e-4 : 1e-6;
+        verdicts.Add(new(lost < enough, $"Energy: at most {Percent(lost)} of what went in is missing or came from nowhere"));
         return verdicts;
     }
 

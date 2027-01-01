@@ -3,9 +3,17 @@
     {
       "Dials": {
         "airCell": 0.4,
+        "sizes": 1,
         "solidSize": 0.1,
         "stepSafety": 0.5,
+        "fuel": 10,
         "fuelBits": 4000,
+        "fingers": 0.08,
+        "soot": 0.08,
+        "sootBurns": 0,
+        "backscatter": 0,
+        "slowSound": 0,
+        "graphics": 1,
         "dustBits": 10000,
         "couplingEvery": 1,
         "duration": 0.022,
@@ -14,13 +22,14 @@
         "seed": 1
       },
       "Numbers": {
-        "Pressure at 4.6 m": 469.0182068075491,
-        "Arrival at 4.6 m": 2.3581979574518486,
-        "Pressure at 9.3 m": 115.16979669684362,
-        "Arrival at 9.3 m": 9.118150861591776,
-        "Pressure at 13.9 m": 52.54436353041965,
-        "Arrival at 13.9 m": 18.841577304501655,
-        "Difference between directions at 13.9 m": 16.563988159733128,
+        "Pressure at 4.6 m": 660.2333940704957,
+        "Arrival at 4.6 m": 2.146792299550547,
+        "Pressure at 9.3 m": 157.21151306092733,
+        "Arrival at 9.3 m": 8.178858946138682,
+        "Pressure at 13.9 m": 70.20355208498181,
+        "Arrival at 13.9 m": 17.255544405132444,
+        "Difference between directions at 13.9 m": 15.06414363292537,
+        "Burned afterwards": 32.614973883438644,
         "Cells": 64000,
         "Steps": 345
       }
@@ -28,9 +37,17 @@
     {
       "Dials": {
         "airCell": 0.2,
+        "sizes": 1,
         "solidSize": 0.1,
         "stepSafety": 0.5,
+        "fuel": 10,
         "fuelBits": 4000,
+        "fingers": 0.08,
+        "soot": 0.08,
+        "sootBurns": 0,
+        "backscatter": 0,
+        "slowSound": 0,
+        "graphics": 1,
         "dustBits": 10000,
         "couplingEvery": 1,
         "duration": 0.022,
@@ -39,23 +56,32 @@
         "seed": 1
       },
       "Numbers": {
-        "Pressure at 4.6 m": 620.8381041393416,
-        "Arrival at 4.6 m": 2.3759072206225746,
-        "Pressure at 9.3 m": 134.14584019692444,
-        "Arrival at 9.3 m": 9.112726326055595,
-        "Pressure at 13.9 m": 60.512036361110454,
-        "Arrival at 13.9 m": 18.912323641013202,
-        "Difference between directions at 13.9 m": 10.598959388979706,
+        "Pressure at 4.6 m": 777.6904273438839,
+        "Arrival at 4.6 m": 2.2066390922736154,
+        "Pressure at 9.3 m": 165.6235639963553,
+        "Arrival at 9.3 m": 8.430790449694822,
+        "Pressure at 13.9 m": 73.6116573206103,
+        "Arrival at 13.9 m": 17.778444742306284,
+        "Difference between directions at 13.9 m": 11.561391402451807,
+        "Burned afterwards": 20.3192535238697,
         "Cells": 512000,
-        "Steps": 743
+        "Steps": 722
       }
     },
     {
       "Dials": {
         "airCell": 0.1,
+        "sizes": 1,
         "solidSize": 0.1,
         "stepSafety": 0.5,
+        "fuel": 10,
         "fuelBits": 4000,
+        "fingers": 0.08,
+        "soot": 0.08,
+        "sootBurns": 0,
+        "backscatter": 0,
+        "slowSound": 0,
+        "graphics": 1,
         "dustBits": 10000,
         "couplingEvery": 1,
         "duration": 0.022,
@@ -64,23 +90,32 @@
         "seed": 1
       },
       "Numbers": {
-        "Pressure at 4.6 m": 735.3961301680151,
-        "Arrival at 4.6 m": 2.3927672071190185,
-        "Pressure at 9.3 m": 147.94474920013735,
-        "Arrival at 9.3 m": 9.15147141877778,
-        "Pressure at 13.9 m": 66.33232940524599,
-        "Arrival at 13.9 m": 18.97746454758786,
-        "Difference between directions at 13.9 m": 6.028261952944967,
+        "Pressure at 4.6 m": 844.5161945077581,
+        "Arrival at 4.6 m": 2.265729808986388,
+        "Pressure at 9.3 m": 171.5065803674538,
+        "Arrival at 9.3 m": 8.691255754046798,
+        "Pressure at 13.9 m": 74.26803170642027,
+        "Arrival at 13.9 m": 18.205224118105548,
+        "Difference between directions at 13.9 m": 4.834403224163426,
+        "Burned afterwards": 14.19710626786957,
         "Cells": 4096000,
-        "Steps": 1839
+        "Steps": 1587
       }
     },
     {
       "Dials": {
         "airCell": 0.4,
+        "sizes": 1,
         "solidSize": 0.1,
         "stepSafety": 0.5,
+        "fuel": 10,
         "fuelBits": 4000,
+        "fingers": 0.08,
+        "soot": 0.08,
+        "sootBurns": 0,
+        "backscatter": 0,
+        "slowSound": 0,
+        "graphics": 1,
         "dustBits": 10000,
         "couplingEvery": 1,
         "duration": 0.022,
@@ -89,13 +124,14 @@
         "seed": 1
       },
       "Numbers": {
-        "Pressure at 4.6 m": 469.0182068075491,
-        "Arrival at 4.6 m": 2.3581979574518486,
-        "Pressure at 9.3 m": 115.16979669684362,
-        "Arrival at 9.3 m": 9.118150861591776,
-        "Pressure at 13.9 m": 52.54436353041965,
-        "Arrival at 13.9 m": 18.841577304501655,
-        "Difference between directions at 13.9 m": 16.563988159733128,
+        "Pressure at 4.6 m": 660.2333940704957,
+        "Arrival at 4.6 m": 2.146792299550547,
+        "Pressure at 9.3 m": 157.21151306092733,
+        "Arrival at 9.3 m": 8.178858946138682,
+        "Pressure at 13.9 m": 70.20355208498181,
+        "Arrival at 13.9 m": 17.255544405132444,
+        "Difference between directions at 13.9 m": 15.06414363292537,
+        "Burned afterwards": 32.614973883438644,
         "Cells": 64000,
         "Steps": 345
       }
@@ -103,9 +139,17 @@
     {
       "Dials": {
         "airCell": 0.4,
+        "sizes": 1,
         "solidSize": 0.1,
         "stepSafety": 0.25,
+        "fuel": 10,
         "fuelBits": 4000,
+        "fingers": 0.08,
+        "soot": 0.08,
+        "sootBurns": 0,
+        "backscatter": 0,
+        "slowSound": 0,
+        "graphics": 1,
         "dustBits": 10000,
         "couplingEvery": 1,
         "duration": 0.022,
@@ -114,23 +158,32 @@
         "seed": 1
       },
       "Numbers": {
-        "Pressure at 4.6 m": 474.33725277232867,
-        "Arrival at 4.6 m": 2.3650111972381223,
-        "Pressure at 9.3 m": 115.60168937509307,
-        "Arrival at 9.3 m": 9.119549733084376,
-        "Pressure at 13.9 m": 52.59328885427966,
-        "Arrival at 13.9 m": 18.842442724374777,
-        "Difference between directions at 13.9 m": 16.465281133662355,
+        "Pressure at 4.6 m": 665.9041404645958,
+        "Arrival at 4.6 m": 2.1512601152999276,
+        "Pressure at 9.3 m": 157.56987795563907,
+        "Arrival at 9.3 m": 8.18644307269393,
+        "Pressure at 13.9 m": 70.28305346291317,
+        "Arrival at 13.9 m": 17.26798229773261,
+        "Difference between directions at 13.9 m": 15.124307836954623,
+        "Burned afterwards": 32.502376259247,
         "Cells": 64000,
-        "Steps": 682
+        "Steps": 687
       }
     },
     {
       "Dials": {
         "airCell": 0.4,
+        "sizes": 1,
         "solidSize": 0.1,
         "stepSafety": 0.125,
+        "fuel": 10,
         "fuelBits": 4000,
+        "fingers": 0.08,
+        "soot": 0.08,
+        "sootBurns": 0,
+        "backscatter": 0,
+        "slowSound": 0,
+        "graphics": 1,
         "dustBits": 10000,
         "couplingEvery": 1,
         "duration": 0.022,
@@ -139,15 +192,16 @@
         "seed": 1
       },
       "Numbers": {
-        "Pressure at 4.6 m": 475.5878253001015,
-        "Arrival at 4.6 m": 2.3665322059697838,
-        "Pressure at 9.3 m": 115.70152024609614,
-        "Arrival at 9.3 m": 9.11961919627984,
-        "Pressure at 13.9 m": 52.60029202929948,
-        "Arrival at 13.9 m": 18.842648410885715,
-        "Difference between directions at 13.9 m": 16.48739897175716,
+        "Pressure at 4.6 m": 667.0753366038105,
+        "Arrival at 4.6 m": 2.1524784504824663,
+        "Pressure at 9.3 m": 157.64215581538087,
+        "Arrival at 9.3 m": 8.188547257232864,
+        "Pressure at 13.9 m": 70.2979784115488,
+        "Arrival at 13.9 m": 17.2714078334192,
+        "Difference between directions at 13.9 m": 15.16739211039374,
+        "Burned afterwards": 32.48076911081666,
         "Cells": 64000,
-        "Steps": 1361
+        "Steps": 1372
       }
     }
   ]
