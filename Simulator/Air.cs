@@ -84,7 +84,7 @@ public sealed partial class Air
         change = Lists();
         Fill((_, _, _) => Gas.Still);
 
-        double[][] Lists() => [.. Enumerable.Range(0, kinds).Select(_ => new double[count])];
+        double[][] Lists() => [.. Enumerable.Range(0, kinds).Select(_ => new double[count + Pad])]; // with a bit more, so eight can be read at the end
     }
 
     /// <summary>The middle of a cell, in m.</summary>
@@ -341,7 +341,7 @@ public sealed partial class Air
         {
             if (Idle(row)) return;
             double most = 0, blows = 0, strays = 0;
-            for (int i = row * Wide; i < (row + 1) * Wide; i++)
+            for (int i = row * Wide + On(row).From; i < row * Wide + On(row).To; i++)
             {
                 if (coarse != null && off[i]) continue;
                 double d = now[0][i], u = now[1][i] / d, v = now[2][i] / d, w = now[3][i] / d;
@@ -405,17 +405,10 @@ public sealed partial class Air
         }
     }
 
-    void Combine(bool second, double step) => Parallel.For(0, Deep * High * kinds, part =>
-    {
-        int q = part % kinds, from = part / kinds * Wide;
-        if (Idle(part / kinds)) return;
-        double[] a = now[q], b = next[q], c = change[q];
-        if (second) for (int i = from; i < from + Wide; i++) b[i] = (a[i] + b[i] + step * c[i]) / 2;
-        else for (int i = from; i < from + Wide; i++) b[i] = a[i] + step * c[i];
-    });
     /// <summary>Works out how fast everything changes, and gives back how much energy leaves in this time.</summary>
     double Flow(double[][] from, double time)
     {
+        if (Wideable) return FlowWide(from, time);
         if (touched.Length == 0) Parallel.ForEach(change, list => Array.Clear(list));
         else Parallel.For(0, Deep * High, row => { if (touched[row]) foreach (double[] list in change) Array.Clear(list, row * Wide, Wide); });
         double left = 0;
@@ -600,7 +593,7 @@ public sealed partial class Air
     }
 
     /// <summary>One row of cells, with two more on each end for what's past the edge.</summary>
-    sealed class Row
+    sealed partial class Row
     {
         readonly int kinds;
         int length;

@@ -220,7 +220,7 @@ One ton in `room` came out as smooth balloons, also with cells of 40 cm and no p
 - **The film was far too bright.** The core is hundreds of times brighter than what 1350 K fills the picture with, so all folds were washed out to white. `-white 1700` of `FilmMaker` is a shorter exposure, and shows a solid fire with folds. `-exposure` only makes the finished picture darker, so white turns gray. Open fires keep the 1350 K that Dan approved.
 - **Size of the cells** matters too, but smaller ones alone didn't fix it.
 
-With 3 `sizes` and 0.8 m the building takes 66,000 cells instead of 151,000 with 2, and 2 give exactly the numbers of before. All sizes still take the same time step, that of the smallest. Giving each its own is the next large saving.
+With 3 `sizes` and 0.8 m the building takes 66,000 cells instead of 151,000 with 2, and 2 give exactly the numbers of before. All sizes still take the same time step, that of the smallest. Giving each its own hardly helps: in one ton with 0.4 m and 4 `sizes`, 94% of the cells are the smallest, and the larger ones take about 10% of the time.
 
 **The whole ton as one simulation**, 1.6 s: `run room --fuel 1000 --fingers 0.3 --airCell 0.4 --sizes 4 --backscatter 4 --fuelBits 64000 --framesPerSecond 60 --duration 1.6` took 45 minutes, with at most 1.3 million cells. Filmed with `-white 1500 -aim 15 -distance 78 -sees 16000`. Small round billows grow from the surface, and the outline of the smoke is lumpy all around. At the same exposure the version with passes has finer grit and larger, looser shapes. Still wrong: it's soft up close, dark seams run between the billows like the cells of a net, and late smoke is flat black. One seed. Dan still has to judge it.
 
@@ -302,6 +302,8 @@ The matrix for two `sizes`:
 | **Blocks of 2, strict rules** (the standard) | 47,000 | 13.4 s | 97% |
 | Blocks of 2, stricter | 37,000 | 10.9 s | 95% |
 | Blocks of 2, only shear | 35,000 | 10.7 s | 83% |
+
+**What limits the processor is memory, and not the sums.** `Lanes.cs` works out eight cells at once, with the same results (`LanesTests`). One ton in `room` with 0.4 m, 4 `sizes` and 0.1 s took 84 s before and 41 s after, with the same steps, cells and numbers. With all cores busy the flow is hardly faster than with one, because it waits for memory. Small beams that fetch each cell only once were slower in the real scene. Fewer steps don't help much here either: the wind is still 140 m/s after 0.4 s and 50 m/s after 1.5 s, so `slowSound` can't slow down much. What's left is the graphics card, with far faster memory.
 
 In the mod these weren't worth it: skipping cells at rest within a row, remembering how far walls are, and not drawing what's deep inside the fire. That was in Lua, so it can be different here.
 ## Smoke and dust

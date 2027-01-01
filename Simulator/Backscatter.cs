@@ -28,7 +28,7 @@ public sealed partial class Air
         {
             if (Idle(row)) return;
             int y = row % High, z = row / High;
-            for (int x = 0, i = row * Wide; x < Wide; x++, i++)
+            for (int x = On(row).From, i = row * Wide + x; x < On(row).To; x++, i++)
             {
                 double d = now[0][i], has = now[7][i] / d;
                 if (has < 1e-3 || Skip(i)) continue;

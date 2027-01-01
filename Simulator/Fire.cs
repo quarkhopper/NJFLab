@@ -211,11 +211,12 @@ public sealed partial class Air
     /// <summary>Energy goes in to the small eddies where the air is sheared, and fades to heat. Only near what's from the bomb.</summary>
     void Stir(double step)
     {
-        if (shear.Length == 0) (shear, stirs) = (new double[count], new double[count]);
+        if (shear.Length == 0) (shear, stirs) = (new double[count + Pad], new double[count + Pad]);
         Parallel.For(0, Deep * High, row =>
         {
             if (Idle(row)) return;
-            for (int x = 0, i = row * Wide; x < Wide; x++, i++)
+            var (lo, hi) = On(row);
+            for (int x = lo, i = row * Wide + lo; x < hi; x++, i++)
             {
                 shear[i] = !Skip(i) && Near(i) ? Shear(x, row % High, row / High) : 0;
                 stirs[i] = 0;
@@ -241,6 +242,7 @@ public sealed partial class Air
     /// </summary>
     void Mix(double step)
     {
+        if (Wideable) { MixWide(step); return; }
         int[] stride = [1, Wide, Wide * High];
         ElasticSolid.SumChunks(Deep * High, (from, to) =>
         {
@@ -293,7 +295,7 @@ public sealed partial class Air
         {
             double sum = 0, warm = 0;
             for (int row = from; row < to; row++)
-                for (int x = 0, i = row * Wide; x < Wide && !Idle(row); x++, i++)
+                for (int x = On(row).From, i = row * Wide + x; x < On(row).To; x++, i++)
                 {
                     if (fuel[i] < 1e-12 && soot[i] < 1e-12 || Skip(i)) continue;
                     double oxygen = Oxygen(i), mixes = Mixing * Fades * stirs[i], gives = 0;
@@ -357,7 +359,7 @@ public sealed partial class Air
     {
         double sum = 0;
         for (int row = from; row < to; row++)
-            for (int i = row * Wide; i < (row + 1) * Wide && !Idle(row); i++)
+            for (int i = row * Wide + On(row).From; i < row * Wide + On(row).To; i++)
             {
                 double push = (Gas.Still.Density - now[0][i]) * Gravity * step;
                 if (push == 0 || Skip(i)) continue;

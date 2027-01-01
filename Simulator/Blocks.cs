@@ -106,13 +106,15 @@ public sealed partial class Air
         if (Walls is { Fixed: false } || round || Fuel == null || size.Any(n => n < 2)) throw new InvalidOperationException("More than one size of cells only works with fuel, in a whole scene without walls that move yet");
         if (fine != null) return;
         Edge[] lows = [.. low.Select((e, axis) => mirror[axis] ? Edge.Mirror : e)];
-        fine = new Air(2 * Wide, 2 * High, 2 * Deep, Cell / 2, lows, high, fuel: Fuel) { coarse = this, slow = slow, SootBurns = SootBurns, Coarser = Coarser / 2, Rules = Rules, Backscatter = Backscatter };
+        fine = new Air(2 * Wide, 2 * High, 2 * Deep, Cell / 2, lows, high, fuel: Fuel) { coarse = this, slow = slow, SootBurns = SootBurns, Coarser = Coarser / 2, Rules = Rules, Backscatter = Backscatter, EightAtOnce = EightAtOnce };
         fine.off = new bool[fine.count];
         fine.active = new bool[fine.count];
         Array.Fill(fine.off, true);
         fine.rowOn = new bool[fine.High * fine.Deep];
         fine.touched = new bool[fine.High * fine.Deep];
+        (fine.onFrom, fine.onTo, fine.touchedFrom, fine.touchedTo) = (new int[fine.High * fine.Deep], new int[fine.High * fine.Deep], new int[fine.High * fine.Deep], new int[fine.High * fine.Deep]);
         fine.lineOn = [fine.rowOn, new bool[fine.Deep * fine.Wide], new bool[fine.High * fine.Wide]];
+        (fine.eightOn, fine.eightTouched) = (new bool[fine.High * fine.Deep * fine.Eights], new bool[fine.High * fine.Deep * fine.Eights]);
         split = new bool[count];
         if (coarse == null) off = split; // in the largest cells there's nothing else
         if (fine.Coarser > 1) fine.MakeFine();
@@ -289,14 +291,31 @@ public sealed partial class Air
         border = Cells(i => !split[i] && Active(i) && NextToFine(i));
         foreach (bool[] line in fine.lineOn) Array.Clear(line);
         Array.Clear(fine.touched);
+        Array.Fill(fine.onFrom, fine.Wide); Array.Fill(fine.touchedFrom, fine.Wide);
+        Array.Clear(fine.onTo); Array.Clear(fine.touchedTo);
+        Array.Clear(fine.eightOn); Array.Clear(fine.eightTouched);
         foreach (int i in under)
             for (int n = 0; n < 8; n++)
             {
                 int f = Small(i, n), x = f % fine.Wide, y = f / fine.Wide % fine.High, z = f / fine.Wide / fine.High;
                 fine.rowOn[f / fine.Wide] = fine.touched[f / fine.Wide] = fine.lineOn[1][z * fine.Wide + x] = fine.lineOn[2][y * fine.Wide + x] = true;
+                Widen(fine.onFrom, fine.onTo, fine.eightOn, f);
+                Widen(fine.touchedFrom, fine.touchedTo, fine.eightTouched, f);
             }
-        foreach (int i in border) for (int n = 0; n < 8; n += 2) fine.touched[Small(i, n) / fine.Wide] = true;
+        foreach (int i in border)
+            for (int n = 0; n < 8; n++)
+            {
+                fine.touched[Small(i, n) / fine.Wide] = true;
+                Widen(fine.touchedFrom, fine.touchedTo, fine.eightTouched, Small(i, n));
+            }
         return true;
+
+        void Widen(int[] from, int[] to, bool[] eights, int f)
+        {
+            int row = f / fine.Wide, x = f % fine.Wide;
+            (from[row], to[row]) = (Math.Min(from[row], x / 8 * 8), Math.Max(to[row], x + 1));
+            eights[row * fine.Eights + x / 8] = true;
+        }
 
         int[] Cells(Func<int, bool> which)
         {
