@@ -52,11 +52,11 @@ public sealed partial class Air
     /// Energy (J) and mass (kg) next to the walls. When a wall moves, air flows in to the room it leaves, and after
     /// a while a cell appears there. This is what flowed in and isn't in a cell yet, so nothing gets lost.
     /// </summary>
-    public double Stored { get; private set; }
-    public double StoredMass { get; private set; }
+    public double Stored { get => field + (fine?.Stored ?? 0); private set => field = value - (fine?.Stored ?? 0); }
+    public double StoredMass { get => field + (fine?.StoredMass ?? 0); private set => field = value - (fine?.StoredMass ?? 0); }
     /// <summary>The same for mass from the bomb, and for fuel.</summary>
-    public double StoredFromBomb { get; private set; }
-    public double StoredFuel { get; private set; }
+    public double StoredFromBomb { get => field + (fine?.StoredFromBomb ?? 0); private set => field = value - (fine?.StoredFromBomb ?? 0); }
+    public double StoredFuel { get => field + (fine?.StoredFuel ?? 0); private set => field = value - (fine?.StoredFuel ?? 0); }
     /// <summary>Energy in J that the walls got.</summary>
     public double Given { get; private set; }
     /// <summary>How thick the layer is when there's only one, in m.</summary>
@@ -147,6 +147,90 @@ public sealed partial class Air
         }
     }
 
+    /// <summary>
+    /// Fills cells with something stiff. Goes by the middle of each small cell, so a wall has to be at least one cell
+    /// thick to be closed. It can be called again at any time when something is somewhere else, with the corners of the
+    /// part where that is. Then only that part is looked at again, and what's tight around it. Air that gets covered
+    /// counts as stored, and air that comes back is taken from that.
+    /// </summary>
+    public void Block(Func<Vec3, bool> solid, Vec3? from = null, Vec3? to = null)
+    {
+        if (Walls is { Fixed: false }) throw new InvalidOperationException("These walls come from a solid");
+        bool start = Walls == null;
+        Walls ??= new(count, stiff: true);
+        if (Coarser > 1) MakeFine();
+        Air small = fine ?? this;
+        small.Walls ??= new(small.count, stiff: true);
+        int times = fine == null ? 1 : 2;
+        int[] low = new int[3], high = new int[3];
+        for (int axis = 0; axis < 3; axis++)
+        {
+            low[axis] = from is var (a, b, c) ? Math.Clamp((int)Math.Floor((axis == 0 ? a : axis == 1 ? b : c) / Cell), 0, size[axis] - 1) : 0;
+            high[axis] = to is var (d, e, f) ? Math.Clamp((int)Math.Floor((axis == 0 ? d : axis == 1 ? e : f) / Cell), 0, size[axis] - 1) : size[axis] - 1;
+        }
+        var change = new List<KeyValuePair<int, bool>>();
+        for (int z = times * low[2]; z < times * (high[2] + 1); z++)
+            for (int y = times * low[1]; y < times * (high[1] + 1); y++)
+                for (int x = times * low[0]; x < times * (high[0] + 1); x++)
+                {
+                    int i = small.Index(x, y, z);
+                    bool now = solid(small.Middle(x, y, z));
+                    if (now != small.Walls.Covered[i]) change.Add(new(i, now));
+                }
+        if (change.Count == 0) return;
+        if (fine != null && !start)
+        {
+            // The small cells have to be there before the wall changes in them
+            foreach (var (i, _) in change) always[Index(i % fine.Wide / 2, i / fine.Wide % fine.High / 2, i / fine.Wide / fine.High / 2)] = true;
+            ChooseBlocks();
+            FillBorder(false);
+        }
+        // What was deep in a wall gets its air from what opened next to it
+        for (int left = int.MaxValue; change.Count > 0 && change.Count < left;)
+        {
+            left = change.Count;
+            small.Cover(change, start);
+            change.RemoveAll(c => small.Walls.Covered[c.Key] == c.Value);
+        }
+        if (fine == null) return;
+        for (int z = low[2]; z <= high[2]; z++)
+            for (int y = low[1]; y <= high[1]; y++)
+                for (int x = low[0]; x <= high[0]; x++)
+                {
+                    // A large cell is only a wall when all small ones in it are
+                    int i = Index(x, y, z);
+                    Walls.Covered[i] = Enumerable.Range(0, 8).All(n => fine.Covered(Small(i, n)));
+                }
+        LookAround(low, high);
+        ChooseBlocks();
+    }
+    /// <summary>If there's a wall at this place.</summary>
+    public bool Blocked(Vec3 at) => fine != null ? fine.Blocked(at) : Walls != null && CellAt(at) is >= 0 and var i && i < count && Walls.Covered[i];
+
+    /// <summary>The cells in a wall as tetrahedra, to draw them: as few blocks as fit, and five in each.</summary>
+    public (float[] Points, int[] Tets) Blocks(Vec3 zero)
+    {
+        if (fine != null) return fine.Blocks(zero);
+        var points = new List<float>();
+        var tets = new List<int>();
+        var done = new bool[count];
+        for (int z = 0; z < Deep; z++) for (int y = 0; y < High; y++) for (int x = 0; x < Wide; x++)
+        {
+            if (!Free(x, y, z)) continue;
+            int w = 1, h = 1, d = 1;
+            while (x + w < Wide && Free(x + w, y, z)) w++;
+            while (y + h < High && Enumerable.Range(x, w).All(a => Free(a, y + h, z))) h++;
+            while (z + d < Deep && Enumerable.Range(0, w * h).All(n => Free(x + n % w, y + n / w, z + d))) d++;
+            for (int c = 0; c < d; c++) for (int b = 0; b < h; b++) for (int a = 0; a < w; a++) done[Index(x + a, y + b, z + c)] = true;
+            int first = points.Count / 3;
+            for (int n = 0; n < 8; n++)
+                points.AddRange([(float)((x + (n & 1) * w) * Cell - zero.X), (float)((y + (n >> 1 & 1) * h) * Cell), (float)((z + (n >> 2) * d) * Cell - zero.Z)]);
+            foreach (int n in new[] { 0, 1, 2, 4, 3, 1, 2, 7, 5, 1, 4, 7, 6, 2, 4, 7, 1, 2, 4, 7 }) tets.Add(first + n);
+        }
+        return ([.. points], [.. tets]);
+        bool Free(int x, int y, int z) => Covered(Index(x, y, z)) && !done[Index(x, y, z)];
+    }
+
     bool Covered(int i) => Walls != null && Walls.Covered[i];
     /// <summary>In a wall, or worked out in cells of another size.</summary>
     bool Skip(int i) => off.Length > 0 && off[i] || Covered(i);
@@ -179,7 +263,7 @@ public sealed partial class Air
                 {
                     int other = i + side * stride[axis];
                     if (at + side < 0 || at + side >= size[axis] || Walls!.Covered[other]) continue;
-                    if (Walls.Share[axis][Math.Min(i, other)] >= 0.5) continue; // that's on the other side of a wall
+                    if (!Walls.Fixed && Walls.Share[axis][Math.Min(i, other)] >= 0.5) continue; // that's on the other side of a wall
                     for (int q = 0; q < kinds; q++) sum[q] += now[q][other];
                     from++;
                 }
@@ -368,12 +452,12 @@ public sealed partial class Air
                 if (walls != null)
                 {
                     bool[] covered = walls.Covered;
-                    double[] share = walls.Share[axis];
+                    double[]? share = walls.Fixed ? null : walls.Share[axis];
                     for (int c = 0, i = start; c < length; c++, i += stride)
                     {
                         row.Covered[c] = covered[i];
-                        row.Share[c] = share[i];
-                        walled |= covered[i] || share[i] > 0;
+                        row.Share[c] = share?[i] ?? 0;
+                        walled |= covered[i] || row.Share[c] > 0;
                     }
                 }
                 if (off.Length > 0) for (int c = 0, i = start; c < length && !mixed; c++, i += stride) mixed = off[i];
@@ -381,11 +465,11 @@ public sealed partial class Air
                 row.Edges(low[axis], high[axis], Gas.Still.Pressure / slow);
                 if (walled)
                 {
-                    for (int c = 0, i = start; c < length; c++, i += stride) (row.Low[c], row.High[c]) = (walls!.Low[axis][i], walls.High[axis][i]);
+                    if (!walls!.Fixed) for (int c = 0, i = start; c < length; c++, i += stride) (row.Low[c], row.High[c]) = (walls.Low[axis][i], walls.High[axis][i]);
                     row.FlowWithWalls(low[axis], high[axis]);
-                    for (int c = 0, i = start; c < length; c++, i += stride)
+                    if (!walls.Fixed) for (int c = 0, i = start; c < length; c++, i += stride)
                     {
-                        walls!.PushLow[axis][i] += time * row.PushLow[c];
+                        walls.PushLow[axis][i] += time * row.PushLow[c];
                         walls.PushHigh[axis][i] += time * row.PushHigh[c];
                     }
                     books![o * inner + n] = row.Books;
@@ -439,6 +523,7 @@ public sealed partial class Air
         // aren't on, and TakeFlowOfFine brings it over
         void FlowPart(Row row, int start, int c0, int end, int line)
         {
+            if (walls != null && FlowPartWithWalls(row, start, c0, end, line)) return;
             int cells = row.Length = end - c0;
             for (int c = c0 == 0 ? 0 : -2; c < (end == length ? cells : cells + 2); c++)
             {
@@ -460,6 +545,37 @@ public sealed partial class Air
             }
             double Out(int side) => row.F[4][side] + (kinds > 5 ? row.F[7][side] : 0);
             left[line] += Cell * Cell * ((end == length ? Out(cells) : 0) - (c0 == 0 ? Out(0) : 0));
+        }
+
+        // The same with something in the way. The two cells past each end are a part of the row then, because those can be a wall too
+        bool FlowPartWithWalls(Row row, int start, int c0, int end, int line)
+        {
+            int before = c0 == 0 ? 0 : 2, cells = end - c0, all = before + cells + (end == length ? 0 : 2), from0 = start + (c0 - before) * stride;
+            bool walled = false;
+            for (int c = 0; c < all; c++) walled |= row.Covered[c] = walls!.Covered[from0 + c * stride];
+            if (!walled) return false;
+            row.Length = all;
+            for (int c = 0, i = from0; c < all; c++, i += stride)
+            {
+                double d = from[0][i], u = from[first][i] / d, v = from[second][i] / d, w = from[third][i] / d;
+                row.D[c + 2] = d; row.U[c + 2] = u; row.V[c + 2] = v; row.W[c + 2] = w;
+                row.P[c + 2] = (G - 1) * (from[4][i] - d * (u * u + v * v + w * w) / 2);
+                for (int q = 5; q < kinds; q++) row.All[q][c + 2] = from[q][i] / d;
+            }
+            Edge lower = c0 == 0 ? low[axis] : Edge.Still, upper = end == length ? high[axis] : Edge.Still;
+            row.Edges(lower, upper, Gas.Still.Pressure / slow);
+            row.FlowWithWalls(lower, upper);
+            for (int q = 0; q < kinds; q++)
+            {
+                double[] goes = row.F[q], comes = row.In[q], to = change[q == 1 ? first : q == 2 ? second : q == 3 ? third : q];
+                int i = start + c0 * stride;
+                if (c0 > 0) to[i - stride] -= goes[before] / Cell;
+                for (int c = before; c < before + cells; c++, i += stride) to[i] += (comes[c] - goes[c + 1]) / Cell;
+                if (end < length) to[i] += comes[before + cells] / Cell;
+            }
+            double Out(int side) => row.F[4][side] + (kinds > 5 ? row.F[7][side] : 0);
+            left[line] += Cell * Cell * ((end == length ? Out(all) : 0) - (c0 == 0 ? Out(0) : 0));
+            return true;
         }
     }
 

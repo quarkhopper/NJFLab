@@ -3,7 +3,7 @@ namespace NJFLab.Simulator;
 /// <summary>How the second pass adds detail.</summary>
 /// <param name="Finer">How many small cells go in one of the first pass, along each side.</param>
 /// <param name="Strength">How hard the added swirls blow. 1 is as hard as the first pass says that the eddies are it couldn't calculate, and 0 adds none. Dan chose 10 for the look.</param>
-/// <param name="Billows">How wide the largest added swirls are, in m. 0 makes them 4 cells of the first pass, about the smallest it can do itself.</param>
+/// <param name="Billows">How wide the largest added swirls are, in m. 0 makes them 4 cells of the first pass, about the smallest it can do itself. Where that had cells twice as large, they're twice as wide.</param>
 /// <param name="Follows">In s, how fast detail fades back to what the first pass says.</param>
 public sealed record DetailDials(int Finer = 4, double Strength = 10, double Billows = 0, double Follows = 3, int Seed = 1);
 
@@ -14,7 +14,8 @@ public sealed record DetailDials(int Finer = 4, double Strength = 10, double Bil
 /// rolls up in them by itself. They go along with the wind too, or the detail would stand still while the fire goes by.
 ///
 /// For each small cell it goes back along the wind to where that bit was in the last frame. What is wider than the
-/// largest swirl is kept the same as in the first pass, so the large shape stays.
+/// largest swirl is kept the same as in the first pass, so the large shape stays. Where the first pass used small cells it
+/// already made the wide swirls itself, and only the narrow ones are added.
 /// </summary>
 public sealed class Detail(DetailDials dials)
 {
@@ -160,17 +161,38 @@ public sealed class Detail(DetailDials dials)
             given.All[2 * i + 1] = (float)f.Values[2 * i + 1];
             for (int q = 0; q < 4; q++) wind.All[4 * i + q] = (float)f.Flow[4 * i + q];
         });
+        // 0 K is a wall. Nothing comes out of it, and what's next to it doesn't count what's in it
+        var walls = new bool[f.Wide * f.High * f.Deep];
+        bool walled = false;
+        for (int i = 0; i < walls.Length; i++) walled |= walls[i] = f.Values[2 * i] == Half.Zero;
         var now = new Box(f.Low, f.Cell / dials.Finer, f.Wide * dials.Finer, f.High * dials.Finer, f.Deep * dials.Finer, 2);
         double billows = dials.Billows > 0 ? dials.Billows : 4 * f.Cell;
+        // Eight cells that are all the same were one large cell in the first pass
+        var large = new Box(f.Low, f.Cell, f.Wide, f.High, f.Deep, 1);
+        bool twoSizes = false;
+        for (int z = 0; z + 1 < f.Deep; z += 2) for (int y = 0; y + 1 < f.High; y += 2) for (int x = 0; x + 1 < f.Wide; x += 2)
+        {
+            int i = x + f.Wide * (y + f.High * z);
+            bool same = f.Flow[4 * i + 3] > Half.Zero;
+            for (int n = 1; n < 8 && same; n++)
+            {
+                int j = i + (n & 1) + f.Wide * ((n >> 1 & 1) + f.High * (n >> 2));
+                for (int q = 0; q < 2; q++) same &= f.Values[2 * i + q] == f.Values[2 * j + q];
+                for (int q = 0; q < 4; q++) same &= f.Flow[4 * i + q] == f.Flow[4 * j + q];
+            }
+            if (!same) continue;
+            twoSizes = true;
+            for (int n = 0; n < 8; n++) large.All[i + (n & 1) + f.Wide * ((n >> 1 & 1) + f.High * (n >> 2))] = 1;
+        }
         var places = new Box(f.Low, f.Cell, f.Wide, f.High, f.Deep, 6);
 
-        if (fire == null || last == null) now.Each((i, at) => given.LookSharp(at.X, at.Y, at.Z, now.All.AsSpan(2 * i, 2)));
+        if (fire == null || last == null) now.Each((i, at) => { if (!Wall(at)) { at = Clear(at, f.Cell); given.LookSharp(at.X, at.Y, at.Z, now.All.AsSpan(2 * i, 2)); } });
         else Carry(frame.Time, frame.Time - last.Time);
         if (fire == null) places.Each((i, at) => { for (int n = 0; n < 2; n++) Put(places, i, n, at); });
         (last, fire, lastBase, lastWind, lastPlaces) = (frame, now, given, wind, places);
 
         var values = new Half[now.All.Length];
-        Parallel.For(0, now.Wide * now.High * now.Deep, i => (values[2 * i], values[2 * i + 1]) = ((Half)(Cold + now.All[2 * i]), (Half)now.All[2 * i + 1]));
+        now.Each((i, at) => { if (!Wall(at)) (values[2 * i], values[2 * i + 1]) = ((Half)(Cold + now.All[2 * i]), (Half)now.All[2 * i + 1]); });
         return frame with { Fire = new(now.Low, now.Cell, now.Wide, now.High, now.Deep, values) };
 
         void Carry(double time, double step)
@@ -192,7 +214,7 @@ public sealed class Detail(DetailDials dials)
             {
                 Span<float> w = stackalloc float[4], old = stackalloc float[6];
                 Vec3 from = at;
-                for (int n = 0; n < Trips; n++) from -= Wind(from, (n + 0.5) / Trips, w) * (step / Trips);
+                for (int n = 0; n < Trips; n++) from = Go(from, Wind(from, (n + 0.5) / Trips, w) * (step / Trips));
                 lastPlaces!.Look(from.X, from.Y, from.Z, old);
                 bool inside = from.X > lastPlaces.Low.X && from.Y > lastPlaces.Low.Y && from.Z > lastPlaces.Low.Z && from.X < lastPlaces.Low.X + lastPlaces.Wide * lastPlaces.Cell
                     && from.Y < lastPlaces.Low.Y + lastPlaces.High * lastPlaces.Cell && from.Z < lastPlaces.Low.Z + lastPlaces.Deep * lastPlaces.Cell;
@@ -200,26 +222,35 @@ public sealed class Detail(DetailDials dials)
             });
 
             // Octaves of swirls, each half as wide. In real turbulence their speed goes down with the third root of that
-            int octaves = Math.Max(1, (int)Math.Floor(Math.Log2(billows / (3 * now.Cell))) + 1);
-            double strong = 0;
-            for (int o = 0; o < octaves; o++) strong += Math.Pow(0.5, 2.0 * o / 3);
-            strong = dials.Strength / Math.Sqrt(strong);
+            // The first one is only for where the first pass had large cells
+            double widest = 2 * billows;
+            int octaves = Math.Max(1, (int)Math.Floor(Math.Log2(billows / (3 * now.Cell))) + 1) + 1;
+            double[] inSmall = Parts(1), inLarge = Parts(0);
+            double[] Parts(int from)
+            {
+                double[] parts = [.. Enumerable.Range(0, octaves).Select(o => o < from ? 0 : Math.Pow(0.5, (o - from) / 3.0))];
+                double all = Math.Sqrt(parts.Sum(p => p * p));
+                return [.. parts.Select(p => p * dials.Strength / all)];
+            }
             now.Each((i, at) =>
             {
-                Span<float> w = stackalloc float[4], place = stackalloc float[6];
+                Span<float> w = stackalloc float[4], place = stackalloc float[6], wide = stackalloc float[1];
                 Vec3 from = at;
+                if (Wall(at)) return;
                 places.Look(at.X, at.Y, at.Z, place);
                 wind.Look(at.X, at.Y, at.Z, w);
                 Vec3 push = default;
-                if (w[3] > 0.01f && strong > 0)
-                    for (int o = 0; o < octaves; o++)
+                large.Look(at.X, at.Y, at.Z, wide);
+                if (w[3] > 0.01f && dials.Strength > 0)
+                    for (int o = wide[0] > 0 ? 0 : 1; o < octaves; o++)
                     {
-                        double scale = PerSwirl * (1 << o) / billows, part = Math.Pow(0.5, o / 3.0);
+                        double scale = PerSwirl * (1 << o) / widest, part = inSmall[o] + (inLarge[o] - inSmall[o]) * wide[0];
                         push += Swirl(new Vec3(place[0], place[1], place[2]) * scale + shift[0]) * (first * part);
                         push += Swirl(new Vec3(place[3], place[4], place[5]) * scale + shift[1]) * (second * part);
                     }
-                push *= strong * w[3];
-                for (int n = 0; n < Trips; n++) from -= (Wind(from, (n + 0.5) / Trips, w) + push) * (step / Trips);
+                push *= w[3];
+                for (int n = 0; n < Trips; n++) from = Go(from, (Wind(from, (n + 0.5) / Trips, w) + push) * (step / Trips));
+                from = Clear(from, now.Cell);
                 fire!.LookSharp(from.X, from.Y, from.Z, now.All.AsSpan(2 * i, 2));
             });
 
@@ -239,15 +270,31 @@ public sealed class Detail(DetailDials dials)
             });
             int reach = Math.Max(1, (int)Math.Round(billows / f.Cell / 2));
             Box wanted = given.Smooth(reach), have = mine.Smooth(reach), near = given.Most(1), around = given.Most(reach + 1);
+            Box? wanted2 = twoSizes ? given.Smooth(2 * reach) : null, have2 = twoSizes ? mine.Smooth(2 * reach) : null, around2 = twoSizes ? given.Most(2 * reach + 1) : null;
             float follow = (float)(1 - Math.Exp(-step / dials.Follows));
             now.Each((i, at) =>
             {
-                Span<float> want = stackalloc float[2], has = stackalloc float[2], exact = stackalloc float[2], most = stackalloc float[2], far = stackalloc float[2];
+                Span<float> want = stackalloc float[2], has = stackalloc float[2], exact = stackalloc float[2], most = stackalloc float[2], far = stackalloc float[2], part = stackalloc float[1], other = stackalloc float[2];
+                if (Wall(at)) return;
                 wanted.Look(at.X, at.Y, at.Z, want);
                 have.Look(at.X, at.Y, at.Z, has);
-                given.Look(at.X, at.Y, at.Z, exact);
+                Vec3 free = Clear(at, f.Cell);
+                given.Look(free.X, free.Y, free.Z, exact);
                 near.Look(at.X, at.Y, at.Z, most);
                 around.Look(at.X, at.Y, at.Z, far);
+                large.Look(at.X, at.Y, at.Z, part);
+                float amount = part[0];
+                if (amount > 0)
+                {
+                    Toward(wanted2!, want, other);
+                    Toward(have2!, has, other);
+                    Toward(around2!, far, other);
+                }
+                void Toward(Box box, Span<float> value, Span<float> other)
+                {
+                    box.Look(at.X, at.Y, at.Z, other);
+                    for (int q = 0; q < 2; q++) value[q] += (other[q] - value[q]) * amount;
+                }
                 most[1] = far[1]; // smoke may bulge out as far as a billow
                 for (int q = 0; q < 2; q++)
                 {
@@ -258,6 +305,27 @@ public sealed class Detail(DetailDials dials)
                     now.All[2 * i + q] = Math.Min(value + (exact[q] - value) * much, Math.Max(most[q], exact[q]));
                 }
             });
+        }
+
+        bool Wall(Vec3 at)
+        {
+            if (!walled) return false;
+            int x = (int)Math.Floor((at.X - f.Low.X) / f.Cell), y = (int)Math.Floor((at.Y - f.Low.Y) / f.Cell), z = (int)Math.Floor((at.Z - f.Low.Z) / f.Cell);
+            return x >= 0 && y >= 0 && z >= 0 && x < f.Wide && y < f.High && z < f.Deep && walls[x + f.Wide * (y + f.High * z)];
+        }
+
+        // Back along the wind, and not in to a wall
+        Vec3 Go(Vec3 from, Vec3 by) => Wall(from - by) ? from : from - by;
+
+        // Between the middle of a cell and a wall everything is like in that middle
+        Vec3 Clear(Vec3 at, double cell)
+        {
+            if (!walled) return at;
+            Vec3 a = (at - f.Low) * (1 / cell), middle = f.Low + new Vec3(Math.Floor(a.X) + 0.5, Math.Floor(a.Y) + 0.5, Math.Floor(a.Z) + 0.5) * cell;
+            return new(
+                Wall(middle with { X = middle.X + Math.Sign(at.X - middle.X) * cell }) ? middle.X : at.X,
+                Wall(middle with { Y = middle.Y + Math.Sign(at.Y - middle.Y) * cell }) ? middle.Y : at.Y,
+                Wall(middle with { Z = middle.Z + Math.Sign(at.Z - middle.Z) * cell }) ? middle.Z : at.Z);
         }
 
         Vec3 Wind(Vec3 at, double back, Span<float> w)

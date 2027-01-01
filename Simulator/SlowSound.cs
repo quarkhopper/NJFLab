@@ -24,7 +24,7 @@ public sealed partial class Air
     /// <summary>Gives back if anything changed.</summary>
     bool SlowDown()
     {
-        if (Walls != null) throw new InvalidOperationException("Slower sound doesn't work with walls yet");
+        if (Walls is { Fixed: false }) throw new InvalidOperationException("Slower sound doesn't work with walls that move yet");
         if (lastSlow < 0)
         {
             if (pressureOff > ShockGone) return false;

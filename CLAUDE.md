@@ -15,8 +15,22 @@ The mod isn't called that because it simulates fuel for a nuclear jet engine, bu
 - **Test runs stay short.** Try ideas on small, short fireballs that take a few minutes at most. Long runs are for films and for proof. The skill `improve-the-look` says how to work like that.
 - **Passes, not everything at once** (Dan, 2027-01-01). A coarse pass calculates the bones: the large shape, and all that touches the world, like pressure, heat and wind. After that it's known what's going to happen, so finer passes only have to add detail, without pressure or sound and only where the fire is. The detail may be steered: where it goes, how large the billows are and how rough. Chance is only there so it doesn't repeat. The wind of the coarse pass carries it, so it moves like a part of the explosion, and it can be switched off. The detailed simulation (17 cm for 10 kg) stays the reference for what detail should look like, and the video of the mod is the look to get to.
 - **Patches go back in to the coarse data** (Dan's idea, 2027-01-01, not built). A coarse pass doesn't see small things around it, like a doorway, a crack or a thin wall. So a later pass looks for where those matter, works out just that patch in fine cells, and puts the result back in the coarse data. From the moment that it changes something, like a wall that breaks, the coarse pass goes on again from there. Fire can't run backward, because mixing and burning can't be undone. So going back is jumping to a saved state, patching it, and running forward again. For films that can be done as often as needed. In real time the patch has to be there before the coarse pass is, so doorways and thin walls are looked up when the scene loads. Nothing may get lost at the edges of a patch. For when the fire meets walls. The second pass for the fire (`Detail.cs`) only adds detail and changes nothing in the coarse data.
+- **The simulation never knows about rooms and windows** (Dan, 2027-01-01). It only sees cells that are blocked or open, and what happens has to emerge. So no jets that are aimed through an opening. The building in `room` is only a test scene.
+- **Bones that are missing have to come from the first pass.** The second pass can only roughen what's there, so a jet that the first pass loses never shows up. A pass 0, or mixed cell sizes again, may look for where the surroundings shape the flow: open cells squeezed between blocked ones, whatever shape that is, and where the air speeds up or the pressure drops steeply. Those places get fine cells, and the jet comes by itself. **Built** for where it's tight, with `coarser` at 2: large cells that are partly a wall, and places with at most 4 large cells between two walls, always have fine cells (`LookAround` in `Blocks.cs`). There's no rule yet for where the pressure drops steeply outside of the fire.
+- **The geometry is looked at again whenever it changes** (Dan, 2027-01-01), and not only when the scene loads, because debris flies around. `Air.Block` can be called at any moment for a part of the scene, and only looks at that part and what's tight around it. Walls in there appear and disappear, but don't push the air yet. What still has to come: the moving pieces of `Exchange.cs`, which do push, in two cell sizes. Nothing in the flow uses line of sight from the bomb, so fire goes around as many corners as there are (`RoomTests`). Only light goes straight, and it doesn't bounce off walls yet.
 - **What real time doesn't see** (Dan): there the coarse pass gets a fixed cell size that still looks right, as a dial, and smaller things are missed unless they're marked when the scene loads. The finer passes may overlap walls a bit, because the wall hides it. Only where a wall is thinner than the overlap the detail has to be cut off, or fire shows on the other side. Films can go finer.
-- **Real time is where the passes should lead.** So time each pass by itself, against the seconds of fire it makes.
+- **Real time is where the passes should lead.** So time each pass by itself, against the seconds of fire it makes. Both passes go to the graphics card in the end, the second one first, because each of its cells stands alone and it only changes the look. The processor is then for solids and debris, and for running the scene.
+- **Go through every dial again once the layers are in** (Dan). One that doesn't change what you see anymore goes to its cheapest value.
+- **Mixed cell sizes stay** for the first pass, so all the bones are there, and the later passes add turbulence above a certain cell size (Dan, 2027-01-01). One ton in the open with 1.55 m: the same fire in 28 s, and 61 s with one size. One ton in `room`, first 0.4 s, one seed:
+
+  | Cells | Time | Flames come out | Burned | Outside |
+  |---|---|---|---|---|
+  | 1.2 m | 18 s | 30 m | 44% | 60% |
+  | 0.8 m | 94 s | 30 m | 37% | 53% |
+  | 0.8 m, and 1.6 m elsewhere | 46 s | 30 m | 35% | 48% |
+  | 0.6 m, and 1.2 m elsewhere | 141 s | 29 m | 35% | 60% |
+
+  The scene ended 30 m from the walls. With 40 m of room they come out to 39 m, so that may still be too little: 2.5 s with 0.8 and 1.6 m took 313 s, and the second pass with `--finer 2` 21 s. Jets come out of the windows at each size. How much is outside hasn't settled.
 - **It's rendered first and gets fast later.** A frame may take as long as it needs. Keep the simulator so separate that a real-time one can take its place.
 - **No visible voxels.** Grids and elements are for calculating. What you see is the smooth model.
 - **Every resolution can be changed.** See below. This isn't a feature for later, it's how we find out if something is right.
@@ -119,6 +133,7 @@ From this folder. Ladder pages go in `Runs/` (not in git), the kept numbers in `
 | `dotnet run --project Runner -c Release -- film Runs/wall/run-...` | Makes the film again from saved frames |
 | `dotnet run --project Runner -c Release -- run fireball --airCell 0.25 --fuelBits 16000` | A whole fireball. With `--slice 1` it's a quarter between two mirrors, for the ladder |
 | Unity: menu `NJFLab` > `Play the frames of a run` | Plays a fire. `FilmMaker.cs` says how to make pictures from the command line |
+| `dotnet run --project Runner -c Release -- run room --fuel 1000 --fingers 0.3 --airCell 0.8 --coarser 2` | A fire in a closed building with ten windows, that can't break |
 | `dotnet run --project Runner -c Release -- detail Runs/fireball/run-...` | The second pass: adds small billows to a fire |
 | `dotnet run --project Runner -c Release -- dials` | Lists the dials. `scenes` lists the scenes |
 
@@ -193,8 +208,11 @@ One ton of fuel (`--fuel 1000 --fingers 0.3 --duration 5`, same seed), to see ho
 | 1.55 m | 44 s | 54 m | 4.4 s | 89% | The same bones, softer |
 | 2.32 m | 14 s | 47 m | 4.5 s | 80% | One smooth blob, the lumps are gone |
 
+### Light in a film with walls
+One light goes straight through walls. So with solids in the frames there are eight, each in the middle of a bright part of the fire, with real shadows, and the haze only lights up around what can be seen from outside (`FilmPlayer.cs`). `-sees` of `FilmMaker` is how far you can see through the haze. At the standard 1,500 m one ton whites out its own jets, and 8,000 m shows them. Fires in the open still have the one light, that Dan approved. Late in the film everything is black, because the smoke isn't lit properly yet.
+
 ### The second pass
-`detail <folder of a run>` adds small billows to the saved frames (`Detail.cs`). It carries the heat and soot along in cells 4 times smaller, with the wind of the first pass and added swirls that only turn. Their speed is that of the small eddies, times `--strength`. What's wider than `--billows` is pulled back to the first pass, and it never gets hotter or blacker than that is around there. Burning isn't worked out again. Needs runs from 2027-01-01 or later, because older ones didn't save the wind.
+`detail <folder of a run>` adds small billows to the saved frames (`Detail.cs`). It carries the heat and soot along in cells 4 times smaller, with the wind of the first pass and added swirls that only turn. Their speed is that of the small eddies, times `--strength`. What's wider than `--billows` is pulled back to the first pass, and it never gets hotter or blacker than that is around there. Burning isn't worked out again. Where the first pass had large cells the added swirls start twice as wide, and where it had small ones only the narrow ones are added. It doesn't go through walls. Needs runs from 2027-01-01 or later, because older ones didn't save the wind.
 
 One ton with cells of 1.55 m, 3 s of fire, seed 1: 27 s for the bones and 16 s for the second pass, so 9 and 5 times slower than real time, on the processor. The fire breaks up in small flames that move along and don't flicker. Strength 1 is what the physics says, and 2.5 with `--follows 1` is rougher. What's still wrong: the flash and the late fire are brighter than without it.
 

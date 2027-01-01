@@ -15,7 +15,10 @@ namespace NJFLab.Viewer
 
         [Tooltip("Air that lights up around the fire")] public Renderer haze;
 
+        [Tooltip("What solid things are made of")] public Material solid;
+
         string[] files = Array.Empty<string>();
+        MeshFilter solids;
         Transform box;
         Texture3D cloud;
         int shown = -1;
@@ -57,6 +60,7 @@ namespace NJFLab.Viewer
             if (n == shown) return;
             shown = n;
             var frame = FrameFile.Load(files[n]);
+            ShowSolids(frame);
             if (box == null)
             {
                 box = GameObject.CreatePrimitive(PrimitiveType.Cube).transform;
@@ -75,7 +79,8 @@ namespace NJFLab.Viewer
             }
             box.gameObject.SetActive(frame.Wide > 0);
             if (glow != null) glow.intensity = 0;
-            if (haze != null) haze.sharedMaterial.SetVector("_FireStrong", default);
+            Array.Clear(hazeStrong, 0, Lights);
+            ShowHaze();
             if (frame.Wide == 0) return;
 
             if (cloud == null || cloud.width != frame.Wide || cloud.height != frame.High || cloud.depth != frame.Deep)
@@ -83,7 +88,7 @@ namespace NJFLab.Viewer
                 if (cloud != null) DestroyImmediate(cloud);
                 cloud = new Texture3D(frame.Wide, frame.High, frame.Deep, TextureFormat.RGHalf, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
             }
-            cloud.SetPixelData(frame.Fire, 0);
+            cloud.SetPixelData(frame.Tets.Length > 0 ? WarmWalls(frame) : frame.Fire, 0);
             cloud.Apply(false);
             var cells = new Vector3(frame.Wide, frame.High, frame.Deep);
             box.localPosition = frame.Low;
@@ -92,6 +97,67 @@ namespace NJFLab.Viewer
             fire.SetVector("_Cells", cells);
             fire.SetVector("_Size", cells * frame.Cell);
             Shine(frame);
+        }
+
+        /// <summary>A wall is 0 K in the frames. What's drawn is smooth between cells, so without this the fire gets a cold skin next to it.</summary>
+        static byte[] WarmWalls(FrameFile frame)
+        {
+            byte[] was = frame.Fire, warm = (byte[])was.Clone();
+            int[] size = { frame.Wide, frame.High, frame.Deep }, stride = { 1, frame.Wide, frame.Wide * frame.High };
+            System.Threading.Tasks.Parallel.For(0, was.Length / 4, i =>
+            {
+                if (was[4 * i] != 0 || was[4 * i + 1] != 0) return;
+                ushort hot = 0;
+                int from = -1;
+                for (int axis = 0; axis < 3; axis++)
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        int at = i / stride[axis] % size[axis] + side, j = i + side * stride[axis];
+                        if (at < 0 || at >= size[axis]) continue;
+                        ushort t = BitConverter.ToUInt16(was, 4 * j); // halves above zero sort like whole numbers
+                        if (t > hot) (hot, from) = (t, j);
+                    }
+                if (from >= 0) Buffer.BlockCopy(was, 4 * from, warm, 4 * i, 4);
+            });
+            return warm;
+        }
+
+        /// <summary>Solid things, as the sides of tetrahedra that aren't shared by two of them.</summary>
+        void ShowSolids(FrameFile frame)
+        {
+            if (frame.Tets.Length == 0 && solids == null) return;
+            if (solids == null)
+            {
+                solids = new GameObject("Solids", typeof(MeshFilter), typeof(MeshRenderer)).GetComponent<MeshFilter>();
+                solids.transform.SetParent(transform, false);
+                solids.GetComponent<MeshRenderer>().sharedMaterial = solid;
+                solids.sharedMesh = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            }
+            var sides = new System.Collections.Generic.Dictionary<(int, int, int), (int A, int B, int C, int Other)>();
+            for (int t = 0; t < frame.Tets.Length; t += 4)
+                for (int n = 0; n < 4; n++)
+                {
+                    int a = frame.Tets[t + (n + 1) % 4], b = frame.Tets[t + (n + 2) % 4], c = frame.Tets[t + (n + 3) % 4];
+                    int least = Mathf.Min(a, Mathf.Min(b, c)), most = Mathf.Max(a, Mathf.Max(b, c));
+                    var key = (least, a + b + c - least - most, most);
+                    if (!sides.Remove(key)) sides.Add(key, (a, b, c, frame.Tets[t + n]));
+                }
+            // Each side has its own points, so edges stay sharp
+            var points = new Vector3[3 * sides.Count];
+            int i = 0;
+            foreach (var (a, b, c, other) in sides.Values)
+            {
+                Vector3 p = frame.Points[a], q = frame.Points[b], r = frame.Points[c];
+                if (Vector3.Dot(Vector3.Cross(q - p, r - p), frame.Points[other] - p) > 0) (q, r) = (r, q);
+                (points[i], points[i + 1], points[i + 2]) = (p, q, r);
+                i += 3;
+            }
+            var mesh = solids.sharedMesh;
+            mesh.Clear();
+            mesh.vertices = points;
+            mesh.triangles = Enumerable.Range(0, points.Length).ToArray();
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
         }
 
         /// <summary>
@@ -109,6 +175,7 @@ namespace NJFLab.Viewer
             System.Threading.Tasks.Parallel.For(0, count, i =>
             {
                 float t = Mathf.HalfToFloat(BitConverter.ToUInt16(frame.Fire, 4 * i)), soot = Mathf.HalfToFloat(BitConverter.ToUInt16(frame.Fire, 4 * i + 2));
+                if (t < 1) { shade[i] = Vector3.one; return; } // a wall
                 if (soot <= 0) return;
                 for (int c = 0; c < 3; c++)
                 {
@@ -134,6 +201,7 @@ namespace NJFLab.Viewer
                     }
             }
             if (glow != null) glow.intensity = 0;
+            if (lights != null) foreach (var light in lights) light.intensity = 0;
             fire.SetVector("_FireLight", default);
             if (sum.x < 1e-4f) return;
             // From 0 to 1 in the box. A line along an axis doesn't say where on that axis the glow is, the others do
@@ -143,19 +211,97 @@ namespace NJFLab.Viewer
             fire.SetVector("_FireLight", sum / (2 * (size[0] * size[1] + size[1] * size[2] + size[2] * size[0])));
             if (glow == null) return;
             glow.transform.position = box.TransformPoint(middle);
-            if (haze != null)
-            {
-                // As wide as a ball that shows as much glowing area to each side
-                float red = 0;
-                foreach (var g in glows) red = Mathf.Max(red, g.x);
-                float wide = Mathf.Sqrt(strong.x / Mathf.Max(red * fire.GetFloat("_Exposure"), 1e-6f));
-                Vector3 at = glow.transform.position;
-                haze.sharedMaterial.SetVector("_FireAt", new Vector4(at.x, at.y, at.z, Mathf.Max(wide, frame.Cell)));
-                haze.sharedMaterial.SetVector("_FireStrong", strong * Mathf.PI);
-            }
+            brightest = 0;
+            foreach (var g in glows) brightest = Mathf.Max(brightest, g.x);
+            Haze(0, glow.transform.position, strong, frame.Cell);
             glow.color = new Color(1, strong.y / strong.x, strong.z / strong.x).gamma; // Unity turns it back
             glow.intensity = strong.x;
             glow.range = 1000;
+            if (frame.Tets.Length > 0) ShineFromMany(frame, glows, shade);
+            ShowHaze();
+        }
+
+        const int Lights = 8;
+        Light[] lights;
+        readonly Vector4[] hazeAt = new Vector4[Lights], hazeStrong = new Vector4[Lights];
+        float brightest;
+
+        /// <summary>Lets the air around one part of the fire light up. That's as wide as a ball that shows as much glowing area to each side.</summary>
+        void Haze(int n, Vector3 at, Vector3 strong, float atLeast)
+        {
+            float wide = Mathf.Sqrt(strong.x / Mathf.Max(brightest * fire.GetFloat("_Exposure"), 1e-6f));
+            (hazeAt[n], hazeStrong[n]) = (new Vector4(at.x, at.y, at.z, Mathf.Max(wide, atLeast)), strong * Mathf.PI);
+        }
+
+        void ShowHaze()
+        {
+            if (haze == null) return;
+            haze.sharedMaterial.SetVectorArray("_FiresAt", hazeAt);
+            haze.sharedMaterial.SetVectorArray("_FiresStrong", hazeStrong);
+        }
+
+        /// <summary>
+        /// With walls around it, one light isn't enough: what burns in a room only comes out of the openings. So the fire
+        /// is divided in parts, and the brightest ones get a light with shadows, in the middle of what glows there.
+        /// </summary>
+        void ShineFromMany(FrameFile frame, Vector3[] glows, Vector3[] shade)
+        {
+            const int Parts = 4;
+            int[] size = { frame.Wide, frame.High, frame.Deep }, stride = { 1, frame.Wide, frame.Wide * frame.High };
+            var strong = new Vector3[Parts * Parts * Parts];
+            var outside = new Vector3[strong.Length]; // what gets out without a wall in the way
+            var middle = new Vector3[strong.Length];
+            var total = Vector3.zero;
+            for (int axis = 0; axis < 3; axis++)
+            {
+                int a = (axis + 1) % 3, b = (axis + 2) % 3;
+                for (int line = 0; line < size[a] * size[b]; line++)
+                    for (int way = -1; way <= 1; way += 2)
+                    {
+                        int i = line % size[a] * stride[a] + line / size[a] * stride[b] + (way < 0 ? (size[axis] - 1) * stride[axis] : 0);
+                        bool wall = false;
+                        Vector3 through = Vector3.one; // from here back to where it gets out
+                        for (int n = 0; n < size[axis]; n++, i += way * stride[axis])
+                        {
+                            if (shade[i].x >= 1) { (through, wall) = (Vector3.one, true); continue; } // what's behind a wall shines on that wall
+                            if (shade[i] == Vector3.zero) continue;
+                            Vector3 light = Vector3.Scale(through, Vector3.Scale(shade[i], glows[i]));
+                            through = Vector3.Scale(through, Vector3.one - shade[i]);
+                            if (light.x <= 0) continue;
+                            int x = i % size[0], y = i / size[0] % size[1], z = i / stride[2];
+                            int part = x * Parts / size[0] + Parts * (y * Parts / size[1] + Parts * (z * Parts / size[2]));
+                            strong[part] += light;
+                            if (!wall) outside[part] += light;
+                            middle[part] += light.x * new Vector3((x + 0.5f) / size[0], (y + 0.5f) / size[1], (z + 0.5f) / size[2]);
+                            total += light;
+                        }
+                    }
+            }
+            if (lights == null)
+            {
+                lights = new Light[Lights];
+                for (int n = 0; n < Lights; n++)
+                {
+                    lights[n] = new GameObject($"Glow {n + 1}", typeof(Light)).GetComponent<Light>();
+                    lights[n].transform.SetParent(transform, false);
+                    (lights[n].type, lights[n].shadows, lights[n].range, lights[n].shadowNearPlane) = (LightType.Point, LightShadows.Soft, 300, 0.2f);
+                }
+            }
+            glow.intensity = 0;
+            Array.Clear(hazeStrong, 0, Lights);
+            if (total.x <= 0) return;
+            float meter = frame.Cell * frame.Cell / 6 / Mathf.PI * fire.GetFloat("_Exposure");
+            var best = Enumerable.Range(0, strong.Length).OrderByDescending(n => strong[n].x).Take(Lights).Where(n => strong[n].x > 0).ToArray();
+            float more = total.x / best.Sum(n => strong[n].x); // the rest isn't lost
+            for (int n = 0; n < best.Length; n++)
+            {
+                Vector3 s = strong[best[n]];
+                lights[n].transform.position = box.TransformPoint(middle[best[n]] / s.x);
+                lights[n].color = new Color(1, s.y / s.x, s.z / s.x).gamma;
+                lights[n].intensity = s.x * more * meter;
+                // The air only lights up where you can see the fire from
+                Haze(n, lights[n].transform.position, outside[best[n]] * (more * meter), Mathf.Max(size[0], size[2]) * frame.Cell / Parts / 4);
+            }
         }
     }
 }

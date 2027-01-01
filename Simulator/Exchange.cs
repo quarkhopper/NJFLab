@@ -6,10 +6,12 @@ namespace NJFLab.Simulator;
 /// moves there, as seen from the cell on the low and on the high side. The air fills in how hard it
 /// pressed on both. All lists have one for each cell, for the way to the next cell in x, y or z.
 /// </summary>
-public sealed class Walls(int cells)
+public sealed class Walls(int cells, bool stiff = false)
 {
+    /// <summary>They never move and never break. Then only whole cells are in the way.</summary>
+    public bool Fixed => stiff;
     internal readonly bool[] Covered = new bool[cells];
-    internal readonly double[][] Share = Lists(cells), Low = Lists(cells), High = Lists(cells), PushLow = Lists(cells), PushHigh = Lists(cells);
+    internal readonly double[][] Share = Lists(stiff ? 0 : cells), Low = Lists(stiff ? 0 : cells), High = Lists(stiff ? 0 : cells), PushLow = Lists(stiff ? 0 : cells), PushHigh = Lists(stiff ? 0 : cells);
     static double[][] Lists(int cells) => [new double[cells], new double[cells], new double[cells]];
 }
 

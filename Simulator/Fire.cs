@@ -110,7 +110,7 @@ public sealed partial class Air
                 for (int x = 0; x < wide; x++)
                 {
                     int to = 2 * (x + wide * (y + high * z));
-                    if (Covered(Index(low[0] + x / times, low[1] + y / times, low[2] + z / times))) continue;
+                    if (fine != null ? fine.Covered(fine.Index(times * low[0] + x, times * low[1] + y, times * low[2] + z)) : Covered(Index(low[0] + x, low[1] + y, low[2] + z))) continue;
                     var (hot, soot) = FineFireAt(times * low[0] + x, times * low[1] + y, times * low[2] + z);
                     (values[to], values[to + 1]) = ((Half)hot, (Half)(1000 * soot));
                     var (wind, eddies) = FineFlowAt(times * low[0] + x, times * low[1] + y, times * low[2] + z);
@@ -159,8 +159,25 @@ public sealed partial class Air
     double Moving(int i, double density) => (now[1][i] * now[1][i] + now[2][i] * now[2][i] + now[3][i] * now[3][i]) / (2 * density);
 
     /// <summary>Drops go through a mirror as if they come from the other side, and stay on the ground.</summary>
-    internal void Bounce(ref Vec3 place, ref Vec3 speed)
+    internal void Bounce(Vec3 before, ref Vec3 place, ref Vec3 speed)
     {
+        if (Blocked(place) && !Blocked(before))
+        {
+            // It sticks to the wall, and can still slide along it
+            Vec3 at = before;
+            if (Blocked(at with { X = place.X })) speed = speed with { X = 0 }; else at = at with { X = place.X };
+            if (Blocked(at with { Y = place.Y })) speed = speed with { Y = 0 }; else at = at with { Y = place.Y };
+            if (Blocked(at with { Z = place.Z })) speed = speed with { Z = 0 }; else at = at with { Z = place.Z };
+            place = at;
+        }
+        else if (Blocked(place))
+        {
+            // A wall came over it, and takes it along to the nearest open place
+            double one = FineCell;
+            for (int n = 1; n <= 4; n++)
+                foreach (Vec3 way in new Vec3[] { new(1, 0, 0), new(-1, 0, 0), new(0, 1, 0), new(0, -1, 0), new(0, 0, 1), new(0, 0, -1) })
+                    if (CellAt(place + way * (n * one)) >= 0 && !Blocked(place + way * (n * one))) { (place, speed) = (place + way * (n * one), default); n = 5; break; }
+        }
         if (place.X < 0 && mirror[0]) (place, speed) = (place with { X = -place.X }, speed with { X = -speed.X });
         if (place.Z < 0 && mirror[2]) (place, speed) = (place with { Z = -place.Z }, speed with { Z = -speed.Z });
         if (place.Y < 0 && low[1] == Edge.Wall) (place, speed) = (place with { Y = 0 }, default);
@@ -238,7 +255,7 @@ public sealed partial class Air
                             {
                                 int at = i / stride[axis] % size[axis] + side, other = i + side * stride[axis];
                                 if (at < 0 || at >= size[axis] || Skip(other) || !HasBomb(i) && !HasBomb(other)) continue;
-                                double open = Walls == null ? 1 : 1 - Walls.Share[axis][Math.Min(i, other)];
+                                double open = Walls == null || Walls.Fixed ? 1 : 1 - Walls.Share[axis][Math.Min(i, other)];
                                 if (round && axis == 0) open *= (x + (side > 0 ? 1 : 0)) / (x + 0.5);
                                 double flow = open * Drags * (now[0][i] * stirs[i] + now[0][other] * stirs[other]) / 2 * step;
                                 Each(other, there);
@@ -388,9 +405,9 @@ public sealed partial class Air
                 {
                     int start = line / inner * outerStride + line % inner * innerStride;
                     double ray = 0;
-                    for (int c = length - 1, i = start + c * stride; c >= 0; c--, i -= stride) Pass(i, ref ray, ref lost);
+                    for (int c = length - 1, i = start + c * stride; c >= 0; c--, i -= stride) Pass(i, axis, ref ray, ref lost);
                     if (!bounce) { lost += ray; ray = 0; }
-                    for (int c = 0, i = start; c < length; c++, i += stride) Pass(i, ref ray, ref lost);
+                    for (int c = 0, i = start; c < length; c++, i += stride) Pass(i, axis, ref ray, ref lost);
                     lost += ray;
                 }
                 return lost;
@@ -414,12 +431,15 @@ public sealed partial class Air
         }, soon => { lock (locked) soonest = Math.Min(soonest, soon); });
         nextGlow = Time + Math.Min(0.02 * soonest, 1e-3);
 
-        void Pass(int i, ref double ray, ref double lost)
+        void Pass(int i, int axis, ref double ray, ref double lost)
         {
             if (Covered(i)) { lost += ray; ray = 0; return; } // a wall takes it
             double takes = (ray - glow[i]) * shade[i];
             gain[i] += takes;
             ray -= takes;
+            if (inWay.Length == 0 || inWay[axis][i] == 0) return;
+            lost += inWay[axis][i] * ray; // small cells in it are a wall
+            ray *= 1 - inWay[axis][i];
         }
     }
 }

@@ -76,8 +76,14 @@ public sealed class FuelBits
 
     void Move(ref Bit b, double step)
     {
+        if (air.Blocked(b.Place))
+        {
+            Vec3 had = b.Speed;
+            air.Bounce(b.Place, ref b.Place, ref b.Speed); // a wall came over it since the last step
+            b.Speed = had;
+        }
         b.Cell = air.CellAt(b.Place);
-        if (b.Cell < 0) return;
+        if (b.Cell < 0 || air.Blocked(b.Place)) return;
         var (density, wind, temperature, oxygen) = air.Around(b.Cell);
 
         Vec3 against = b.Speed - wind;
@@ -101,9 +107,10 @@ public sealed class FuelBits
         double falls = air.Lifts ? 9.81 * step : 0;
         b.Fell = mass * falls * (falls / 2 - speed.Y);
         b.Speed = speed + new Vec3(0, -falls, 0);
+        Vec3 was = b.Place;
         b.Place += b.Speed * step;
         double moving = Vec3.Dot(b.Speed, b.Speed);
-        air.Bounce(ref b.Place, ref b.Speed);
-        b.Work += mass * (moving - Vec3.Dot(b.Speed, b.Speed)) / 2; // what hits the ground turns to heat
+        air.Bounce(was, ref b.Place, ref b.Speed);
+        b.Work += mass * (moving - Vec3.Dot(b.Speed, b.Speed)) / 2; // what hits the ground or a wall turns to heat
     }
 }

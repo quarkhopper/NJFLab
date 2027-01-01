@@ -7,7 +7,8 @@ namespace NJFLab.Simulator;
 /// <param name="SootEdge">The same for soot.</param>
 /// <param name="Turns">In 1/s. Air that's sheared this fast rolls up well within the life of a fire.</param>
 /// <param name="Ahead">In s, how far it looks ahead when the shear grows.</param>
-public sealed record BlockRules(int Block = 2, int Room = 1, double HeatEdge = 0.25, double SootEdge = 0.6, double Turns = 40, double Ahead = 0.05);
+/// <param name="Tight">Large cells between two walls. Where there are this many or less, air that has to go through needs the small ones.</param>
+public sealed record BlockRules(int Block = 2, int Room = 1, double HeatEdge = 0.25, double SootEdge = 0.6, double Turns = 40, double Ahead = 0.05, int Tight = 4);
 
 /// <summary>
 /// Decides where the air needs small cells, and keeps both sizes together. The air is divided in blocks, and each block
@@ -16,6 +17,9 @@ public sealed record BlockRules(int Block = 2, int Room = 1, double HeatEdge = 0
 /// fast it's turning in to swirls, and when that's still growing it counts as what it will be in a moment. So small cells
 /// are there before the swirls are. Uniform air, in the fire and outside of it, gets large cells. The laws are the
 /// same for both.
+///
+/// The surroundings count too. A large cell that's only partly a wall always has small cells, and so does a place
+/// that's tight for the air, because there's a wall close by on two sides. It doesn't matter what that is.
 ///
 /// Large cells where the small ones are on have the average of those. Small cells next to a block that's on get their
 /// values from the large ones, with the slope in them. What flows from one size to the other is what the small cells
@@ -32,6 +36,8 @@ public sealed partial class Air
     double lastLook;
     Air? fine, coarse;
     bool[] off = [], rowOn = [], blockOn = [];
+    bool[] always = [];
+    double[][] inWay = []; // which part of the light a large cell stops in x, y and z, because some small cells in it are a wall
     int[] border = [], under = [];  // large cells next to small ones that are on, and large cells that are under those
 
     /// <summary>How many times larger the cells are where nothing happens. 1 gives all of them the same size, and otherwise it's 2.</summary>
@@ -73,19 +79,77 @@ public sealed partial class Air
 
     (Vec3 At, double Radius)? startsAt;
 
-    void ChooseBlocks((Vec3 At, double Radius)? start = null)
+    void MakeFine()
     {
         if (Coarser != 2) throw new ArgumentException("Cells away from the fire can only be 2 times larger");
-        if (Walls != null || round || Fuel == null || size.Any(n => n < 2)) throw new InvalidOperationException("Two sizes of cells only work with fuel, in a whole scene without walls yet");
-        if (fine == null)
+        if (Walls is { Fixed: false } || round || Fuel == null || size.Any(n => n < 2)) throw new InvalidOperationException("Two sizes of cells only work with fuel, in a whole scene without walls that move yet");
+        if (fine != null) return;
+        Edge[] lows = [.. low.Select((e, axis) => mirror[axis] ? Edge.Mirror : e)];
+        fine = new Air(2 * Wide, 2 * High, 2 * Deep, Cell / 2, lows, high, fuel: Fuel) { coarse = this, slow = slow, SootBurns = SootBurns };
+        fine.off = new bool[fine.count];
+        Array.Fill(fine.off, true);
+        fine.rowOn = new bool[fine.High * fine.Deep];
+        off = new bool[count];
+    }
+
+    /// <summary>Looks for where walls are so close together that large cells can't follow the air, in a part of the large cells and around it.</summary>
+    void LookAround(int[] from, int[] to)
+    {
+        var fine = this.fine!;
+        if (always.Length == 0) (always, inWay) = (new bool[count], [new double[count], new double[count], new double[count]]);
+        int[] lows = [.. from.Select(n => Math.Max(0, n - Rules.Tight))], highs = [.. to.Select((n, axis) => Math.Min(size[axis] - 1, n + Rules.Tight))];
+        int[] stride = [1, fine.Wide, fine.Wide * fine.High];
+        Parallel.For(lows[2], highs[2] + 1, z =>
         {
-            Edge[] lows = [.. low.Select((e, axis) => mirror[axis] ? Edge.Mirror : e)];
-            fine = new Air(2 * Wide, 2 * High, 2 * Deep, Cell / 2, lows, high, fuel: Fuel) { coarse = this, slow = slow, SootBurns = SootBurns };
-            fine.off = new bool[fine.count];
-            Array.Fill(fine.off, true);
-            fine.rowOn = new bool[fine.High * fine.Deep];
-            off = new bool[count];
+            for (int y = lows[1]; y <= highs[1]; y++)
+                for (int x = lows[0]; x <= highs[0]; x++)
+                {
+                    int i = Index(x, y, z), walls = 0;
+                    bool tight = false;
+                    for (int n = 0; n < 8; n++)
+                        if (fine.Covered(Small(i, n))) walls++;
+                        else tight = tight || Tight(Small(i, n));
+                    always[i] = tight || walls is > 0 and < 8;
+                    for (int axis = 0; axis < 3; axis++)
+                    {
+                        int stopped = 0;
+                        if (walls is > 0 and < 8)
+                            for (int n = 0; n < 8; n++)
+                                if ((n >> axis & 1) == 0 && (fine.Covered(Small(i, n)) || fine.Covered(Small(i, n | 1 << axis)))) stopped++;
+                        inWay[axis][i] = stopped / 4.0;
+                    }
+                }
+        });
+
+        // A wall on both sides, and not much room between them
+        bool Tight(int f)
+        {
+            for (int axis = 0; axis < 3; axis++)
+            {
+                int room = 2 * Rules.Tight, down = Free(f, axis, -1, room);
+                if (down <= room && down + Free(f, axis, 1, room) - 1 <= room) return true;
+            }
+            return false;
         }
+
+        // How many cells are free in this direction, with this one, or too many
+        int Free(int f, int axis, int side, int room)
+        {
+            int at = f / stride[axis] % fine.size[axis];
+            for (int n = 1; n <= room; n++)
+            {
+                // The ground is a wall too, but a mirror isn't
+                if (at + side * n < 0) return low[axis] == Edge.Wall && !mirror[axis] ? n : int.MaxValue / 2;
+                if (at + side * n >= fine.size[axis]) return high[axis] == Edge.Wall ? n : int.MaxValue / 2;
+                if (fine.Covered(f + side * n * stride[axis])) return n;
+            }
+            return int.MaxValue / 2;
+        }
+    }
+    void ChooseBlocks((Vec3 At, double Radius)? start = null)
+    {
+        MakeFine();
+        var fine = this.fine!;
         Average(false); // since the last time, drops and light changed the small cells
         int[] blocks = [.. size.Select(n => (n + Rules.Block - 1) / Rules.Block)];
         int all = blocks[0] * blocks[1] * blocks[2];
@@ -108,7 +172,7 @@ public sealed partial class Air
         // 2 is a reason for small cells, and 1 is half of one. That keeps a block on, but doesn't turn it on
         Parallel.For(0, Deep * High, row =>
         {
-            for (int x = 0, i = row * Wide; x < Wide; x++, i++) reason[i] = Starts(x, row % High, row / High) ? (byte)2 : EdgeAt(x, row % High, row / High);
+            for (int x = 0, i = row * Wide; x < Wide; x++, i++) reason[i] = always.Length > 0 && always[i] || Starts(x, row % High, row / High) ? (byte)2 : EdgeAt(x, row % High, row / High);
         });
         var edge = new byte[all];
         Parallel.For(0, blocks[2], bz =>
@@ -167,7 +231,7 @@ public sealed partial class Air
     byte EdgeAt(int x, int y, int z)
     {
         int i = Index(x, y, z);
-        if (!Near(i)) return 0;
+        if (!Near(i) || Covered(i)) return 0;
         double hot = Temperature(i), soot = Soot(i), most = rising[i] / Rules.Turns;
         if (x < Wide - 1) Look(i + 1);
         if (y < High - 1) Look(i + Wide);
@@ -176,6 +240,7 @@ public sealed partial class Air
 
         void Look(int other)
         {
+            if (Covered(other)) return;
             double hot2 = Temperature(other), soot2 = Soot(other), dark = Math.Max(soot, soot2);
             most = Math.Max(most, Math.Abs(hot - hot2) / Math.Min(hot, hot2) / Rules.HeatEdge);
             if (dark > LeastSootEdge) most = Math.Max(most, Math.Abs(soot - soot2) / dark / Rules.SootEdge);
@@ -197,7 +262,7 @@ public sealed partial class Air
             for (int axis = 0; axis < 3; axis++)
             {
                 int at = i / stride[axis] % size[axis];
-                slope[axis] = at == 0 || at == size[axis] - 1 ? 0 : Row.Slope(here - from[q][i - stride[axis]], from[q][i + stride[axis]] - here) / 4;
+                slope[axis] = at == 0 || at == size[axis] - 1 || Covered(i - stride[axis]) || Covered(i + stride[axis]) ? 0 : Row.Slope(here - from[q][i - stride[axis]], from[q][i + stride[axis]] - here) / 4;
             }
             for (int n = 0; n < 8; n++)
                 to[q][first + (n & 1) + (n >> 1 & 1) * up + (n >> 2) * deeper] =

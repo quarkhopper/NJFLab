@@ -2,7 +2,7 @@ namespace NJFLab.Simulator;
 
 /// <summary>
 /// The fire at one moment, in cubes of <paramref name="Cell"/> m. <paramref name="Low"/> is the corner where it starts.
-/// <paramref name="Values"/> has the temperature (K) and the soot (g/m3) of each one, x first, then y, then z.
+/// <paramref name="Values"/> has the temperature (K) and the soot (g/m3) of each one, x first, then y, then z. 0 K is a wall.
 /// <paramref name="Flow"/> has the wind in x, y and z and the speed of the small eddies (all m/s). The second pass needs those, and the picture doesn't.
 /// </summary>
 public sealed record Volume(Vec3 Low, double Cell, int Wide, int High, int Deep, Half[] Values, Half[]? Flow = null);

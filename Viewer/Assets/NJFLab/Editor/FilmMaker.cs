@@ -11,7 +11,7 @@ namespace NJFLab.Viewer
     /// <summary>
     /// Makes the scene that plays a run, and pictures of it. From the command line:
     /// Unity -batchmode -quit -projectPath Viewer -executeMethod NJFLab.Viewer.FilmMaker.Render -frames [folder] -out [folder]
-    /// and if you want -every 2 -width 1280 -height 720 -distance 25 -aim 5 -turn 0.5
+    /// and if you want -every 2 -width 1280 -height 720 -distance 25 -aim 5 -turn 0.5 -sees 1500 (how far you can see through the haze, in m)
     /// </summary>
     public static class FilmMaker
     {
@@ -35,6 +35,9 @@ namespace NJFLab.Viewer
             var target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             var picture = new Texture2D(width, height, TextureFormat.RGB24, false);
             camera.targetTexture = target;
+            // Only for this film, and not in the material that's kept
+            player.haze.sharedMaterial = new Material(player.haze.sharedMaterial);
+            player.haze.sharedMaterial.SetFloat("_Sees", Number("sees", player.haze.sharedMaterial.GetFloat("_Sees")));
             player.Open(player.folder);
             var all = new System.Collections.Generic.List<string>();
             for (int n = 0; n < player.Count; n += every)
@@ -100,6 +103,12 @@ if($('i').src!==all[n])$('i').src=all[n];$('t').value=n;$('s').textContent=now.t
             player.haze = haze.GetComponent<MeshRenderer>();
             player.haze.sharedMaterial = Asset("Haze.mat", () => new Material(Shader.Find("NJFLab/Haze")));
             player.haze.shadowCastingMode = ShadowCastingMode.Off;
+            player.solid = Asset("Concrete.mat", () =>
+            {
+                var m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = new Color(0.6f, 0.58f, 0.55f) };
+                m.SetFloat("_Smoothness", 0.15f);
+                return m;
+            });
             player.fire = Asset("Fire.mat", () => new Material(Shader.Find("NJFLab/Fire")));
 
             var look = new GameObject("Look", typeof(Volume)).GetComponent<Volume>();
