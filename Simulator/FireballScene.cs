@@ -88,8 +88,8 @@ public sealed class FireballScene : IScene
             [("Movement", copies * (moving - moving0)), ("Movement of the drops", copies * (bits.Moving + bits.MovingGone)), ("Heat", copies * (heat - heat0)), ("Light and rays", copies * air.Glowed), ("Left the scene", copies * air.Left)],
             [new($"How wide it is during {dials.Duration} s, up to {Wide} m", [[.. width]]), new("How bright it is", [[.. power.Select(p => (p.Time / dials.Duration, p.Watt / brightest / 2))]]), .. pictures],
             [
-                "Here 'exact' is measured: 5.8 m and 0.45 s, times the third root of the kilos, from many real fireballs (CCPS). Real ones differ tens of percents from that.",
-                $"How wide it is goes by the part that's hotter than {Visible} K. It lasts until 90% of the light is out.",
+                "Here 'exact' is measured: 5.8 m and 0.45 s, times the third root of the kilos, from many real fireballs (Roberts 1982, CCPS). Four large ones differ up to 23% from that in size and 31% in time, and this one is much smaller than those.",
+                $"How wide it is goes by the part that's hotter than {Visible} K, seen from the side: a circle with the same area, as the average of two sides. It lasts until 90% of the light is out.",
                 "Fuel burns as soon as it's mixed with air. It doesn't need a spark, and can't go out.",
                 "Hot air has the same 'springiness' (1.4) as cold air here, so it gets a bit too large for its heat.",
                 .. dials.SlowSound > 0 ? [$"Sound was slowed down {Dials.Text(Math.Round(air.Slower, 1))} times at the end. Heat that left the scene since then partly counts as still there."] : Array.Empty<string>(),
@@ -97,28 +97,33 @@ public sealed class FireballScene : IScene
             ]);
     }
 
-    /// <summary>How wide and how high the glowing part is (m), and the hottest place (K).</summary>
+    /// <summary>How wide and how high the glowing part is (m), and the hottest place (K). Real fireballs are measured from the side, so this is too.</summary>
     static (double Across, double Top, double Hottest) Size(Air air, int copies)
     {
         var (wide, high, deep) = air.FineSize;
         double cell = air.FineCell;
-        var rows = new (double Room, double Top, double Hot)[high];
+        var rows = new (int Seen, double Hot)[high];
         Parallel.For(0, high, y =>
         {
+            var front = new bool[wide];
             for (int z = 0; z < deep; z++)
+            {
+                bool side = false;
                 for (int x = 0; x < wide; x++)
                 {
                     double hot = air.FineFireAt(x, y, z).Temperature;
                     rows[y].Hot = Math.Max(rows[y].Hot, hot);
-                    if (hot < Visible) continue;
-                    rows[y].Room += cell * cell * copies;
-                    rows[y].Top = (y + 1) * cell;
+                    if (hot >= Visible) front[x] = side = true;
                 }
+                if (side) rows[y].Seen++;
+            }
+            rows[y].Seen += front.Count(f => f);
         });
-        // As wide as a circle of the same size, at the height where it's widest
-        return (2 * Math.Sqrt(rows.Max(r => r.Room) / Math.PI), rows.Max(r => r.Top), rows.Max(r => r.Hot));
+        // Two sides were counted. A quarter has half of what's seen from each side
+        double area = rows.Sum(r => (double)r.Seen) / 2 * cell * cell * (copies == 4 ? 2 : 1);
+        int top = Array.FindLastIndex(rows, r => r.Seen > 0) + 1;
+        return (2 * Math.Sqrt(area / Math.PI), top * cell, rows.Max(r => r.Hot));
     }
-
     static Picture Look(Air air, Vec3 at)
     {
         var (wide, high, deep) = air.FineSize;

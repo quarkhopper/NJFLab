@@ -5,7 +5,7 @@ description: How to get a feature of real explosions in to the simulation, like 
 
 # Improve the look
 
-NJFLab exists because explosions look so damn cool. The look has to come out of the simulation. Put in the conditions that make a feature in reality, and never paint the feature on. Put the work where it shows: this isn't a tool for engineers.
+NJFLab exists because explosions look so damn cool. The look has to come out of the simulation. Put in the conditions that make a feature in reality, and don't paint the feature on while the simulation can still get better. Put the work where it shows: this isn't a tool for engineers.
 
 ## Steps
 1. **Name the feature.** Say what's missing compared to real explosions, in words you can check in a picture: "the edge of the smoke rolls up in to folds of about 1 m".
@@ -49,7 +49,8 @@ The tests with a known answer stay. They find mistakes.
 
 ## The renderer
 - Color and brightness are approved: `_WhiteHot` 1350 and `soot` 8%. Don't change those to hide a problem with the shape.
-- The exposure, the camera and the sky may be tuned. Folds or flames that are only drawn may not, except as an optimization for real time (see `CLAUDE.md`).
+- The exposure, the camera and the sky may be tuned. Folds or flames that are only drawn may not, as long as the strict simulation can still get better.
+- After that, effects in the renderer are allowed. They give way to what the simulation does better, and stay off unless the conditions are known to be safe. `CLAUDE.md` has the rules, under 'Effects in the renderer'.
 
 ## Example: why the fire had no folds
 The films with cells of 25 cm had a few large lobes and a smooth edge. The ladder of a quarter `fireball` showed the cause without a new run: at 67 and 33 cm it's a smooth blob, and at 17 cm the edge rolls up. So it was the size of the cells. The finest one took almost half an hour next to another run, and a whole fireball would be 4 times that, so the fine cells should only be in and around the fire.

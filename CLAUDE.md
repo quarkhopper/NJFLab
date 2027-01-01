@@ -8,7 +8,7 @@ The mod isn't called that because it simulates fuel for a nuclear jet engine, bu
 
 ## Principles
 - **Calculated, not staged.** No pre-cut models, no "make a hole here", no rule for one shape, room or material. When something looks wrong, find the mistake in the principle.
-- **Nice looks come from the right conditions.** When a feature of real explosions is missing, like rolling folds, find out what causes it in reality, and put that condition in: how the fuel is thrown out, how rough it starts, the eddies, the wind. Don't paint the feature on.
+- **Nice looks come from the right conditions.** When a feature of real explosions is missing, like rolling folds, find out what causes it in reality, and put that condition in: how the fuel is thrown out, how rough it starts, the eddies, the wind. Don't paint the feature on, as long as the strict simulation can still get better.
 - **Accurate where it shows.** Put the hard simulation in what makes those features, and keep the rest simple. This isn't a tool for engineers: a temperature that's a bit off is fine if nobody can see it. The tests are there to find mistakes, and not to win decimals.
 - **Fine cells go in the fire.** Turbulence makes the folds, and a swirl needs roughly 4 to 8 cells to survive. So the fire and its edge get fine cells, and the air around it coarse ones that only carry pressure and wind. Built for the fire, as `coarser` (`Blocks.cs`), and not for scenes with walls yet. That finer cells bring out the folds shows on the ladder of a quarter `fireball`: smooth with 67 and 33 cm, rolled up with 17 cm.
 - **The system decides where fine cells go.** That's a part of its own, and it looks at what the flow does and not at which scene it is. Fine: interfaces, like the edge of the fire and of the smoke, strong shear, steep changes in heat, and later walls and cracks. Coarse: where the flow is uniform, where it isn't important, and what can't be seen from any side. That last one counts least, because hidden flow pushes the edge around and comes out a moment later. The principles are the same everywhere, only how exact they're worked out differs. So nothing may get lost where two sizes meet. It needs two ways of looking, and either one can ask for fine cells. Geometry: where is the edge now? Dynamics: where is the flow about to become turbulent, because shear is strong or growing? When things change fast it leans to the fine side, and a block goes back to large cells late.
@@ -150,6 +150,30 @@ Dan's plans for when the steps above work and are dialed in, in this order:
 - Real time: the optimizations, each with its own switch and strength. See [Optimizations](#optimizations)
 - Export videos with ffmpeg
 - For fun: import parts of VRChat avatars as models in a scene, and put textures on objects
+
+## Sources
+What the numbers and methods in the code come from. New ones go in here too. 'Read' means the numbers were checked in the paper itself. 'Traced' means only that the paper exists as written here, and that its numbers come from others who cite it.
+
+| For | Source | |
+|---|---|---|
+| Blast in the open (`BlastScene.cs`) | Jeon, Lee and Han (2016), [doi.org/10.9712/KASS.2016.16.4.117](https://doi.org/10.9712/KASS.2016.16.4.117), tables 1 and 5. Their curves stay within 1% of those of Kingery and Bulmash | Read |
+| Size and time of fireballs (`FireballScene.cs`) | T. Roberts, A. Gosse and S. Hawksworth, *Thermal radiation from fireballs on failure of liquefied petroleum gas storage vessels*, IChemE Symposium Series 147, p. 251, [PDF](https://www.icheme.org/media/10224/xv-paper-09.pdf). Gives both formulas, and four fireballs of 279 to 1,708 kg of propane, measured from two sides | Read |
+| The formulas in there | A. F. Roberts, *Thermal radiation hazards from releases of LPG from pressurised storage*, Fire Safety Journal 4(3), 197-212 (1981/82), [doi.org/10.1016/0379-7112(81)90018-7](https://doi.org/10.1016/0379-7112%2881%2990018-7), and the CCPS guidelines | Traced |
+| Energy of small eddies (`Fire.cs`) | A. Yoshizawa and K. Horiuti, *A statistically-derived subgrid-scale kinetic energy model for the large-eddy simulation of turbulent flows*, J. Phys. Soc. Japan 54(8), 2834-2839 (1985), [doi.org/10.1143/JPSJ.54.2834](https://doi.org/10.1143/JPSJ.54.2834) | Traced |
+| How fast eddies mix fuel and air (`Fire.cs`) | B. F. Magnussen and B. H. Hjertager, *On mathematical modeling of turbulent combustion with special emphasis on soot formation and combustion*, Symposium (International) on Combustion 16(1), 719-729 (1977), [doi.org/10.1016/S0082-0784(77)80366-4](https://doi.org/10.1016/S0082-0784%2877%2980366-4). Their 4 isn't confirmed: others use 0.35 to 4 | Traced |
+| Drops that burn (`FuelBits.cs`) | D. B. Spalding, *The combustion of liquid fuels*, Symposium (International) on Combustion 4(1), 847-864 (1953) | Traced |
+| Drops in wind (`FuelBits.cs`) | W. E. Ranz and W. R. Marshall, *Evaporation from drops*, Chemical Engineering Progress 48, from p. 141 (1952) | Traced |
+| What flows between cells of air (`Air.cs`) | E. F. Toro, M. Spruce and W. Speares, *Restoration of the contact surface in the HLL-Riemann solver*, Shock Waves 4, 25-34 (1994), [doi.org/10.1007/BF01414629](https://doi.org/10.1007/BF01414629) | Traced |
+| The shock tube (`TubeScene.cs`) | G. A. Sod, *A survey of several finite difference methods for systems of nonlinear hyperbolic conservation laws*, J. Computational Physics 27, 1-31 (1978) | Traced |
+
+A fireball is measured from the side, as a circle with the same area. It used to be a flat cut through the fire, and that made it look 29% too narrow. Seen from the side, the one with cells of 17 cm is 12.5 m, and the formula says 12.5 m. It hasn't settled yet: 9.7 m with cells of 67 cm, about 12 m with 25 cm, 12.5 m with 17 cm. The formula comes from far larger fires, so a match isn't proof.
+
+## Effects in the renderer
+For later, once the strict simulation is as good as we can practically get it. Then the renderer may get rules of its own, that add what the simulation can't give. Nothing of this is built.
+- An effect stays out of the way of what the simulation makes. Where the simulated feature looks better, the effect gives way.
+- It's off by default, and only comes on where the conditions say it's safe. In conditions that nobody planned for it stays off, so it never distracts.
+- Each one is a dial of its own, that can be off and has a strength. Show films with and without it next to each other, also of an unusual scene, and let Dan judge.
+- It only changes the picture, and never the simulation or its numbers.
 
 ## Optimizations
 An optimization gets a similar look in a simpler way, and gives up realism for it. That it's faster follows from that. They're for later, when it has to run in real time. Until then they aren't built, except one that makes finer fire possible now, like `slowSound`. But each one that turns up during the work goes on this list, with what was measured.
