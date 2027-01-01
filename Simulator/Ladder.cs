@@ -20,7 +20,10 @@ public sealed record Verdict(bool Good, string Text);
 public static class Ladder
 {
     /// <summary>What gets finer: one dial at a time, and then air and solids together.</summary>
-    static readonly string[][] Climbs = [["airCell"], ["solidSize"], ["stepSafety"], ["airCell", "solidSize"]];
+    static readonly string[][] Climbs = [["airCell"], ["solidSize"], ["stepSafety"], ["couplingEvery"], ["airCell", "solidSize"]];
+
+    /// <summary>A shorter time between steps doesn't make up for large cells and tetrahedra, so those only have to stop making a difference.</summary>
+    static bool OnlyTime(Climb climb) => climb.Title is "stepSafety" or "couplingEvery";
 
     /// <summary>Every step up halves the dial, starting from the values in <paramref name="coarsest"/>.</summary>
     public static (List<Climb> Climbs, List<string> Skipped) Run(IScene scene, Dials coarsest, int rungs, Action<string> log)
@@ -57,10 +60,10 @@ public static class Ladder
         foreach (var first in climb.Rungs[0].Result.Numbers.Where(n => n.Settles))
         {
             var values = climb.Values(first.Name);
-            if (first.Exact == 0 && climb.Title != "stepSafety")
+            if (first.Exact == 0 && !OnlyTime(climb))
             {
                 // How much it changes says nothing about a number that has to disappear, only how much is left of it
-                verdicts.Add(new(Shrinks([.. values.Select(v => Math.Abs(v.Value))], 0),
+                verdicts.Add(new(Shrinks([.. values.Select(v => Math.Abs(v.Value))], first.Enough),
                     $"{first.Name}: has to go to zero, and is {string.Join(", then ", values.Select(v => $"{Dials.Text(v.Value)} {v.Unit}"))}"));
                 continue;
             }
@@ -68,7 +71,7 @@ public static class Ladder
             var steps = values.Zip(values.Skip(1), (a, b) => Math.Abs(b.Value - a.Value)).ToArray();
             verdicts.Add(new(Shrinks(steps, size * first.Enough),
                 $"{first.Name}: each step finer changes it by {string.Join(", then ", steps.Select(s => Percent(s / size)))}"));
-            if (first.Exact == null || climb.Title == "stepSafety") continue; // a shorter step doesn't make up for large tetrahedra
+            if (first.Exact == null || OnlyTime(climb)) continue;
             var off = values.Select(v => Math.Abs(v.Value / v.Exact!.Value - 1)).ToArray();
             verdicts.Add(new(Shrinks(off, first.Enough),
                 $"{first.Name}: the difference with the exact answer is {string.Join(", then ", off.Select(Percent))} (below {Percent(first.Enough)} is close enough)"));

@@ -1,0 +1,469 @@
+{
+  "Entries": [
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.1,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 24,
+        "duration": 0.012,
+        "framesPerSecond": 2000,
+        "slice": 0.1,
+        "seed": 1
+      },
+      "Numbers": {
+        "Highest pressure 20 cm before the middle": 7.496150103679582,
+        "Push on the wall": 6972.450981004528,
+        "How far the middle moved": 22.389484466991846,
+        "Speed of the middle": 19.29646568746777,
+        "Energy of the cracks": 0.20984052489033986,
+        "That the cracks should have taken": 0.20104086623924713,
+        "Energy of crushing": 0.6493155816633069,
+        "Part of the wall that moved over 10 cm": 72.42896102818796,
+        "Part of the wall that\u0027s loose": 90.90562889999762,
+        "Open from front to back": 0,
+        "Loose pieces over 1 kg": 20,
+        "Heaviest loose piece": 33.806536379529675,
+        "All loose pieces": 42,
+        "Cells": 1600,
+        "Tetrahedra": 360
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.05,
+        "solidSize": 0.1,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 24,
+        "duration": 0.012,
+        "framesPerSecond": 2000,
+        "slice": 0.1,
+        "seed": 1
+      },
+      "Numbers": {
+        "Highest pressure 20 cm before the middle": 11.523733854004604,
+        "Push on the wall": 7058.992524956112,
+        "How far the middle moved": 23.692574042923106,
+        "Speed of the middle": 20.348209561919276,
+        "Energy of the cracks": 0.2423213395702763,
+        "That the cracks should have taken": 0.213754153574156,
+        "Energy of crushing": 0.48328307437233603,
+        "Part of the wall that moved over 10 cm": 74.85042357837351,
+        "Part of the wall that\u0027s loose": 88.10708512150869,
+        "Open from front to back": 0,
+        "Loose pieces over 1 kg": 16,
+        "Heaviest loose piece": 22.16945548515874,
+        "All loose pieces": 28,
+        "Cells": 6400,
+        "Tetrahedra": 360
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.025,
+        "solidSize": 0.1,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 24,
+        "duration": 0.012,
+        "framesPerSecond": 2000,
+        "slice": 0.1,
+        "seed": 1
+      },
+      "Numbers": {
+        "Highest pressure 20 cm before the middle": 12.225815872407525,
+        "Push on the wall": 7136.475593670386,
+        "How far the middle moved": 24.127420032304308,
+        "Speed of the middle": 20.6844820537811,
+        "Energy of the cracks": 0.2685702890231266,
+        "That the cracks should have taken": 0.23072449967993333,
+        "Energy of crushing": 0.5731158408199216,
+        "Part of the wall that moved over 10 cm": 74.63362152177253,
+        "Part of the wall that\u0027s loose": 76.81915536475466,
+        "Open from front to back": 0,
+        "Loose pieces over 1 kg": 17,
+        "Heaviest loose piece": 40.51252893082852,
+        "All loose pieces": 23,
+        "Cells": 25600,
+        "Tetrahedra": 360
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.1,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 24,
+        "duration": 0.012,
+        "framesPerSecond": 2000,
+        "slice": 0.1,
+        "seed": 1
+      },
+      "Numbers": {
+        "Highest pressure 20 cm before the middle": 7.496150103679582,
+        "Push on the wall": 6972.450981004528,
+        "How far the middle moved": 22.389484466991846,
+        "Speed of the middle": 19.29646568746777,
+        "Energy of the cracks": 0.20984052489033986,
+        "That the cracks should have taken": 0.20104086623924713,
+        "Energy of crushing": 0.6493155816633069,
+        "Part of the wall that moved over 10 cm": 72.42896102818796,
+        "Part of the wall that\u0027s loose": 90.90562889999762,
+        "Open from front to back": 0,
+        "Loose pieces over 1 kg": 20,
+        "Heaviest loose piece": 33.806536379529675,
+        "All loose pieces": 42,
+        "Cells": 1600,
+        "Tetrahedra": 360
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.05,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 24,
+        "duration": 0.012,
+        "framesPerSecond": 2000,
+        "slice": 0.1,
+        "seed": 1
+      },
+      "Numbers": {
+        "Highest pressure 20 cm before the middle": 7.465752732846216,
+        "Push on the wall": 6968.303354301062,
+        "How far the middle moved": 20.860635025706724,
+        "Speed of the middle": 17.805671656904664,
+        "Energy of the cracks": 0.3121889748563669,
+        "That the cracks should have taken": 0.3021130870363458,
+        "Energy of crushing": 2.135977475048193,
+        "Part of the wall that moved over 10 cm": 72.31885707418029,
+        "Part of the wall that\u0027s loose": 94.61522721055529,
+        "Open from front to back": 0,
+        "Loose pieces over 1 kg": 16,
+        "Heaviest loose piece": 19.519470778937336,
+        "All loose pieces": 213,
+        "Cells": 1600,
+        "Tetrahedra": 2880
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.025,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 24,
+        "duration": 0.012,
+        "framesPerSecond": 2000,
+        "slice": 0.1,
+        "seed": 1
+      },
+      "Numbers": {
+        "Highest pressure 20 cm before the middle": 7.48864945879617,
+        "Push on the wall": 6981.186240278127,
+        "How far the middle moved": 19.95042990189291,
+        "Speed of the middle": 16.806832714215012,
+        "Energy of the cracks": 0.325922888640004,
+        "That the cracks should have taken": 0.31839309687260203,
+        "Energy of crushing": 2.908940119700558,
+        "Part of the wall that moved over 10 cm": 74.36945684982386,
+        "Part of the wall that\u0027s loose": 47.42326178310647,
+        "Open from front to back": 0,
+        "Loose pieces over 1 kg": 12,
+        "Heaviest loose piece": 12.841850705930513,
+        "All loose pieces": 565,
+        "Cells": 1600,
+        "Tetrahedra": 23040
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.1,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 24,
+        "duration": 0.012,
+        "framesPerSecond": 2000,
+        "slice": 0.1,
+        "seed": 1
+      },
+      "Numbers": {
+        "Highest pressure 20 cm before the middle": 7.496150103679582,
+        "Push on the wall": 6972.450981004528,
+        "How far the middle moved": 22.389484466991846,
+        "Speed of the middle": 19.29646568746777,
+        "Energy of the cracks": 0.20984052489033986,
+        "That the cracks should have taken": 0.20104086623924713,
+        "Energy of crushing": 0.6493155816633069,
+        "Part of the wall that moved over 10 cm": 72.42896102818796,
+        "Part of the wall that\u0027s loose": 90.90562889999762,
+        "Open from front to back": 0,
+        "Loose pieces over 1 kg": 20,
+        "Heaviest loose piece": 33.806536379529675,
+        "All loose pieces": 42,
+        "Cells": 1600,
+        "Tetrahedra": 360
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.1,
+        "stepSafety": 0.25,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 24,
+        "duration": 0.012,
+        "framesPerSecond": 2000,
+        "slice": 0.1,
+        "seed": 1
+      },
+      "Numbers": {
+        "Highest pressure 20 cm before the middle": 7.493077875301247,
+        "Push on the wall": 6972.78825008607,
+        "How far the middle moved": 21.915218748722406,
+        "Speed of the middle": 18.848407117613807,
+        "Energy of the cracks": 0.20962633965259841,
+        "That the cracks should have taken": 0.21816955540949143,
+        "Energy of crushing": 0.9118138607037971,
+        "Part of the wall that moved over 10 cm": 70.67813332676987,
+        "Part of the wall that\u0027s loose": 87.32332617906022,
+        "Open from front to back": 0,
+        "Loose pieces over 1 kg": 25,
+        "Heaviest loose piece": 18.77144129893415,
+        "All loose pieces": 53,
+        "Cells": 1600,
+        "Tetrahedra": 360
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.1,
+        "stepSafety": 0.125,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 24,
+        "duration": 0.012,
+        "framesPerSecond": 2000,
+        "slice": 0.1,
+        "seed": 1
+      },
+      "Numbers": {
+        "Highest pressure 20 cm before the middle": 7.491941068531556,
+        "Push on the wall": 6964.817373404161,
+        "How far the middle moved": 22.026487333977187,
+        "Speed of the middle": 18.95822960043332,
+        "Energy of the cracks": 0.19908900882108432,
+        "That the cracks should have taken": 0.20129554237510686,
+        "Energy of crushing": 0.844438541893897,
+        "Part of the wall that moved over 10 cm": 69.1969628613407,
+        "Part of the wall that\u0027s loose": 89.61167892639479,
+        "Open from front to back": 0,
+        "Loose pieces over 1 kg": 21,
+        "Heaviest loose piece": 19.559169623382946,
+        "All loose pieces": 40,
+        "Cells": 1600,
+        "Tetrahedra": 360
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.1,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 24,
+        "duration": 0.012,
+        "framesPerSecond": 2000,
+        "slice": 0.1,
+        "seed": 1
+      },
+      "Numbers": {
+        "Highest pressure 20 cm before the middle": 7.496150103679582,
+        "Push on the wall": 6972.450981004528,
+        "How far the middle moved": 22.389484466991846,
+        "Speed of the middle": 19.29646568746777,
+        "Energy of the cracks": 0.20984052489033986,
+        "That the cracks should have taken": 0.20104086623924713,
+        "Energy of crushing": 0.6493155816633069,
+        "Part of the wall that moved over 10 cm": 72.42896102818796,
+        "Part of the wall that\u0027s loose": 90.90562889999762,
+        "Open from front to back": 0,
+        "Loose pieces over 1 kg": 20,
+        "Heaviest loose piece": 33.806536379529675,
+        "All loose pieces": 42,
+        "Cells": 1600,
+        "Tetrahedra": 360
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.1,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 12,
+        "duration": 0.012,
+        "framesPerSecond": 2000,
+        "slice": 0.1,
+        "seed": 1
+      },
+      "Numbers": {
+        "Highest pressure 20 cm before the middle": 7.480804961526107,
+        "Push on the wall": 6967.550007034862,
+        "How far the middle moved": 22.075982502182022,
+        "Speed of the middle": 19.003031091238164,
+        "Energy of the cracks": 0.1756122601385017,
+        "That the cracks should have taken": 0.18498961466476613,
+        "Energy of crushing": 0.8399600786990878,
+        "Part of the wall that moved over 10 cm": 72.50206043211284,
+        "Part of the wall that\u0027s loose": 75.09081455449856,
+        "Open from front to back": 0,
+        "Loose pieces over 1 kg": 17,
+        "Heaviest loose piece": 27.78958864731978,
+        "All loose pieces": 28,
+        "Cells": 1600,
+        "Tetrahedra": 360
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.1,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 6,
+        "duration": 0.012,
+        "framesPerSecond": 2000,
+        "slice": 0.1,
+        "seed": 1
+      },
+      "Numbers": {
+        "Highest pressure 20 cm before the middle": 7.480156824953739,
+        "Push on the wall": 6957.80725429325,
+        "How far the middle moved": 22.085345735897018,
+        "Speed of the middle": 19.046659584241063,
+        "Energy of the cracks": 0.19743507222667356,
+        "That the cracks should have taken": 0.20259705827685037,
+        "Energy of crushing": 0.8741531415257958,
+        "Part of the wall that moved over 10 cm": 69.91214232322392,
+        "Part of the wall that\u0027s loose": 88.8755795050062,
+        "Open from front to back": 0,
+        "Loose pieces over 1 kg": 21,
+        "Heaviest loose piece": 30.148433359934682,
+        "All loose pieces": 41,
+        "Cells": 1600,
+        "Tetrahedra": 360
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.1,
+        "solidSize": 0.1,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 24,
+        "duration": 0.012,
+        "framesPerSecond": 2000,
+        "slice": 0.1,
+        "seed": 1
+      },
+      "Numbers": {
+        "Highest pressure 20 cm before the middle": 7.496150103679582,
+        "Push on the wall": 6972.450981004528,
+        "How far the middle moved": 22.389484466991846,
+        "Speed of the middle": 19.29646568746777,
+        "Energy of the cracks": 0.20984052489033986,
+        "That the cracks should have taken": 0.20104086623924713,
+        "Energy of crushing": 0.6493155816633069,
+        "Part of the wall that moved over 10 cm": 72.42896102818796,
+        "Part of the wall that\u0027s loose": 90.90562889999762,
+        "Open from front to back": 0,
+        "Loose pieces over 1 kg": 20,
+        "Heaviest loose piece": 33.806536379529675,
+        "All loose pieces": 42,
+        "Cells": 1600,
+        "Tetrahedra": 360
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.05,
+        "solidSize": 0.05,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 24,
+        "duration": 0.012,
+        "framesPerSecond": 2000,
+        "slice": 0.1,
+        "seed": 1
+      },
+      "Numbers": {
+        "Highest pressure 20 cm before the middle": 11.395683043983643,
+        "Push on the wall": 7051.248643376914,
+        "How far the middle moved": 23.05055457060818,
+        "Speed of the middle": 19.763547759690574,
+        "Energy of the cracks": 0.3104411992657038,
+        "That the cracks should have taken": 0.29142874049479855,
+        "Energy of crushing": 0.42535403676196887,
+        "Part of the wall that moved over 10 cm": 74.04839246452394,
+        "Part of the wall that\u0027s loose": 94.88001195341863,
+        "Open from front to back": 0,
+        "Loose pieces over 1 kg": 18,
+        "Heaviest loose piece": 17.738562265942328,
+        "All loose pieces": 285,
+        "Cells": 6400,
+        "Tetrahedra": 2880
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.025,
+        "solidSize": 0.025,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 24,
+        "duration": 0.012,
+        "framesPerSecond": 2000,
+        "slice": 0.1,
+        "seed": 1
+      },
+      "Numbers": {
+        "Highest pressure 20 cm before the middle": 14.16002266269596,
+        "Push on the wall": 7129.955897538852,
+        "How far the middle moved": 23.63662424356246,
+        "Speed of the middle": 20.32764221597354,
+        "Energy of the cracks": 0.3643083925012216,
+        "That the cracks should have taken": 0.3457179610496611,
+        "Energy of crushing": 0.29064039430779615,
+        "Part of the wall that moved over 10 cm": 78.08981121121212,
+        "Part of the wall that\u0027s loose": 89.00854703687433,
+        "Open from front to back": 0,
+        "Loose pieces over 1 kg": 16,
+        "Heaviest loose piece": 20.90265973656511,
+        "All loose pieces": 894,
+        "Cells": 25600,
+        "Tetrahedra": 23040
+      }
+    }
+  ]
+}

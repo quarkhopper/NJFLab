@@ -31,11 +31,11 @@ public sealed class TetMesh
     }
 
     /// <summary>
-    /// A block from the origin to <paramref name="size"/>, in irregular tetrahedra of about
+    /// A block that starts at <paramref name="at"/>, in irregular tetrahedra of about
     /// <paramref name="elementSize"/>. Points on the outside only slide along it, so the shape stays exact.
     /// With <paramref name="lean"/>, everything inside leans over: that much in x for each meter in y, halfway along.
     /// </summary>
-    public static TetMesh Block(Vec3 size, double elementSize, int seed, double lean = 0)
+    public static TetMesh Block(Vec3 size, double elementSize, int seed, double lean = 0, Vec3 at = default)
     {
         const double irregular = 0.2; // how far points move, as part of the distance between them
         int nx = Cells(size.X), ny = Cells(size.Y), nz = Cells(size.Z);
@@ -69,7 +69,7 @@ public sealed class TetMesh
                         foreach (var (from, to) in Edges) tets.Add(Middle(c[from], c[to]));
                     }
 
-        var mesh = new TetMesh { Points = [.. points], Tets = [.. tets] };
+        var mesh = new TetMesh { Points = [.. points.Select(p => p + at)], Tets = [.. tets] };
         double smallest = size.X * size.Y * size.Z / mesh.Count * 0.01;
         for (int t = 0; t < mesh.Count; t++)
             if (mesh.Volume(t) < smallest) throw new InvalidOperationException($"Tetrahedron {t} is flat");

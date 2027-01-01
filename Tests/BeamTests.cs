@@ -112,6 +112,95 @@ public class EvenPullTests
     public void Evenly_strong_block_takes_the_same_energy() => PullTests.Check(0, 0.05);
 }
 
+public class ExchangeTests
+{
+    [Fact]
+    public void Shock_drives_a_plate_away()
+    {
+        // The plate is half as thick as a cell, and goes further than one
+        var result = new PushScene().Run(new PushScene().Standard.With("airCell", 0.1));
+        Assert.InRange(result.Numbers[0].Value / result.Numbers[0].Exact!.Value, 0.99, 1.01);
+        Assert.InRange(result.Numbers[1].Value / result.Numbers[1].Exact!.Value, 0.99, 1.01);
+        Assert.InRange(result.Numbers[2].Value, 0, 1);
+        Assert.InRange(result.Numbers[3].Value, 0, 0.1);
+        Assert.Equal(1, result.EnergyOut.Sum(e => e.Joule) / result.EnergyIn, 7);
+    }
+
+    [Fact]
+    public void Cracks_take_energy_and_never_give_it()
+    {
+        var scene = new WallScene();
+        var result = scene.Run(scene.Standard.With("slice", 0.1).With("duration", 0.015));
+        double Of(string where) => result.EnergyOut.Single(e => e.Where == where).Joule;
+        Assert.Equal(1, result.EnergyOut.Sum(e => e.Joule) / result.EnergyIn, 7);
+        Assert.InRange(Of("Cracks") / 1000 / result.Numbers.Single(n => n.Name.StartsWith("That the cracks")).Value, 0.97, 1.4);
+        Assert.InRange(Math.Abs(Of("Lost in the exchange")) / Of("Movement of the wall"), 0, 0.01);
+    }
+}
+
+public class FoldingTests
+{
+    /// <summary>A block breaks in the middle, and one half folds over by more than half a turn around the edge.</summary>
+    [Fact]
+    public void Folding_open_makes_no_energy() => Parallel.For(1, 41, seed =>
+    {
+        const double Turns = 500; // rad/s
+        var solid = new MovingSolid(TetMesh.Block(new(0.1, 0.05, 0.05), seed % 2 == 0 ? 0.05 : 0.025, seed), Material.Concrete, 0.5, p => Math.Abs(p.X - 0.05) < 0.01 ? 0.1 : 3);
+        solid.Push(p => p.X > 0.05 ? new Vec3(p.Y, 0.05 - p.X, 0) * Turns : default);
+        solid.Advance();
+        double start = solid.Moving + solid.Stretched;
+        while (solid.Time < 1.2 * Math.PI / Turns)
+        {
+            solid.Advance();
+            // What's stretched when it breaks can come back once, and that's all
+            Assert.InRange(solid.Cracked, solid.CracksExpected - 0.03 * start, solid.CracksExpected + 0.1 * start);
+        }
+    });
+}
+public class CrushTests
+{
+    /// <summary>A block that's pressed together can't take more than the strength it has for that, and all energy is accounted for.</summary>
+    [Fact]
+    public void Gets_crushed_at_its_strength()
+    {
+        const double Length = 0.1, Speed = 0.1;
+        var solid = new MovingSolid(TetMesh.Block(new(Length, 0.05, 0.05), 0.05, 1), Material.Concrete, 0.5);
+        var press = new Grip(0, _ => -Speed);
+        solid.Hold(new(0, _ => 0), p => p.X == 0);
+        solid.Hold(press, p => p.X == Length);
+        solid.Push(p => new(-Speed * p.X / Length, 0, 0));
+        solid.Advance();
+        double start = solid.Moving + solid.Stretched, sum = 0;
+        int steps = 0;
+        while (solid.Time < 0.002) // twice as far as where it gives way
+        {
+            solid.Advance();
+            if (solid.Time > 0.0015) { sum += press.Force; steps++; }
+        }
+        Assert.InRange(-sum / steps / (0.05 * 0.05) / 30e6, 0.99, 1.01);
+        Assert.Equal(1, (solid.Moving + solid.Stretched + solid.Crushed - start) / solid.Work, 4);
+        Assert.True(solid.Crushed > 0.3 * solid.Work);
+    }
+}
+
+public class TurningTests
+{
+    /// <summary>A block that spins freely keeps its energy and gets no stress to speak of, also with a crack that's hardly open.</summary>
+    [Fact]
+    public void Spinning_makes_no_stress()
+    {
+        const double Turns = 200; // rad/s
+        var solid = new MovingSolid(TetMesh.Block(new(0.2, 0.1, 0.1), 0.05, 1), Material.Concrete, 0.5, _ => 0.5);
+        solid.Push(p => new Vec3(-(p.Y - 0.05), p.X - 0.1, 0) * Turns);
+        solid.Advance();
+        double start = solid.Moving + solid.Stretched;
+        while (solid.Time < Math.PI / Turns) solid.Advance(); // half a turn
+        Assert.Equal(1, (solid.Moving + solid.Stretched) / start, 6);
+        Assert.InRange(solid.Stretched / start, 0, 1e-3);
+        Assert.Equal(0, solid.Opened); // it swings up to about 1 MPa, and holds 1.5
+    }
+}
+
 public class AirTests
 {
     static RunResult Run(string scene, params (string, double)[] set)

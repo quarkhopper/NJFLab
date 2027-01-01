@@ -3,15 +3,13 @@ namespace NJFLab.Simulator;
 /// <summary>Test 5: a bomb in the open, compared to blasts that were measured.</summary>
 public sealed class BlastScene : IScene
 {
-    const double Bomb = 100;            // kg of TNT
-    const double EnergyPerKilo = 4.184e6; // J, how much "a kilo of TNT" is agreed to be
-    const double BombDensity = 1630;    // kg/m3
-    const double Reach = 16;            // m
-    static readonly double Scale = Math.Cbrt(Bomb), Radius = Math.Cbrt(Bomb / BombDensity * 3 / (4 * Math.PI));
+    const double Kilos = 100; // of TNT
+    const double Reach = 16;  // m
+    static readonly double Scale = Math.Cbrt(Kilos), Radius = Bomb.Radius(Kilos);
     static readonly double[] Distances = [Scale, 2 * Scale, 3 * Scale];
 
     public string Name => "blast";
-    public string What => $"{Bomb} kg of TNT goes off in the open, far from the ground. The pressure is measured at {string.Join(", ", Distances.Select(d => $"{d:0.0}"))} m";
+    public string What => $"{Kilos} kg of TNT goes off in the open, far from the ground. The pressure is measured at {string.Join(", ", Distances.Select(d => $"{d:0.0}"))} m";
     public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "stepSafety", "duration", "slice" };
     public Dials Standard { get; } = new(("airCell", 0.4), ("duration", 0.022));
 
@@ -23,7 +21,7 @@ public sealed class BlastScene : IScene
         int cells = (int)Math.Round(Reach / dials.AirCell), copies = round ? 2 : 8;
         var air = new Air(cells, cells, round ? 1 : cells, Reach / cells, [Edge.Wall, Edge.Wall, Edge.Wall], [Edge.Open, Edge.Open, round ? Edge.Wall : Edge.Open], round);
         var (_, heat0) = air.Energy();
-        PutBomb(air, copies);
+        Bomb.Put(air, default, Kilos, copies);
 
         double d2 = Math.Sqrt(0.5), d3 = Math.Sqrt(1.0 / 3);
         Vec3[] ways = round ? [new(1, 0, 0), new(0, 1, 0), new(d2, d2, 0)] : [new(1, 0, 0), new(d2, d2, 0), new(d3, d3, d3)];
@@ -59,7 +57,7 @@ public sealed class BlastScene : IScene
         numbers.Add(new("Steps", "", air.Steps, Settles: false));
 
         var (moving, heat) = air.Energy();
-        return new(numbers, Bomb * EnergyPerKilo, [("Movement", copies * moving), ("Heat", copies * (heat - heat0)), ("Left the scene", copies * air.Left)],
+        return new(numbers, Kilos * Bomb.EnergyPerKilo, [("Movement", copies * moving), ("Heat", copies * (heat - heat0)), ("Left the scene", copies * air.Left)],
             [Lines(air), .. pictures],
             [
                 "Here 'exact' is measured: the curves of Kingery and Bulmash for a blast far from the ground, in the version of Jeon, Lee and Han (2016) that's within 1% of those. Within 15% for the pressure and 5% for the time counts as good.",
@@ -71,29 +69,6 @@ public sealed class BlastScene : IScene
     }
 
     static double Spread(double[] values) => (values.Max() - values.Min()) / values.Average();
-
-    static void PutBomb(Air air, int copies)
-    {
-        const int Fine = 12; // how many places in each direction are looked at, to see how much of a cell is bomb
-        int most = Math.Min(air.Wide, (int)Math.Ceiling(Radius / air.Cell));
-        var parts = new List<(int X, int Y, int Z, double Part)>();
-        bool round = air.Deep == 1;
-        for (int z = 0; z < (round ? 1 : most); z++)
-            for (int y = 0; y < most; y++)
-                for (int x = 0; x < most; x++)
-                {
-                    double inside = 0;
-                    for (int n = 0; n < Fine * Fine * (round ? 1 : Fine); n++)
-                    {
-                        double px = (x + (n % Fine + 0.5) / Fine) * air.Cell, py = (y + (n / Fine % Fine + 0.5) / Fine) * air.Cell;
-                        double pz = round ? 0 : (z + (n / Fine / Fine + 0.5) / Fine) * air.Cell;
-                        if (px * px + py * py + pz * pz < Radius * Radius) inside += round ? px : 1;
-                    }
-                    parts.Add((x, y, z, inside));
-                }
-        double all = parts.Sum(p => p.Part);
-        foreach (var (x, y, z, part) in parts) air.Add(x, y, z, Bomb / copies * part / all, Bomb * EnergyPerKilo / copies * part / all);
-    }
 
     /// <summary>When it was halfway to the highest pressure. That's the middle of the shock.</summary>
     static double Arrival(List<(double Time, double Over)> seen)

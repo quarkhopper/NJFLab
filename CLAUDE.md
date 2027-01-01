@@ -20,14 +20,17 @@ It is named after Nuclear Jet Fuel (NJF), the Teardown mod that came before it, 
 - Models come in as GLB (glTFast).
 - The tetrahedra have 10 points. The ones with 4 are far too stiff when they bend.
 - Cracks run between the tetrahedra, and what holds a crack together starts with the force that was there when it let go. So a jagged crack costs as much as the flat one it stands for, without any correction for the elements. `Cracks.cs` says how.
-
+- Solids can turn as far as they want, and concrete gets crushed above 30 MPa. Without the crushing, a cracked wall that's stuck between stiff edges springs back like an arch.
 - The air is mass, momentum and energy in cells (`Air.cs`). A shock is about two cells thick, so large cells cut off the top of the pressure.
+- Air and solids meet along lines in x, y and z, several for each cell of air (`Exchange.cs`). Where a line hits the solid, the air gets the exact answer for something that moves that fast, and the solid gets that pressure. So a wall can be thinner than a cell, and a gap smaller than one. What the solid takes is settled with the same cells.
+- Two sides of a crack let go of each other for good once they're half a side apart in any place. A chunk that folds open around an edge otherwise makes energy from nothing (`FoldingTests`).
 
 ## Known limits
 - Far from a bomb, the pressure settles about 12% below the measured one. TNT keeps burning after it goes off, and that isn't in there yet. Look at `blast` again after step 5, and don't raise the energy of the bomb to hide it.
-- Air is still slow: 4 million cells take almost 3 minutes for the 22 ms of `blast`. Walls in the air are only the edges of the scene.
-- Solids only bend and turn a little. A chunk that turns over would get stress from the turning alone. That has to be fixed before step 4 shows anything that flies.
-- Cracks know what they were attached to and nothing else: chunks go through each other. That's for step 6.
+- Air is still slow: 4 million cells take almost 3 minutes for the 22 ms of `blast`.
+- Chunks only feel the side they broke off from, until they've slid half a side away from it. After that they go through each other. That's for step 6.
+- Crushed concrete stays solid instead of turning to powder, and a fast load doesn't make concrete stronger. Real concrete does both.
+- The tetrahedra come from a grid with moved points, so chunks tend to lie in rows.
 
 ## Resolution
 ### The dials
@@ -73,6 +76,7 @@ How to read it:
 - The numbers have to settle: each step finer changes them less than the one before.
 - The exact place of each crack doesn't settle, and it doesn't in reality either. The number and sizes of the pieces should.
 - A number that has to disappear, like a difference between directions, has to keep getting smaller itself.
+- Numbers that hang on a single crack jump, like how much of the wall is loose: one thread that still holds makes a whole chunk count as fixed. Judge how much of it moved instead.
 - If only a smaller `stepSafety` changes the result, the time step is wrong and not the resolution.
 - If it gets worse with only finer air or only finer solids, the exchange between them is the first suspect.
 - If energy appears from nowhere, stop and fix that first.
@@ -86,7 +90,8 @@ From this folder. Ladder pages go in `Runs/` (not in git), the kept numbers in `
 |---|---|
 | `dotnet test Tests -c Release` | The tests with a known answer |
 | `dotnet run --project Runner -c Release -- ladder beam` | A ladder. `--rungs 4` climbs higher, `--keep` keeps the numbers if they're good |
-| `dotnet run --project Runner -c Release -- run beam --solidSize 0.05` | One run, that saves its frames in `Runs/`. Any dial can be set like that |
+| `dotnet run --project Runner -c Release -- run beam --solidSize 0.05` | One run, that saves its frames in `Runs/`, with a `film.html` to watch them in 3D. Any dial can be set like that |
+| `dotnet run --project Runner -c Release -- film Runs/wall/run-...` | Makes the film again from saved frames |
 | `dotnet run --project Runner -c Release -- dials` | Lists the dials. `scenes` lists the scenes |
 
 ## Tests with a known answer
@@ -97,12 +102,14 @@ Before anything gets blown up:
 4. The shock tube (Sod) for the air
 5. A blast in the open against measured blast tables: pressure and arrival time at several distances
 6. A shock that bounces off a stiff wall
+7. A shock drives a loose plate away, that's thinner than a cell of air
+8. A block that's pressed together gives way at its crushing strength
 
 ## Steps
 1. The project, the dials, the runner and the ladder, with test 1 as the first thing on it
 2. Solids: tests 1 to 3, first as a slice (the scenes `beam`, `knock` and `pull`)
 3. Air: tests 4 to 6, first as a slice (the scenes `tube`, `blast` and `bounce`)
-4. **One concrete wall, fixed at the edges, and one bomb.** On the ladder. This is where Dan judges if it's going somewhere
+4. **One concrete wall, fixed at the edges, and one bomb.** On the ladder. This is where Dan judges if it's going somewhere (the scenes `push`, for the exchange alone, and `wall`)
 5. Fuel and fire, and drawing them as a volume in Unity
 6. Loose chunks, dust and small debris
 7. Imported models: closing them, filling them with tetrahedra, choosing materials
@@ -110,9 +117,14 @@ Before anything gets blown up:
 
 Don't start a step before the one before it holds on the ladder.
 
+### After the prototype
+Dan's plans for when the steps above work and are dialed in, in this order:
+- Check in the Claude skills that are crucial to the design
+- Export videos with ffmpeg
+- For fun: import parts of VRChat avatars as models in a scene, and put textures on objects
+
 ## Not decided yet
 - How the simulator gets on the graphics card: compute shaders in Unity, or a C# library that works without it. Decide that when the version on the processor is right
-- How the air and thin walls meet: the walls can be thinner than a cell
 - How glass breaks, since its crack zone is far too small to calculate
 - Which models to import first
 

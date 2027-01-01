@@ -1,0 +1,334 @@
+{
+  "Entries": [
+    {
+      "Dials": {
+        "airCell": 0.05,
+        "solidSize": 0.05,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 8,
+        "duration": 0.004,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the plate": 68.168544622061,
+        "How far it went": 140.63075557875558,
+        "Air lost or made at the plate": 0.07348286003995504,
+        "Energy lost in the exchange": 0.06179995003379295,
+        "Cells": 160,
+        "Tetrahedra": 24
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.025,
+        "solidSize": 0.05,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 8,
+        "duration": 0.004,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the plate": 68.19549908030037,
+        "How far it went": 140.83636758833958,
+        "Air lost or made at the plate": 0.021632355011254586,
+        "Energy lost in the exchange": 0.06168957196838317,
+        "Cells": 640,
+        "Tetrahedra": 24
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.0125,
+        "solidSize": 0.05,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 8,
+        "duration": 0.004,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the plate": 68.2249619321137,
+        "How far it went": 140.97744228442536,
+        "Air lost or made at the plate": 0.03170647015180551,
+        "Energy lost in the exchange": 0.06166966660512711,
+        "Cells": 2560,
+        "Tetrahedra": 24
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.05,
+        "solidSize": 0.05,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 8,
+        "duration": 0.004,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the plate": 68.168544622061,
+        "How far it went": 140.63075557875558,
+        "Air lost or made at the plate": 0.07348286003995504,
+        "Energy lost in the exchange": 0.06179995003379295,
+        "Cells": 160,
+        "Tetrahedra": 24
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.05,
+        "solidSize": 0.025,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 8,
+        "duration": 0.004,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the plate": 68.04257152562329,
+        "How far it went": 140.07499947496717,
+        "Air lost or made at the plate": 0.053349047914877566,
+        "Energy lost in the exchange": 0.0181112251462621,
+        "Cells": 160,
+        "Tetrahedra": 192
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.05,
+        "solidSize": 0.0125,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 8,
+        "duration": 0.004,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the plate": 68.01889164551173,
+        "How far it went": 139.95947793911392,
+        "Air lost or made at the plate": 0.04776134431897601,
+        "Energy lost in the exchange": 0.00500829590707998,
+        "Cells": 160,
+        "Tetrahedra": 1536
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.05,
+        "solidSize": 0.05,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 8,
+        "duration": 0.004,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the plate": 68.168544622061,
+        "How far it went": 140.63075557875558,
+        "Air lost or made at the plate": 0.07348286003995504,
+        "Energy lost in the exchange": 0.06179995003379295,
+        "Cells": 160,
+        "Tetrahedra": 24
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.05,
+        "solidSize": 0.05,
+        "stepSafety": 0.25,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 8,
+        "duration": 0.004,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the plate": 68.08223749211449,
+        "How far it went": 140.2464478250996,
+        "Air lost or made at the plate": 0.05814318030341162,
+        "Energy lost in the exchange": 0.03095643109695219,
+        "Cells": 160,
+        "Tetrahedra": 24
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.05,
+        "solidSize": 0.05,
+        "stepSafety": 0.125,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 8,
+        "duration": 0.004,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the plate": 68.04086069714774,
+        "How far it went": 140.05825495000968,
+        "Air lost or made at the plate": 0.0528518050363989,
+        "Energy lost in the exchange": 0.01548143087036986,
+        "Cells": 160,
+        "Tetrahedra": 24
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.05,
+        "solidSize": 0.05,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 8,
+        "duration": 0.004,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the plate": 68.168544622061,
+        "How far it went": 140.63075557875558,
+        "Air lost or made at the plate": 0.07348286003995504,
+        "Energy lost in the exchange": 0.06179995003379295,
+        "Cells": 160,
+        "Tetrahedra": 24
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.05,
+        "solidSize": 0.05,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 4,
+        "duration": 0.004,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the plate": 68.08196988623693,
+        "How far it went": 140.2678322977007,
+        "Air lost or made at the plate": 0.059585990342271376,
+        "Energy lost in the exchange": 0.06189754861977661,
+        "Cells": 160,
+        "Tetrahedra": 24
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.05,
+        "solidSize": 0.05,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 2,
+        "duration": 0.004,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the plate": 68.04004737542795,
+        "How far it went": 140.08986491975466,
+        "Air lost or made at the plate": 0.05474740786864521,
+        "Energy lost in the exchange": 0.06196657431089313,
+        "Cells": 160,
+        "Tetrahedra": 24
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.05,
+        "solidSize": 0.05,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 8,
+        "duration": 0.004,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the plate": 68.168544622061,
+        "How far it went": 140.63075557875558,
+        "Air lost or made at the plate": 0.07348286003995504,
+        "Energy lost in the exchange": 0.06179995003379295,
+        "Cells": 160,
+        "Tetrahedra": 24
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.025,
+        "solidSize": 0.025,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 8,
+        "duration": 0.004,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the plate": 68.074026742196,
+        "How far it went": 140.28497756575337,
+        "Air lost or made at the plate": 0.00038448933347643116,
+        "Energy lost in the exchange": 0.018058921820691035,
+        "Cells": 640,
+        "Tetrahedra": 192
+      }
+    },
+    {
+      "Dials": {
+        "airCell": 0.0125,
+        "solidSize": 0.0125,
+        "stepSafety": 0.5,
+        "fuelBits": 4000,
+        "dustBits": 10000,
+        "couplingEvery": 8,
+        "duration": 0.004,
+        "framesPerSecond": 30,
+        "slice": 0,
+        "seed": 1
+      },
+      "Numbers": {
+        "Speed of the plate": 68.07611157880147,
+        "How far it went": 140.30195901949946,
+        "Air lost or made at the plate": 0.005952998644394012,
+        "Energy lost in the exchange": 0.004996423074959734,
+        "Cells": 2560,
+        "Tetrahedra": 1536
+      }
+    }
+  ]
+}

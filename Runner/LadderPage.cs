@@ -170,7 +170,7 @@ public static class LadderPage
         .verdicts{list-style:none;padding:0}.good{color:var(--good)}.wrong{color:var(--wrong)}
         .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
         figure{margin:0;padding:12px;background:var(--card);border-radius:8px}figcaption{font-size:14px}
-        svg,img{display:block;width:100%}img{image-rendering:pixelated}
+        svg,img{display:block;width:100%;max-height:420px;object-fit:contain}img{image-rendering:pixelated}
         .mesh{fill:none;stroke:var(--ink);stroke-width:.8px;vector-effect:non-scaling-stroke}
         .chart text{font-size:12px;fill:var(--ink2);font-variant-numeric:tabular-nums}
         .grid{stroke:var(--grid)}.exact{stroke:var(--ink2);stroke-width:1.5;stroke-dasharray:6 4}

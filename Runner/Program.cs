@@ -8,6 +8,7 @@ const string Help = """
     ladder <scene> [--dial value ...]   calculates it finer and finer, and makes a page of that
         --rungs 3     how many resolutions, each half the size of the one before. The dials you give are the coarsest
         --keep        if it's good, keep these numbers in Baselines to compare the next ladder with
+    film <folder>                       makes the film again from the frames that a run saved
     dials                               lists all dials
     scenes                              lists all scenes
     """;
@@ -18,6 +19,7 @@ try
     {
         "run" => Run(args),
         "ladder" => Climb(args),
+        "film" => MakeFilm(args),
         "dials" => Print(Dials.All.Select(d => $"{d.Name,-16} {Dials.Text(d.Default) + " " + d.Unit,-10} {d.What}")),
         "scenes" => Print(Scenes.All.Select(s => $"{s.Name,-10} {s.What}. Uses {string.Join(", ", s.Uses)}")),
         _ => Print([Help]),
@@ -51,7 +53,20 @@ static int Run(string[] args)
     Console.WriteLine($"Energy: {Dials.Text(result.EnergyIn)} J went in. {string.Join(", ", result.EnergyOut.Select(e => $"{e.Where}: {Dials.Text(e.Joule)} J"))}");
     foreach (string note in result.Notes) Console.WriteLine($"Note: {note}");
     if (saved > 0) Console.WriteLine($"{saved} frames in {frames}");
+    if (saved > 1)
+        MakeFilm(["film", frames]);
     Console.WriteLine($"Took {clock.Elapsed.TotalSeconds:0.0} s");
+    return 0;
+}
+
+static int MakeFilm(string[] args)
+{
+    if (args.Length < 2 || !Directory.Exists(args[1])) throw new ArgumentException("Which folder with frames? A run says where it puts them");
+    string folder = Path.GetFullPath(args[1]), film = Path.Combine(folder, "film.html");
+    string[] files = [.. Directory.GetFiles(folder, "*.njf").Order()];
+    if (files.Length < 2) throw new ArgumentException($"There are no frames to film in {folder}");
+    Film.Make($"NJFLab: {Path.GetFileName(Path.GetDirectoryName(folder))}", files, film);
+    Console.WriteLine($"Film: {film}");
     return 0;
 }
 

@@ -50,7 +50,7 @@ public sealed class BounceScene : IScene
     }
 
     /// <summary>The air right behind a shock that goes in to still air.</summary>
-    static Gas Behind(Gas still, double over)
+    internal static Gas Behind(Gas still, double over)
     {
         double ratio = over / still.Pressure + 1, dense = ((G + 1) * ratio + G - 1) / ((G - 1) * ratio + G + 1);
         double shock = still.Sound * Math.Sqrt(1 + (G + 1) / (2 * G) * (ratio - 1));
