@@ -11,12 +11,13 @@ namespace NJFLab.Simulator;
 public sealed record BlockRules(int Block = 2, int Room = 1, double HeatEdge = 0.25, double SootEdge = 0.6, double Turns = 40, double Ahead = 0.05, int Tight = 4);
 
 /// <summary>
-/// Decides where the air needs small cells, and keeps both sizes together. The air is divided in blocks, and each block
-/// is worked out in large cells or in cells of half that size. It looks at what the flow does: where heat or soot
+/// Decides where the air needs small cells, and keeps all sizes together. It's a tree: a cell can be split in eight of half
+/// that size, and each of those again, as often as there are sizes. Cells split in blocks. When it calms down, the eight
+/// become one again. It looks at what the flow does: where heat or soot
 /// changes a lot from one cell to the next there's an edge, and that's where the swirls are made. Where air gets sheared
 /// fast it's turning in to swirls, and when that's still growing it counts as what it will be in a moment. So small cells
 /// are there before the swirls are. Uniform air, in the fire and outside of it, gets large cells. The laws are the
-/// same for both.
+/// same for all sizes, and each size asks this by itself. Cells next to each other are the same size or one size apart.
 ///
 /// The surroundings count too. A large cell that's only partly a wall always has small cells, and so does a place
 /// that's tight for the air, because there's a wall close by on two sides. It doesn't matter what that is.
@@ -35,43 +36,63 @@ public sealed partial class Air
     byte[] reason = [];
     double lastLook;
     Air? fine, coarse;
-    bool[] off = [], rowOn = [], blockOn = [];
+    // Not worked out here, because it's in larger cells or split in to smaller ones. Active are all that aren't in larger cells, and split is empty in the smallest size
+    bool[] off = [], split = [], active = [], rowOn = [], touched = [], blockOn = [], want = [];
+    bool[][] lineOn = [];
     bool[] always = [];
     double[][] inWay = []; // which part of the light a large cell stops in x, y and z, because some small cells in it are a wall
     int[] border = [], under = [];  // large cells next to small ones that are on, and large cells that are under those
 
-    /// <summary>How many times larger the cells are where nothing happens. 1 gives all of them the same size, and otherwise it's 2.</summary>
+    /// <summary>How many times larger the largest cells are than the smallest ones: 1, 2, 4, 8 and so on. Each time it doubles there's one more size.</summary>
     public int Coarser { get; init; } = 1;
     /// <summary>All cells that are worked out.</summary>
-    public int CellsNow => count + 7 * under.Length;
+    public int CellsNow => count + 7 * Grids().Sum(a => a.under.Length);
 
     /// <summary>A row of small cells where none is on.</summary>
     bool Idle(int row) => rowOn.Length > 0 && !rowOn[row];
 
-    IEnumerable<Air> Grids() => fine == null ? [this] : [this, fine];
+    /// <summary>From the largest cells to the smallest.</summary>
+    Air[] Grids() => fine == null ? [this] : grids ??= [this, .. fine.Grids()];
+    Air[]? grids;
+    Air Finest => fine?.Finest ?? this;
 
     /// <summary>Temperature (K) and soot (kg/m3), counted in the smallest cells there are.</summary>
     public (double Temperature, double Soot) FineFireAt(int x, int y, int z)
     {
-        if (fine == null) return FireAt(x, y, z);
-        return fine.off[fine.Index(x, y, z)] ? FireAt(x / 2, y / 2, z / 2) : fine.FireAt(x, y, z);
+        var (air, i) = Leaf(x, y, z);
+        return (air.Temperature(i), air.Soot(i));
     }
     /// <summary>The wind and the speed of the small eddies (m/s), counted in the smallest cells there are.</summary>
     (Vec3 Wind, double Eddies) FineFlowAt(int x, int y, int z)
     {
-        if (fine != null) { int f = fine.Index(x, y, z); return fine.off[f] ? FlowAt(Index(x / 2, y / 2, z / 2)) : fine.FlowAt(f); }
-        return FlowAt(Index(x, y, z));
+        var (air, i) = Leaf(x, y, z);
+        return air.FlowAt(i);
+    }
+    /// <summary>The cell that's worked out at a place, counted in the smallest cells there are.</summary>
+    (Air, int) Leaf(int x, int y, int z)
+    {
+        int n = fine == null ? 1 : Coarser, i = Index(x / n, y / n, z / n);
+        return split.Length > 0 && split[i] ? fine!.Leaf(x, y, z) : (this, i);
     }
     (Vec3, double) FlowAt(int i) => (new Vec3(now[1][i], now[2][i], now[3][i]) * (1 / now[0][i]), Math.Sqrt(2 * Math.Max(0, now[7][i]) / now[0][i]));
 
-    public double FineCell => fine == null ? Cell : Cell / 2;
-    public (int Wide, int High, int Deep) FineSize => fine == null ? (Wide, High, Deep) : (fine.Wide, fine.High, fine.Deep);
+    /// <summary>Goes by every cell with something from the bomb in it, of any size: where it is, how much of that (kg), its temperature (K) and its air.</summary>
+    public void EachBurning(Action<Vec3, double, double, Gas> what)
+    {
+        foreach (var a in Grids())
+            for (int row = 0; row < a.Deep * a.High; row++)
+                for (int x = 0, i = row * a.Wide; x < a.Wide && !a.Idle(row); x++, i++)
+                    if (a.now[5][i] > 0 && !a.Skip(i)) what(a.Middle(x, row % a.High, row / a.High), a.now[5][i] * a.Room(x), a.Temperature(i), a[x, row % a.High, row / a.High]);
+    }
+
+    public double FineCell => Finest.Cell;
+    public (int Wide, int High, int Deep) FineSize => (Finest.Wide, Finest.High, Finest.Deep);
 
     /// <summary>Spreads mass (kg) and energy (J) over a ball, in the smallest cells there are. Otherwise the large cells leave their shape in everything that comes out of it.</summary>
     public void AddBall(Vec3 at, double radius, double mass, double energy)
     {
         if (Coarser > 1) ChooseBlocks((at, radius));
-        var into = fine ?? this;
+        var into = Finest;
         foreach (var (x, y, z, part) in Bomb.Parts(into, at, radius)) into.Add(x, y, z, mass * part, energy * part);
         Average(false);
         startsAt = (at, radius);
@@ -81,17 +102,21 @@ public sealed partial class Air
 
     void MakeFine()
     {
-        if (Coarser != 2) throw new ArgumentException("Cells away from the fire can only be 2 times larger");
-        if (Walls is { Fixed: false } || round || Fuel == null || size.Any(n => n < 2)) throw new InvalidOperationException("Two sizes of cells only work with fuel, in a whole scene without walls that move yet");
+        if (Coarser < 2 || !int.IsPow2(Coarser)) throw new ArgumentException("The largest cells can only be 2, 4, 8 and so on times larger");
+        if (Walls is { Fixed: false } || round || Fuel == null || size.Any(n => n < 2)) throw new InvalidOperationException("More than one size of cells only works with fuel, in a whole scene without walls that move yet");
         if (fine != null) return;
         Edge[] lows = [.. low.Select((e, axis) => mirror[axis] ? Edge.Mirror : e)];
-        fine = new Air(2 * Wide, 2 * High, 2 * Deep, Cell / 2, lows, high, fuel: Fuel) { coarse = this, slow = slow, SootBurns = SootBurns };
+        fine = new Air(2 * Wide, 2 * High, 2 * Deep, Cell / 2, lows, high, fuel: Fuel) { coarse = this, slow = slow, SootBurns = SootBurns, Coarser = Coarser / 2, Rules = Rules, Backscatter = Backscatter };
         fine.off = new bool[fine.count];
+        fine.active = new bool[fine.count];
         Array.Fill(fine.off, true);
         fine.rowOn = new bool[fine.High * fine.Deep];
-        off = new bool[count];
+        fine.touched = new bool[fine.High * fine.Deep];
+        fine.lineOn = [fine.rowOn, new bool[fine.Deep * fine.Wide], new bool[fine.High * fine.Wide]];
+        split = new bool[count];
+        if (coarse == null) off = split; // in the largest cells there's nothing else
+        if (fine.Coarser > 1) fine.MakeFine();
     }
-
     /// <summary>Looks for where walls are so close together that large cells can't follow the air, in a part of the large cells and around it.</summary>
     void LookAround(int[] from, int[] to)
     {
@@ -146,23 +171,39 @@ public sealed partial class Air
             return int.MaxValue / 2;
         }
     }
+
+    /// <summary>Splits cells and puts them together again. The smallest size says first what it needs, because the cells around those have to be there.</summary>
     void ChooseBlocks((Vec3 At, double Radius)? start = null)
     {
         MakeFine();
-        var fine = this.fine!;
         Average(false); // since the last time, drops and light changed the small cells
-        int[] blocks = [.. size.Select(n => (n + Rules.Block - 1) / Rules.Block)];
-        int all = blocks[0] * blocks[1] * blocks[2];
-        if (blockOn.Length == 0) blockOn = new bool[all];
-
-        if (lastShear.Length == 0) (lastShear, rising, reason) = (new double[count], new double[count], new byte[count]);
+        var all = Grids();
         double since = Time - lastLook;
         lastLook = Time;
+        for (int n = all.Length - 2; n >= 0; n--) all[n].Want(start, since);
+        bool changed = false;
+        for (int n = 0; n < all.Length - 1; n++)
+        {
+            changed = all[n].Split(changed);
+            if (changed && n < all.Length - 2) all[n].FillBorderHere(false); // the next size needs its neighbors for the slopes
+        }
+    }
+
+    bool Active(int i) => active.Length == 0 || active[i];
+
+    /// <summary>Which blocks should be split.</summary>
+    void Want((Vec3 At, double Radius)? start, double since)
+    {
+        int[] blocks = [.. size.Select(n => (n + Rules.Block - 1) / Rules.Block)];
+        int all = blocks[0] * blocks[1] * blocks[2];
+        if (blockOn.Length == 0) (blockOn, want) = (new bool[all], new bool[all]);
+        if (lastShear.Length == 0) (lastShear, rising, reason) = (new double[count], new double[count], new byte[count]);
         Parallel.For(0, Deep * High, row =>
         {
+            if (Idle(row)) { Array.Clear(lastShear, row * Wide, Wide); return; }
             for (int x = 0, i = row * Wide; x < Wide; x++, i++)
             {
-                double fast = Near(i) ? Shear(x, row % High, row / High) : 0, grows = since > 0 ? Math.Max(0, fast - lastShear[i]) / since : 0;
+                double fast = Active(i) && Near(i) ? Shear(x, row % High, row / High) : 0, grows = since > 0 ? Math.Max(0, fast - lastShear[i]) / since : 0;
                 // It can't count as more than double, or every small jump looks like the start of something
                 rising[i] = fast + Math.Min(fast, grows * Rules.Ahead);
                 lastShear[i] = fast;
@@ -172,9 +213,10 @@ public sealed partial class Air
         // 2 is a reason for small cells, and 1 is half of one. That keeps a block on, but doesn't turn it on
         Parallel.For(0, Deep * High, row =>
         {
-            for (int x = 0, i = row * Wide; x < Wide; x++, i++) reason[i] = always.Length > 0 && always[i] || Starts(x, row % High, row / High) ? (byte)2 : EdgeAt(x, row % High, row / High);
+            bool idle = Idle(row);
+            for (int x = 0, i = row * Wide; x < Wide; x++, i++)
+                reason[i] = always.Length > 0 && always[i] || Starts(x, row % High, row / High) ? (byte)2 : !idle && Active(i) ? EdgeAt(x, row % High, row / High) : (byte)0;
         });
-        var edge = new byte[all];
         Parallel.For(0, blocks[2], bz =>
         {
             for (int by = 0; by < blocks[1]; by++)
@@ -185,33 +227,27 @@ public sealed partial class Air
                         for (int y = Math.Max(0, by * Rules.Block - Rules.Room); y < Math.Min(High, (by + 1) * Rules.Block + Rules.Room); y++)
                             for (int x = Math.Max(0, bx * Rules.Block - Rules.Room); x < Math.Min(Wide, (bx + 1) * Rules.Block + Rules.Room) && most < 2; x++)
                                 most = Math.Max(most, reason[Index(x, y, z)]);
-                    edge[bx + blocks[0] * (by + blocks[1] * bz)] = most;
+                    int b = bx + blocks[0] * (by + blocks[1] * bz);
+                    want[b] = most == 2 || most == 1 && blockOn[b];
                 }
         });
-        bool changed = false;
-        for (int b = 0; b < all; b++)
-        {
-            bool want = edge[b] == 2 || edge[b] == 1 && blockOn[b];
-            if (want == blockOn[b]) continue;
-            changed = true;
-            blockOn[b] = want;
-            int bx = b % blocks[0] * Rules.Block, by = b / blocks[0] % blocks[1] * Rules.Block, bz = b / blocks[0] / blocks[1] * Rules.Block;
-            for (int z = bz; z < Math.Min(Deep, bz + Rules.Block); z++)
-                for (int y = by; y < Math.Min(High, by + Rules.Block); y++)
-                    for (int x = bx; x < Math.Min(Wide, bx + Rules.Block); x++)
-                    {
-                        int i = Index(x, y, z);
-                        if (want) Spread(i, now, fine.now);
-                        off[i] = want;
-                        for (int n = 0; n < 8; n++) fine.off[Small(i, n)] = !want;
-                    }
-        }
-        if (!changed) return;
-        under = [.. Enumerable.Range(0, count).Where(i => off[i])];
-        border = [.. Enumerable.Range(0, count).Where(i => !off[i] && NextToFine(i))];
-        Array.Clear(fine.rowOn);
-        foreach (int i in under) for (int n = 0; n < 8; n += 2) fine.rowOn[Small(i, n) / fine.Wide] = true;
+        if (fine!.want.Length == 0) return;
 
+        // What gets split in the next size has to be there, and so do the cells next to it
+        int[] inner = [.. fine.size.Select(n => (n + Rules.Block - 1) / Rules.Block)];
+        for (int b = 0; b < fine.want.Length; b++)
+        {
+            if (!fine.want[b]) continue;
+            int[] at = [b % inner[0], b / inner[0] % inner[1], b / inner[0] / inner[1]];
+            for (int n = 0; n < 7; n++)
+            {
+                int[] side = [.. at];
+                if (n > 0) side[(n - 1) / 2] += n % 2 == 0 ? 1 : -1;
+                int[] cell = [.. side.Select(s => s * Rules.Block / 2)];
+                if (Enumerable.Range(0, 3).All(axis => cell[axis] >= 0 && side[axis] >= 0 && cell[axis] < size[axis]))
+                    want[cell[0] / Rules.Block + blocks[0] * (cell[1] / Rules.Block + blocks[1] * (cell[2] / Rules.Block))] = true;
+            }
+        }
         // Nothing has moved yet, so there's no edge to find
         bool Starts(int x, int y, int z)
         {
@@ -219,12 +255,64 @@ public sealed partial class Air
             Vec3 far = new Vec3((x + 0.5) * Cell, (y + 0.5) * Cell, (z + 0.5) * Cell) - at;
             return Math.Max(Math.Max(Math.Abs(far.X), Math.Abs(far.Y)), Math.Abs(far.Z)) < radius + Cell / 2;
         }
+    }
 
+    /// <summary>Does what was wanted. Gives back if something is different now.</summary>
+    bool Split(bool above)
+    {
+        var fine = this.fine!;
+        int wide = (Wide + Rules.Block - 1) / Rules.Block, high = (High + Rules.Block - 1) / Rules.Block;
+        int[] turns = [.. Enumerable.Range(0, want.Length).Where(b => want[b] != blockOn[b])];
+        if (turns.Length == 0 && !above) return false;
+        // Every block has its own cells, so they can go at the same time
+        Parallel.ForEach(turns, b =>
+        {
+            bool on = blockOn[b] = want[b];
+            int bx = b % wide * Rules.Block, by = b / wide % high * Rules.Block, bz = b / wide / high * Rules.Block;
+            for (int z = bz; z < Math.Min(Deep, bz + Rules.Block); z++)
+                for (int y = by; y < Math.Min(High, by + Rules.Block); y++)
+                    for (int x = bx; x < Math.Min(Wide, bx + Rules.Block); x++)
+                    {
+                        int i = Index(x, y, z);
+                        if (on) Spread(i, now, fine.now);
+                        split[i] = on;
+                        if (active.Length > 0) off[i] = on || !active[i];
+                        for (int n = 0; n < 8; n++)
+                        {
+                            int f = Small(i, n);
+                            fine.active[f] = on;
+                            fine.off[f] = !on || fine.split.Length > 0 && fine.split[f];
+                        }
+                    }
+        });
+        under = Cells(i => split[i]);
+        border = Cells(i => !split[i] && Active(i) && NextToFine(i));
+        foreach (bool[] line in fine.lineOn) Array.Clear(line);
+        Array.Clear(fine.touched);
+        foreach (int i in under)
+            for (int n = 0; n < 8; n++)
+            {
+                int f = Small(i, n), x = f % fine.Wide, y = f / fine.Wide % fine.High, z = f / fine.Wide / fine.High;
+                fine.rowOn[f / fine.Wide] = fine.touched[f / fine.Wide] = fine.lineOn[1][z * fine.Wide + x] = fine.lineOn[2][y * fine.Wide + x] = true;
+            }
+        foreach (int i in border) for (int n = 0; n < 8; n += 2) fine.touched[Small(i, n) / fine.Wide] = true;
+        return true;
+
+        int[] Cells(Func<int, bool> which)
+        {
+            var found = new List<int>[Deep];
+            Parallel.For(0, Deep, z =>
+            {
+                var list = found[z] = [];
+                for (int i = z * Wide * High; i < (z + 1) * Wide * High; i++) if (which(i)) list.Add(i);
+            });
+            return [.. found.SelectMany(l => l)];
+        }
         bool NextToFine(int i)
         {
             int x = i % Wide, y = i / Wide % High, z = i / Wide / High, layer = Wide * High;
-            return x > 0 && off[i - 1] || x < Wide - 1 && off[i + 1] || y > 0 && off[i - Wide] || y < High - 1 && off[i + Wide]
-                || z > 0 && off[i - layer] || z < Deep - 1 && off[i + layer];
+            return x > 0 && split[i - 1] || x < Wide - 1 && split[i + 1] || y > 0 && split[i - Wide] || y < High - 1 && split[i + Wide]
+                || z > 0 && split[i - layer] || z < Deep - 1 && split[i + layer];
         }
     }
 
@@ -270,8 +358,13 @@ public sealed partial class Air
         }
     }
 
-    /// <summary>Small cells just outside of the blocks that are on.</summary>
+    /// <summary>Small cells just outside of the blocks that are on. The large ones first, because the next size uses those.</summary>
     void FillBorder(bool inNext)
+    {
+        foreach (var a in Grids()) a.FillBorderHere(inNext);
+    }
+
+    void FillBorderHere(bool inNext)
     {
         if (fine == null) return;
         Parallel.For(0, (border.Length + 255) / 256, part =>
@@ -280,9 +373,11 @@ public sealed partial class Air
         });
     }
 
+    /// <summary>Cells that are split get the average of what's in them, and the smallest ones go first.</summary>
     void Average(bool inNext)
     {
         if (fine == null) return;
+        fine.Average(inNext);
         var (from, to) = inNext ? (fine.next, next) : (fine.now, now);
         Gather(under, from, to, false);
     }
@@ -290,9 +385,8 @@ public sealed partial class Air
     /// <summary>What flowed out of the small cells in to large ones.</summary>
     void TakeFlowOfFine()
     {
-        if (fine != null) Gather(border, fine.change, change, true);
+        foreach (var a in Grids()) if (a.fine != null) a.Gather(a.border, a.fine.change, a.change, true);
     }
-
     /// <summary>The average of the eight small cells, for each large one.</summary>
     void Gather(int[] cells, double[][] from, double[][] to, bool add) => Parallel.For(0, (cells.Length + 255) / 256, part =>
     {

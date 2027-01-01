@@ -44,7 +44,7 @@ public sealed partial class Air
     public double Time { get; private set; }
     public int Steps { get; private set; }
     /// <summary>Energy in J that left through open edges, and is below 0 if more came in.</summary>
-    public double Left => leftHere + (fine?.leftHere ?? 0);
+    public double Left => leftHere + (fine?.Left ?? 0);
     double leftHere;
     /// <summary>What's in the way of the air, if anything is.</summary>
     public Walls? Walls { get; set; }
@@ -159,9 +159,10 @@ public sealed partial class Air
         bool start = Walls == null;
         Walls ??= new(count, stiff: true);
         if (Coarser > 1) MakeFine();
-        Air small = fine ?? this;
-        small.Walls ??= new(small.count, stiff: true);
-        int times = fine == null ? 1 : 2;
+        var grids = Grids();
+        Air small = Finest;
+        foreach (var a in grids) a.Walls ??= new(a.count, stiff: true);
+        int times = fine == null ? 1 : Coarser;
         int[] low = new int[3], high = new int[3];
         for (int axis = 0; axis < 3; axis++)
         {
@@ -175,13 +176,14 @@ public sealed partial class Air
                 {
                     int i = small.Index(x, y, z);
                     bool now = solid(small.Middle(x, y, z));
-                    if (now != small.Walls.Covered[i]) change.Add(new(i, now));
+                    if (now != small.Walls!.Covered[i]) change.Add(new(i, now));
                 }
         if (change.Count == 0) return;
         if (fine != null && !start)
         {
             // The small cells have to be there before the wall changes in them
-            foreach (var (i, _) in change) always[Index(i % fine.Wide / 2, i / fine.Wide % fine.High / 2, i / fine.Wide / fine.High / 2)] = true;
+            Air before = small.coarse!;
+            foreach (var (i, _) in change) before.always[before.Index(i % small.Wide / 2, i / small.Wide % small.High / 2, i / small.Wide / small.High / 2)] = true;
             ChooseBlocks();
             FillBorder(false);
         }
@@ -190,18 +192,25 @@ public sealed partial class Air
         {
             left = change.Count;
             small.Cover(change, start);
-            change.RemoveAll(c => small.Walls.Covered[c.Key] == c.Value);
+            change.RemoveAll(c => small.Walls!.Covered[c.Key] == c.Value);
         }
         if (fine == null) return;
-        for (int z = low[2]; z <= high[2]; z++)
-            for (int y = low[1]; y <= high[1]; y++)
-                for (int x = low[0]; x <= high[0]; x++)
-                {
-                    // A large cell is only a wall when all small ones in it are
-                    int i = Index(x, y, z);
-                    Walls.Covered[i] = Enumerable.Range(0, 8).All(n => fine.Covered(Small(i, n)));
-                }
-        LookAround(low, high);
+        for (int g = grids.Length - 2; g >= 0; g--)
+        {
+            Air a = grids[g];
+            int[] first = [.. low.Select(n => n << g)], last = [.. high.Select(n => (n + 1 << g) - 1)];
+            for (int z = first[2]; z <= last[2]; z++)
+                for (int y = first[1]; y <= last[1]; y++)
+                    for (int x = first[0]; x <= last[0]; x++)
+                    {
+                        // A large cell is only a wall when all small ones in it are
+                        int i = a.Index(x, y, z);
+                        bool all = true;
+                        for (int n = 0; n < 8 && all; n++) all = a.fine!.Covered(a.Small(i, n));
+                        a.Walls!.Covered[i] = all;
+                    }
+            a.LookAround(first, last);
+        }
         ChooseBlocks();
     }
     /// <summary>If there's a wall at this place.</summary>
@@ -374,11 +383,16 @@ public sealed partial class Air
         {
             FillBorder(false);
             foreach (var a in Grids()) a.Stir(step);
+            if (Backscatter > 0)
+            {
+                if (swirls.Length == 0) (pushes, swirls) = (new Random(Seed), Detail.Swirls(Seed));
+                foreach (var a in Grids()) a.PushBack(step, pushes!, swirls);
+            }
             foreach (var a in Grids()) a.Mix(step);
             foreach (var a in Grids()) a.Burn(step);
             if (Lifts) foreach (var a in Grids()) a.Lift(step);
             Average(false);
-            Glow();
+            Light.Glow(Time);
         }
 
         void Stage(bool second)
@@ -402,7 +416,8 @@ public sealed partial class Air
     /// <summary>Works out how fast everything changes, and gives back how much energy leaves in this time.</summary>
     double Flow(double[][] from, double time)
     {
-        Parallel.ForEach(change, list => Array.Clear(list));
+        if (touched.Length == 0) Parallel.ForEach(change, list => Array.Clear(list));
+        else Parallel.For(0, Deep * High, row => { if (touched[row]) foreach (double[] list in change) Array.Clear(list, row * Wide, Wide); });
         double left = 0;
         for (int axis = 0; axis < 3; axis++)
             if (size[axis] > 1) left += time * FlowAlong(axis, from, time);
@@ -429,6 +444,7 @@ public sealed partial class Air
                 int start = o * outerStride + n * innerStride;
                 if (coarse != null)
                 {
+                    if (!lineOn[axis][o * inner + n]) continue;
                     for (int c = 0; c < length; c++)
                     {
                         if (off[start + c * stride]) continue;
@@ -520,7 +536,7 @@ public sealed partial class Air
         return sum;
 
         // A part of a row of fine cells. What flows out of it in to coarse air is put in the cells next to it, that
-        // aren't on, and TakeFlowOfFine brings it over
+        // aren't on, and TakeFlowOfFine brings it over. Next to cells that are split again, those say what flows
         void FlowPart(Row row, int start, int c0, int end, int line)
         {
             if (walls != null && FlowPartWithWalls(row, start, c0, end, line)) return;
@@ -539,13 +555,16 @@ public sealed partial class Air
             {
                 double[] flow = row.F[q], to = change[q == 1 ? first : q == 2 ? second : q == 3 ? third : q];
                 int i = start + c0 * stride;
-                if (c0 > 0) to[i - stride] -= flow[0] / Cell;
+                if (c0 > 0) { if (Splits(i - stride)) flow[0] = 0; else to[i - stride] -= flow[0] / Cell; }
+                if (end < length && Splits(start + end * stride)) flow[cells] = 0;
                 for (int c = 0; c < cells; c++, i += stride) to[i] += (flow[c] - flow[c + 1]) / Cell;
                 if (end < length) to[i] += flow[cells] / Cell;
             }
             double Out(int side) => row.F[4][side] + (kinds > 5 ? row.F[7][side] : 0);
             left[line] += Cell * Cell * ((end == length ? Out(cells) : 0) - (c0 == 0 ? Out(0) : 0));
         }
+
+        bool Splits(int i) => split.Length > 0 && split[i];
 
         // The same with something in the way. The two cells past each end are a part of the row then, because those can be a wall too
         bool FlowPartWithWalls(Row row, int start, int c0, int end, int line)
@@ -569,7 +588,8 @@ public sealed partial class Air
             {
                 double[] goes = row.F[q], comes = row.In[q], to = change[q == 1 ? first : q == 2 ? second : q == 3 ? third : q];
                 int i = start + c0 * stride;
-                if (c0 > 0) to[i - stride] -= goes[before] / Cell;
+                if (c0 > 0) { if (Splits(i - stride)) comes[before] = 0; else to[i - stride] -= goes[before] / Cell; }
+                if (end < length && Splits(start + end * stride)) goes[before + cells] = comes[before + cells] = 0;
                 for (int c = before; c < before + cells; c++, i += stride) to[i] += (comes[c] - goes[c + 1]) / Cell;
                 if (end < length) to[i] += comes[before + cells] / Cell;
             }

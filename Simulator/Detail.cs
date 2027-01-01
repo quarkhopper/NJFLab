@@ -451,7 +451,7 @@ public sealed class Detail(DetailDials dials)
     }
 
     /// <summary>A block of swirls that fits to itself on all sides. They only turn and never press, because they're the curl of something random. Together they're 1 m/s.</summary>
-    static float[] Swirls(int seed)
+    internal static float[] Swirls(int seed)
     {
         const int Random = 2 * Tile / PerSwirl;
         var random = new Random(seed);

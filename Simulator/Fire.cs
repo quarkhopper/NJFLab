@@ -43,15 +43,15 @@ public sealed partial class Air
     double lastGlow, nextGlow;
 
     /// <summary>Fuel in kg, and heat in J, that burned.</summary>
-    public double Burned => burnedHere + (fine?.burnedHere ?? 0);
+    public double Burned => burnedHere + (fine?.Burned ?? 0);
     double burnedHere, liftedHere, heatHere;
-    public double BurnedHeat => heatHere + (fine?.heatHere ?? 0);
+    public double BurnedHeat => heatHere + (fine?.BurnedHeat ?? 0);
     /// <summary>How fast hot soot burns in air: 1 is like measured soot, and at 0 it stays forever.</summary>
     public double SootBurns { get; init; }
     /// <summary>Energy in J that left as light and heat rays.</summary>
-    public double Glowed { get; private set; }
+    public double Glowed { get => field + (fine?.Glowed ?? 0); private set => field = value - (fine?.Glowed ?? 0); }
     /// <summary>Energy in J from hot air being lifted.</summary>
-    public double Lifted => liftedHere + (fine?.liftedHere ?? 0);
+    public double Lifted => liftedHere + (fine?.Lifted ?? 0);
 
     /// <summary>In K. Hot air takes more energy to heat up than cold air, and that's counted here.</summary>
     double Temperature(int i)
@@ -90,7 +90,8 @@ public sealed partial class Air
     public Volume? Picture(Vec3 zero)
     {
         const double LeastSoot = 2e-6; // kg/m3. Even 20 m of that takes away less than 5% of the light
-        int times = fine == null ? 1 : 2;
+        int times = fine == null ? 1 : Coarser;
+        Air finest = Finest;
         int[] low = [Wide, High, Deep], top = [-1, -1, -1];
         for (int i = 0; i < count; i++)
         {
@@ -110,7 +111,7 @@ public sealed partial class Air
                 for (int x = 0; x < wide; x++)
                 {
                     int to = 2 * (x + wide * (y + high * z));
-                    if (fine != null ? fine.Covered(fine.Index(times * low[0] + x, times * low[1] + y, times * low[2] + z)) : Covered(Index(low[0] + x, low[1] + y, low[2] + z))) continue;
+                    if (finest.Covered(finest.Index(times * low[0] + x, times * low[1] + y, times * low[2] + z))) continue;
                     var (hot, soot) = FineFireAt(times * low[0] + x, times * low[1] + y, times * low[2] + z);
                     (values[to], values[to + 1]) = ((Half)hot, (Half)(1000 * soot));
                     var (wind, eddies) = FineFlowAt(times * low[0] + x, times * low[1] + y, times * low[2] + z);
@@ -122,9 +123,10 @@ public sealed partial class Air
     /// <summary>The cell at a place, or -1 if that isn't in the scene.</summary>
     internal int CellAt(Vec3 at)
     {
-        if (fine != null && fine.CellAt(at) is >= 0 and var small && !fine.off[small]) return count + small; // the fine ones are counted after these
         int x = (int)Math.Floor(at.X / Cell), y = (int)Math.Floor(at.Y / Cell), z = (int)Math.Floor(at.Z / Cell);
-        return x < 0 || y < 0 || z < 0 || x >= Wide || y >= High || z >= Deep ? -1 : Index(x, y, z);
+        if (x < 0 || y < 0 || z < 0 || x >= Wide || y >= High || z >= Deep) return -1;
+        int i = Index(x, y, z);
+        return split.Length > 0 && split[i] ? count + fine!.CellAt(at) : i; // the fine ones are counted after these
     }
 
     /// <summary>What a drop notices of the air. Oxygen is in kg for each kg.</summary>
@@ -351,30 +353,36 @@ public sealed partial class Air
     }
 
     /// <summary>Still air carries itself, so only what's lighter or heavier than that gets pushed.</summary>
-    void Lift(double step) => liftedHere += ElasticSolid.SumChunks(count, (from, to) =>
+    void Lift(double step) => liftedHere += ElasticSolid.SumChunks(Deep * High, (from, to) =>
     {
         double sum = 0;
-        for (int i = from; i < to; i++)
-        {
-            double push = (Gas.Still.Density - now[0][i]) * Gravity * step;
-            if (push == 0 || Skip(i)) continue;
-            double work = push * (now[2][i] + push / 2) / now[0][i];
-            now[2][i] += push;
-            now[4][i] += work;
-            sum += work * Room(i % Wide);
-        }
+        for (int row = from; row < to; row++)
+            for (int i = row * Wide; i < (row + 1) * Wide && !Idle(row); i++)
+            {
+                double push = (Gas.Still.Density - now[0][i]) * Gravity * step;
+                if (push == 0 || Skip(i)) continue;
+                double work = push * (now[2][i] + push / 2) / now[0][i];
+                now[2][i] += push;
+                now[4][i] += work;
+                sum += work * Room(i % Wide);
+            }
         return sum;
-    });
+    }, 32);
 
+    /// <summary>The cells that light goes through: twice as large as the smallest ones, also where those aren't worked out.</summary>
+    Air Light => fine?.fine == null ? this : fine.Light;
+
+    /// <summary>The cell that's worked out, here or in larger ones.</summary>
+    (Air, int) Above(int i) => Active(i) ? (this, i) : coarse!.Above(coarse.Index(i % Wide / 2, i / Wide % High / 2, i / Wide / High / 2));
     /// <summary>
     /// Light and heat rays. They change much slower than the air moves, so they're only worked out again after a
     /// time in which no cell can lose more than a small part of its heat.
     /// </summary>
-    void Glow()
+    void Glow(double at)
     {
-        if (round || Time < nextGlow) return;
-        double time = Time - lastGlow;
-        lastGlow = Time;
+        if (round || at < nextGlow) return;
+        double time = at - lastGlow;
+        lastGlow = at;
         if (gain.Length == 0) (gain, glow, shade) = (new double[count], new double[count], new double[count]);
         Array.Clear(gain);
         const double Cold = 288.15;
@@ -382,9 +390,10 @@ public sealed partial class Air
         {
             for (int i = from; i < to; i++)
             {
-                double soot = Covered(i) ? 0 : Soot(i), hot = soot > 1e-9 ? Temperature(i) : 0;
+                var (from1, n) = Above(i);
+                double soot = Covered(i) ? 0 : from1.Soot(n), hot = soot > 1e-9 ? from1.Temperature(n) : 0;
                 // Two thirds, because six directions together have to give what a small part gives to all sides
-                if (fine != null && off[i]) { (shade[i], glow[i]) = ShadeOfFine(i); continue; }
+                if (split.Length > 0 && split[i]) { (shade[i], glow[i]) = ShadeOfFine(i); continue; }
                 shade[i] = soot > 1e-9 ? 1 - Math.Exp(-2.0 / 3 * SootShade * soot / SootDensity * hot * Cell) : 0;
                 glow[i] = soot > 1e-9 ? Glowing * (hot * hot * hot * hot - Cold * Cold * Cold * Cold) : 0;
             }
@@ -416,20 +425,9 @@ public sealed partial class Air
         Glowed += away * time;
         setAside -= away * time * (1 - 1 / slow);
         double soonest = double.MaxValue;
-        var locked = new object();
-        Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, count), () => double.MaxValue, (range, _, soon) =>
-        {
-            for (int i = range.Item1; i < range.Item2; i++)
-            {
-                if (gain[i] == 0) continue;
-                if (fine != null && off[i]) { soon = Math.Min(soon, GiveToFine(i, time)); continue; }
-                double change = gain[i] / Cell / slow;
-                soon = Math.Min(soon, now[4][i] / Math.Abs(change));
-                now[4][i] += change * time;
-            }
-            return soon;
-        }, soon => { lock (locked) soonest = Math.Min(soonest, soon); });
-        nextGlow = Time + Math.Min(0.02 * soonest, 1e-3);
+        for (Air a = this; a.coarse != null; a = a.coarse) a.coarse.GainOfFine();
+        for (Air? a = this; a != null; a = a.coarse) soonest = Math.Min(soonest, a.TakeLight(time));
+        nextGlow = at + Math.Min(0.02 * soonest, 1e-3);
 
         void Pass(int i, int axis, ref double ray, ref double lost)
         {
@@ -441,5 +439,42 @@ public sealed partial class Air
             lost += inWay[axis][i] * ray; // small cells in it are a wall
             ray *= 1 - inWay[axis][i];
         }
+    }
+
+    /// <summary>What the light gave to the small cells counts for a large one that isn't split.</summary>
+    void GainOfFine()
+    {
+        if (gain.Length == 0) gain = new double[count];
+        ElasticSolid.SumChunks(count, (from, to) =>
+        {
+            for (int i = from; i < to; i++)
+            {
+                double sum = 0;
+                for (int n = 0; n < 8; n++) sum += fine!.gain[Small(i, n)];
+                gain[i] = sum / 4; // they're half as large, so for each m3 it counts double
+            }
+            return 0;
+        });
+    }
+
+    /// <summary>Gives back how long until a cell would be cold.</summary>
+    double TakeLight(double time)
+    {
+        double soonest = double.MaxValue;
+        bool isLight = fine?.fine == null;
+        var locked = new object();
+        Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, count), () => double.MaxValue, (range, _, soon) =>
+        {
+            for (int i = range.Item1; i < range.Item2; i++)
+            {
+                if (gain[i] == 0 || !Active(i)) continue;
+                if (split.Length > 0 && split[i]) { if (isLight) soon = Math.Min(soon, GiveToFine(i, time)); continue; }
+                double change = gain[i] / Cell / slow;
+                soon = Math.Min(soon, now[4][i] / Math.Abs(change));
+                now[4][i] += change * time;
+            }
+            return soon;
+        }, soon => { lock (locked) soonest = Math.Min(soonest, soon); });
+        return soonest;
     }
 }

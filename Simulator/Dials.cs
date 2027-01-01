@@ -10,7 +10,7 @@ public sealed class Dials
     public static readonly DialInfo[] All =
     [
         new("airCell", "m", 0.1, "size of the cells of air"),
-        new("coarser", "", 1, "how many times larger the cells of air are where nothing happens: 1 or 2. Cells at the edges of the fire stay as small as airCell"),
+        new("sizes", "", 1, "how many sizes of cells the air has. Cells split in eight where a lot happens, and go back together when it calms down. The smallest are airCell, and each size more has cells that are twice as large"),
         new("solidSize", "m", 0.1, "size of the tetrahedra"),
         new("stepSafety", "", 0.5, "part of the longest stable time step that's used"),
         new("fuel", "kg", 10, "how much fuel the fireball has. The scene, the charge and the height grow along, so choose larger cells and a longer time for more fuel"),
@@ -18,6 +18,7 @@ public sealed class Dials
         new("fingers", "m", 0.08, "how wide the widest fingers are that the fuel is thrown out in. They grow along with the fire, so narrow ones give small billows and wide ones a few large lobes"),
         new("soot", "", 0.08, "part of the fuel that turns to soot where it burns without air to spare. More makes more smoke, and a fire that cools faster"),
         new("sootBurns", "", 0, "how fast hot soot burns away where it gets air: 1 is like measured soot, and at 0 it stays. Burning takes away the black smoke"),
+        new("backscatter", "", 0, "how much of the energy that small eddies lose comes back as swirls. Those make smooth jets and flames break up. 0 is nothing, 1 is a start, and 4 tears them up"),
         new("slowSound", "", 0, "once the shock wave is gone, sound slows down until the wind goes at this part of its speed, so steps get longer. 0 is real sound, and 0.3 is a lot faster"),
         new("dustBits", "", 10000, "how many light particles of debris"),
         new("couplingEvery", "", 1, "steps of the solid between exchanges with the air"),
@@ -42,13 +43,14 @@ public sealed class Dials
     }
 
     public double AirCell => values["airCell"];
-    public int Coarser => (int)values["coarser"];
+    public int Coarser => 1 << (int)values["sizes"] - 1;
     public double SolidSize => values["solidSize"];
     public double Kilos => values["fuel"];
     public int FuelBits => (int)values["fuelBits"];
     public double Fingers => values["fingers"];
     public double Soot => values["soot"];
     public double SootBurns => values["sootBurns"];
+    public double Backscatter => values["backscatter"];
     public double SlowSound => values["slowSound"];
     public double StepSafety => values["stepSafety"];
     public double Duration => values["duration"];
@@ -62,13 +64,13 @@ public sealed class Dials
     public Dials With(string name, double value)
     {
         _ = this[name];
-        bool zeroAllowed = name is "slice" or "seed" or "fuelBits" or "dustBits" or "soot" or "sootBurns" or "slowSound";
+        bool zeroAllowed = name is "slice" or "seed" or "fuelBits" or "dustBits" or "soot" or "sootBurns" or "slowSound" or "backscatter";
         if (!double.IsFinite(value) || value < 0 || (value == 0 && !zeroAllowed))
             throw new ArgumentException($"{name} can't be {Text(value)}");
         if (name == "soot" && value > 0.5)
             throw new ArgumentException("soot can't be more than 0.5");
-        if (name == "coarser" && value is not (1 or 2))
-            throw new ArgumentException("coarser can only be 1 or 2");
+        if (name == "sizes" && value is not (1 or 2 or 3 or 4 or 5 or 6))
+            throw new ArgumentException("sizes can only be a whole number from 1 to 6");
         if (name == "slowSound" && value > 0.5)
             throw new ArgumentException("slowSound can't be more than 0.5, or the wind itself presses the air together");
         if (name == "stepSafety" && value > 1)

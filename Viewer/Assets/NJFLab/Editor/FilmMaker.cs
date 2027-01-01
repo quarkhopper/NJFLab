@@ -11,7 +11,8 @@ namespace NJFLab.Viewer
     /// <summary>
     /// Makes the scene that plays a run, and pictures of it. From the command line:
     /// Unity -batchmode -quit -projectPath Viewer -executeMethod NJFLab.Viewer.FilmMaker.Render -frames [folder] -out [folder]
-    /// and if you want -every 2 -width 1280 -height 720 -distance 25 -aim 5 -turn 0.5 -sees 1500 (how far you can see through the haze, in m) -exposure 0 (-1 is half as bright)
+    /// and if you want -every 2 -width 1280 -height 720 -distance 25 -aim 5 -turn 0.5 -sees 1500 (how far you can see through the haze, in m) -exposure 0 (-1 makes the finished picture half as bright)
+    /// -white 1350 (the temperature that fills the picture, in K. Higher is a shorter exposure, and shows folds in a fire that would be all white)
     /// </summary>
     public static class FilmMaker
     {
@@ -38,6 +39,8 @@ namespace NJFLab.Viewer
             // Only for this film, and not in the material that's kept
             player.haze.sharedMaterial = new Material(player.haze.sharedMaterial);
             player.haze.sharedMaterial.SetFloat("_Sees", Number("sees", player.haze.sharedMaterial.GetFloat("_Sees")));
+            player.fire = new Material(player.fire);
+            player.fire.SetFloat("_WhiteHot", Number("white", player.fire.GetFloat("_WhiteHot")));
             if (Number("exposure", 0) != 0)
             {
                 var darker = new GameObject("Exposure", typeof(Volume)).GetComponent<Volume>();

@@ -399,22 +399,39 @@ public class FireTests
         return speed / mass / exact;
     }
 
-    /// <summary>Large cells where nothing happens may change the fire a little, but nothing can get lost between the two sizes.</summary>
+    /// <summary>Large cells where nothing happens may change the fire a little, but nothing can get lost between the sizes.</summary>
     [Theory]
-    [InlineData(0)]
-    [InlineData(0.3)]
-    public void Two_sizes_of_cells_lose_nothing(double slowSound)
+    [InlineData(0, 2)]
+    [InlineData(0.3, 2)]
+    [InlineData(0.3, 3)]
+    public void More_sizes_of_cells_lose_nothing(double slowSound, int sizes)
     {
         var scene = Scenes.Find("fireball");
         var dials = scene.Standard.With("slice", 1).With("airCell", 0.3333333).With("duration", 0.3).With("stepSafety", 0.8).With("slowSound", slowSound);
         RunResult one = null!, two = null!;
-        Parallel.Invoke(() => one = scene.Run(dials), () => two = scene.Run(dials.With("coarser", 2)));
+        Parallel.Invoke(() => one = scene.Run(dials), () => two = scene.Run(dials.With("sizes", sizes)));
         double Of(RunResult r, string name) => r.Numbers.Single(n => n.Name == name).Value;
         Assert.Equal(1, two.EnergyOut.Sum(e => e.Joule) / two.EnergyIn, 8);
         foreach (string name in new[] { "How wide it gets", "Burned", "Brightest" }) Assert.InRange(Of(two, name) / Of(one, name), 0.9, 1.1);
         Assert.InRange(Of(two, "Cells") / Of(one, "Cells"), 0, 0.8);
     }
 
+    /// <summary>What small eddies give back is taken from them, so no energy appears. It has to stir the fire, and not blow it away.</summary>
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(3, 1)]
+    [InlineData(3, 4)]
+    public void Small_eddies_that_push_back_make_no_energy(int sizes, double strength)
+    {
+        var scene = Scenes.Find("fireball");
+        var dials = scene.Standard.With("slice", 1).With("airCell", 0.5).With("sizes", sizes).With("duration", 0.3).With("stepSafety", 0.8).With("slowSound", 0.3);
+        RunResult without = null!, with = null!;
+        Parallel.Invoke(() => without = scene.Run(dials), () => with = scene.Run(dials.With("backscatter", strength)));
+        double Of(RunResult r, string name) => r.Numbers.Single(n => n.Name == name).Value;
+        Assert.Equal(1, with.EnergyOut.Sum(e => e.Joule) / with.EnergyIn, 8);
+        Assert.NotEqual(Of(without, "Burned"), Of(with, "Burned"));
+        Assert.InRange(Of(with, "How wide it gets") / Of(without, "How wide it gets"), 0.8, 1.25);
+    }
     /// <summary>Slower sound may change the fire a little, but it can't lose energy. And it has to be worth it.</summary>
     [Fact]
     public void Slower_sound_gives_nearly_the_same_fire()

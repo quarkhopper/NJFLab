@@ -13,6 +13,7 @@ public class RoomTests
     [Theory]
     [InlineData(1)]
     [InlineData(2)] // the walls are half a large cell thick then
+    [InlineData(4)] // three sizes
     public void NothingGetsOutOfAClosedRoom(int coarser)
     {
         int cells = 20 / coarser;
