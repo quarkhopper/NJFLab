@@ -33,6 +33,8 @@ The mod isn't called that because it simulates fuel for a nuclear jet engine, bu
 - Air and solids meet along lines in x, y and z, several for each cell of air (`Exchange.cs`). Where a line hits the solid, the air gets the exact answer for something that moves that fast, and the solid gets that pressure. So a wall can be thinner than a cell, and a gap smaller than one. What the solid takes is settled with the same cells.
 - The fire is two more things that flow along with the air: what came out of the bomb, and how much of that can still burn (`Fire.cs`). Oxygen and soot follow from those. Fuel burns as fast as eddies mix it with air. Eddies smaller than a cell have their own store of energy: it comes from shear and from the wakes of drops, and fades to heat. Without it the fire burned on far too long. Hot soot glows and cools the fire.
 - Liquid fuel flies as drops (`FuelBits.cs`) that turn to vapor at the rate of real burning drops. Fuel that starts as a gas hardly mixes: it stays one cloud and only burns on its outside.
+- The fuel is thrown out in fingers (`fingers`), and they grow about 17 times along with the fire. So their width sets how large the lumps are. Whole fireballs with cells of 0.25 m and five seeds have lumps of 1.5 m at 0.5 s with fingers of 8 cm (1.3 to 1.8), and 2.4 m with 30 cm (1.8 to 2.6).
+- The charge starts in the small cells (`AddBall`). In the large ones the grid left a cross-shaped seam through the fire. With cells of 0.33 m an even ball got 18% out of round after 0.2 s, and now 5%.
 - What the camera sees of the fire is only soot, its temperature and the laws for glow and shade (`Fire.shader`). The look is tuned with the exposure: `_WhiteHot` is the temperature that fills the picture. Dan approved the color and brightness at 1350 K with `soot` at 8%: a white flash, then yellow and orange that darken to black at the edges. Compare later changes with that.
 - Two sides of a crack let go of each other for good once they're half a side apart in any place. A chunk that folds open around an edge otherwise makes energy from nothing (`FoldingTests`).
 
@@ -55,6 +57,7 @@ Each one can be changed alone, from the command line and in Unity:
 | `solidSize` | Size of the tetrahedra, in meters |
 | `stepSafety` | Part of the longest stable time step that's used. The step itself always follows from the sizes, nobody sets it by hand |
 | `fuelBits` | How many bits the fuel is divided into |
+| `fingers` | How wide the widest fingers are that the fuel is thrown out in, in meters. Also for the look: 0.08 is an assumption, and no measurement was found |
 | `soot` | Part of the fuel that turns to soot where it burns without air to spare. All smoke is soot. This one is for the look, and isn't a resolution |
 | `sootBurns` | How fast hot soot burns away where it gets air. 1 is like measured soot, and 0 (the standard) keeps it all. Also for the look |
 | `coarser` | 2 makes the cells of air twice as large where nothing happens, and `Blocks.cs` decides where that is. At 1 all cells are the same |
@@ -177,6 +180,7 @@ With the sharper air (`Meet`) the whole one with 17 cm is 12.1 m. The ladder of 
 
 ## Effects in the renderer
 For later, once the strict simulation is as good as we can practically get it. Then the renderer may get rules of its own, that add what the simulation can't give. Nothing of this is built.
+- Dan's split: the 'bones' are simulated, and do everything that touches the world: pressure, heat, wind, breaking things. The 'fluff' on top may be made up. Consider it when the large shape of a film is right and only the small detail is missing. Until then it stays pure, and Dan decides when that is.
 - An effect stays out of the way of what the simulation makes. Where the simulated feature looks better, the effect gives way.
 - It's off by default, and only comes on where the conditions say it's safe. In conditions that nobody planned for it stays off, so it never distracts.
 - Each one is a dial of its own, that can be off and has a strength. Show films with and without it next to each other, also of an unusual scene, and let Dan judge.

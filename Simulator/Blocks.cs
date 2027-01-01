@@ -53,7 +53,19 @@ public sealed partial class Air
     public double FineCell => fine == null ? Cell : Cell / 2;
     public (int Wide, int High, int Deep) FineSize => fine == null ? (Wide, High, Deep) : (fine.Wide, fine.High, fine.Deep);
 
-    void ChooseBlocks()
+    /// <summary>Spreads mass (kg) and energy (J) over a ball, in the smallest cells there are. Otherwise the large cells leave their shape in everything that comes out of it.</summary>
+    public void AddBall(Vec3 at, double radius, double mass, double energy)
+    {
+        if (Coarser > 1) ChooseBlocks((at, radius));
+        var into = fine ?? this;
+        foreach (var (x, y, z, part) in Bomb.Parts(into, at, radius)) into.Add(x, y, z, mass * part, energy * part);
+        Average(false);
+        startsAt = (at, radius);
+    }
+
+    (Vec3 At, double Radius)? startsAt;
+
+    void ChooseBlocks((Vec3 At, double Radius)? start = null)
     {
         if (Coarser != 2) throw new ArgumentException("Cells away from the fire can only be 2 times larger");
         if (Walls != null || round || Fuel == null || size.Any(n => n < 2)) throw new InvalidOperationException("Two sizes of cells only work with fuel, in a whole scene without walls yet");
@@ -88,7 +100,7 @@ public sealed partial class Air
         // 2 is a reason for small cells, and 1 is half of one. That keeps a block on, but doesn't turn it on
         Parallel.For(0, Deep * High, row =>
         {
-            for (int x = 0, i = row * Wide; x < Wide; x++, i++) reason[i] = EdgeAt(x, row % High, row / High);
+            for (int x = 0, i = row * Wide; x < Wide; x++, i++) reason[i] = Starts(x, row % High, row / High) ? (byte)2 : EdgeAt(x, row % High, row / High);
         });
         var edge = new byte[all];
         Parallel.For(0, blocks[2], bz =>
@@ -127,6 +139,14 @@ public sealed partial class Air
         border = [.. Enumerable.Range(0, count).Where(i => !off[i] && NextToFine(i))];
         Array.Clear(fine.rowOn);
         foreach (int i in under) for (int n = 0; n < 8; n += 2) fine.rowOn[Small(i, n) / fine.Wide] = true;
+
+        // Nothing has moved yet, so there's no edge to find
+        bool Starts(int x, int y, int z)
+        {
+            if (start is not var (at, radius)) return false;
+            Vec3 far = new Vec3((x + 0.5) * Cell, (y + 0.5) * Cell, (z + 0.5) * Cell) - at;
+            return Math.Max(Math.Max(Math.Abs(far.X), Math.Abs(far.Y)), Math.Abs(far.Z)) < radius + Cell / 2;
+        }
 
         bool NextToFine(int i)
         {

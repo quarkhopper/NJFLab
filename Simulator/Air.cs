@@ -277,7 +277,7 @@ public sealed partial class Air
     /// <summary>Goes on by one step, and not past <paramref name="until"/>.</summary>
     public void Advance(double stepSafety, double until)
     {
-        if (Coarser > 1 && Steps % 8 == 0) ChooseBlocks();
+        if (Coarser > 1 && Steps % 8 == 0) ChooseBlocks(Steps == 0 ? startsAt : null);
         double longest = LongestStep();
         if (SlowSound > 0 && SlowDown()) longest = LongestStep();
         double step = Math.Min(stepSafety * longest, until - Time);

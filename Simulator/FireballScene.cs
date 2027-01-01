@@ -13,7 +13,7 @@ public sealed class FireballScene : IScene
 
     public string Name => "fireball";
     public string What => $"{Kilos} kg of jet fuel in drops of {Drop * 1000} mm is thrown out by {Charge * 1000} g of TNT at {Up} m above the ground, and burns";
-    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "coarser", "fuelBits", "soot", "sootBurns", "slowSound", "stepSafety", "duration", "framesPerSecond", "slice", "seed" };
+    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "coarser", "fuelBits", "fingers", "soot", "sootBurns", "slowSound", "stepSafety", "duration", "framesPerSecond", "slice", "seed" };
     public Dials Standard { get; } = new(("airCell", 0.5), ("duration", 1.5), ("framesPerSecond", 60));
 
     public RunResult Run(Dials dials, Action<Frame>? save = null)
@@ -26,8 +26,8 @@ public sealed class FireballScene : IScene
         var air = new Air(wide, (int)Math.Round(High / cell), wide, cell, [low, Edge.Wall, low], [Edge.Still, Edge.Still, Edge.Still], fuel: Fuel.Kerosene with { SootAfter = dials.Soot }) { SlowSound = dials.SlowSound, Coarser = dials.Coarser, SootBurns = dials.SootBurns };
         Vec3 at = quarter ? new(0, Up, 0) : new(half * cell, Up, half * cell);
         var (moving0, heat0) = air.Energy();
-        var rough = new WeakSpots(dials.Seed, 0.9, Radius); // it comes out in fingers, about as wide as the ball
-        foreach (var (x, y, z, part) in Bomb.Parts(air, at, Radius)) air.Add(x, y, z, Charge / copies * part, Burst / copies * part);
+        var rough = new WeakSpots(dials.Seed, 0.9, dials.Fingers); // it comes out in fingers
+        air.AddBall(at, Radius, Charge / copies, Burst / copies);
         var bits = new FuelBits(air, Math.Max(1, dials.FuelBits / copies), Kilos / copies, Drop, dials.Seed, (a, b, c) =>
         {
             double up = 2 * a - 1, flat = Math.Sqrt(1 - up * up), angle = (quarter ? 0.5 : 2) * Math.PI * b, far = Radius * Math.Cbrt(c);

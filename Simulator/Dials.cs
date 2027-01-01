@@ -14,6 +14,7 @@ public sealed class Dials
         new("solidSize", "m", 0.1, "size of the tetrahedra"),
         new("stepSafety", "", 0.5, "part of the longest stable time step that's used"),
         new("fuelBits", "", 4000, "how many bits the fuel is divided into"),
+        new("fingers", "m", 0.08, "how wide the widest fingers are that the fuel is thrown out in. They grow along with the fire, so narrow ones give small billows and wide ones a few large lobes"),
         new("soot", "", 0.08, "part of the fuel that turns to soot where it burns without air to spare. More makes more smoke, and a fire that cools faster"),
         new("sootBurns", "", 0, "how fast hot soot burns away where it gets air: 1 is like measured soot, and at 0 it stays. Burning takes away the black smoke"),
         new("slowSound", "", 0, "once the shock wave is gone, sound slows down until the wind goes at this part of its speed, so steps get longer. 0 is real sound, and 0.3 is a lot faster"),
@@ -43,6 +44,7 @@ public sealed class Dials
     public int Coarser => (int)values["coarser"];
     public double SolidSize => values["solidSize"];
     public int FuelBits => (int)values["fuelBits"];
+    public double Fingers => values["fingers"];
     public double Soot => values["soot"];
     public double SootBurns => values["sootBurns"];
     public double SlowSound => values["slowSound"];
