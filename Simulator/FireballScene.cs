@@ -13,17 +13,17 @@ public sealed class FireballScene : IScene
 
     public string Name => "fireball";
     public string What => $"{Kilos} kg of jet fuel in drops of {Drop * 1000} mm is thrown out by {Charge * 1000} g of TNT at {Up} m above the ground, and burns";
-    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "fuelBits", "soot", "slowSound", "stepSafety", "duration", "framesPerSecond", "slice", "seed" };
+    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "coarser", "fuelBits", "soot", "slowSound", "stepSafety", "duration", "framesPerSecond", "slice", "seed" };
     public Dials Standard { get; } = new(("airCell", 0.5), ("duration", 1.5), ("framesPerSecond", 60));
 
     public RunResult Run(Dials dials, Action<Frame>? save = null)
     {
         // The slice is a quarter between two mirrors here. Eddies need all three directions, so a flat one burns differently
         bool quarter = dials.Slice > 0;
-        int half = (int)Math.Round(Wide / 2 / dials.AirCell), wide = quarter ? half : 2 * half, copies = quarter ? 4 : 1;
+        int half = (int)Math.Round(Wide / 2 / dials.AirCell / dials.Coarser), wide = quarter ? half : 2 * half, copies = quarter ? 4 : 1;
         double cell = Wide / 2 / half;
         Edge low = quarter ? Edge.Mirror : Edge.Still;
-        var air = new Air(wide, (int)Math.Round(High / cell), wide, cell, [low, Edge.Wall, low], [Edge.Still, Edge.Still, Edge.Still], fuel: Fuel.Kerosene with { SootAfter = dials.Soot }) { SlowSound = dials.SlowSound };
+        var air = new Air(wide, (int)Math.Round(High / cell), wide, cell, [low, Edge.Wall, low], [Edge.Still, Edge.Still, Edge.Still], fuel: Fuel.Kerosene with { SootAfter = dials.Soot }) { SlowSound = dials.SlowSound, Coarser = dials.Coarser };
         Vec3 at = quarter ? new(0, Up, 0) : new(half * cell, Up, half * cell);
         var (moving0, heat0) = air.Energy();
         var rough = new WeakSpots(dials.Seed, 0.9, Radius); // it comes out in fingers, about as wide as the ball
@@ -37,6 +37,7 @@ public sealed class FireballScene : IScene
         double thrown = bits.Moving + Burst / copies;
 
         double widest = 0, highest = 0, hottest = 0, glowBefore = 0, brightest = 0;
+        double cells = 0;
         var width = new List<(double, double)>();
         var power = new List<(double Time, double Watt)>();
         var pictures = new List<Picture>();
@@ -53,7 +54,8 @@ public sealed class FireballScene : IScene
                 air.Advance(dials.StepSafety, until);
                 bits.Advance(air.Time - before);
             }
-            var (across, top, hot) = Size(air, at, copies);
+            cells += air.CellsNow / (double)Looks;
+            var (across, top, hot) = Size(air, copies);
             (widest, highest, hottest) = (Math.Max(widest, across), Math.Max(highest, top), Math.Max(hottest, hot));
             width.Add((air.Time / dials.Duration, across / Wide));
             power.Add((air.Time, copies * (air.Glowed - glowBefore) / (until - from)));
@@ -79,7 +81,7 @@ public sealed class FireballScene : IScene
                 new("Still drops", "%", 100 * copies * bits.Mass / Kilos, Settles: false),
                 new("Hottest", "K", hottest, Settles: false),
                 new("Fuel that got lost", "%", 100 * (1 - copies * (air.FuelLeft() + air.Burned + bits.Mass + bits.Gone) / Kilos), Settles: false),
-                new("Cells", "", (double)air.Wide * air.High * air.Deep, Settles: false),
+                new("Cells", "", Math.Round(cells), Settles: false),
                 new("Steps", "", air.Steps, Settles: false),
             ],
             copies * (thrown + air.BurnedHeat + air.Lifted + bits.Fell),
@@ -96,27 +98,33 @@ public sealed class FireballScene : IScene
     }
 
     /// <summary>How wide and how high the glowing part is (m), and the hottest place (K).</summary>
-    static (double Across, double Top, double Hottest) Size(Air air, Vec3 at, int copies)
+    static (double Across, double Top, double Hottest) Size(Air air, int copies)
     {
-        var rows = new (double Room, double Top, double Hot)[air.High];
-        Parallel.For(0, air.High, y =>
+        var (wide, high, deep) = air.FineSize;
+        double cell = air.FineCell;
+        var rows = new (double Room, double Top, double Hot)[high];
+        Parallel.For(0, high, y =>
         {
-            for (int z = 0; z < air.Deep; z++)
-                for (int x = 0; x < air.Wide; x++)
+            for (int z = 0; z < deep; z++)
+                for (int x = 0; x < wide; x++)
                 {
-                    double hot = air.FireAt(x, y, z).Temperature;
+                    double hot = air.FineFireAt(x, y, z).Temperature;
                     rows[y].Hot = Math.Max(rows[y].Hot, hot);
                     if (hot < Visible) continue;
-                    rows[y].Room += air.Cell * air.Cell * copies;
-                    rows[y].Top = (y + 1) * air.Cell;
+                    rows[y].Room += cell * cell * copies;
+                    rows[y].Top = (y + 1) * cell;
                 }
         });
         // As wide as a circle of the same size, at the height where it's widest
         return (2 * Math.Sqrt(rows.Max(r => r.Room) / Math.PI), rows.Max(r => r.Top), rows.Max(r => r.Hot));
     }
 
-    static Picture Look(Air air, Vec3 at) =>
-        new($"Heat after {Dials.Text(Math.Round(air.Time, 2))} s, cut through the middle", [], new(air.Wide, air.High,
-            [.. Enumerable.Range(0, air.Wide * air.High).Select(i => (float)Math.Clamp((air.FireAt(i % air.Wide, i / air.Wide, Math.Min(air.Deep - 1, (int)(at.Z / air.Cell))).Temperature - 300) / 2000, 0, 1))],
+    static Picture Look(Air air, Vec3 at)
+    {
+        var (wide, high, deep) = air.FineSize;
+        int z = Math.Min(deep - 1, (int)(at.Z / air.FineCell));
+        return new($"Heat after {Dials.Text(Math.Round(air.Time, 2))} s, cut through the middle", [], new(wide, high,
+            [.. Enumerable.Range(0, wide * high).Select(i => (float)Math.Clamp((air.FineFireAt(i % wide, i / wide, z).Temperature - 300) / 2000, 0, 1))],
             "dark is 2300 K, or more"));
+    }
 }

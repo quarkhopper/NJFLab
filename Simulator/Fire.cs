@@ -38,12 +38,13 @@ public sealed partial class Air
     double lastGlow, nextGlow;
 
     /// <summary>Fuel in kg, and heat in J, that burned.</summary>
-    public double Burned { get; private set; }
+    public double Burned => burnedHere + (fine?.burnedHere ?? 0);
+    double burnedHere, liftedHere;
     public double BurnedHeat => Burned * (Fuel?.Heat ?? 0);
     /// <summary>Energy in J that left as light and heat rays.</summary>
     public double Glowed { get; private set; }
     /// <summary>Energy in J from hot air being lifted.</summary>
-    public double Lifted { get; private set; }
+    public double Lifted => liftedHere + (fine?.liftedHere ?? 0);
 
     /// <summary>In K. Hot air takes more energy to heat up than cold air, and that's counted here.</summary>
     double Temperature(int i)
@@ -82,6 +83,7 @@ public sealed partial class Air
     public Volume? Picture(Vec3 zero)
     {
         const double LeastSoot = 2e-6; // kg/m3. Even 20 m of that takes away less than 5% of the light
+        int times = fine == null ? 1 : 2;
         int[] low = [Wide, High, Deep], top = [-1, -1, -1];
         for (int i = 0; i < count; i++)
         {
@@ -92,24 +94,25 @@ public sealed partial class Air
         if (top[0] < 0) return null;
         // One empty cell around it, so it doesn't end with a hard edge
         for (int axis = 0; axis < 3; axis++) (low[axis], top[axis]) = (Math.Max(0, low[axis] - 1), Math.Min(size[axis] - 1, top[axis] + 1));
-        int wide = top[0] - low[0] + 1, high = top[1] - low[1] + 1, deep = top[2] - low[2] + 1;
+        int wide = times * (top[0] - low[0] + 1), high = times * (top[1] - low[1] + 1), deep = times * (top[2] - low[2] + 1);
         var values = new Half[2 * wide * high * deep];
         Parallel.For(0, deep, z =>
         {
             for (int y = 0; y < high; y++)
                 for (int x = 0; x < wide; x++)
                 {
-                    int i = Index(low[0] + x, low[1] + y, low[2] + z), to = 2 * (x + wide * (y + high * z));
-                    if (Covered(i)) continue;
-                    (values[to], values[to + 1]) = ((Half)Temperature(i), (Half)(1000 * Soot(i)));
+                    int to = 2 * (x + wide * (y + high * z));
+                    if (Covered(Index(low[0] + x / times, low[1] + y / times, low[2] + z / times))) continue;
+                    var (hot, soot) = FineFireAt(times * low[0] + x, times * low[1] + y, times * low[2] + z);
+                    (values[to], values[to + 1]) = ((Half)hot, (Half)(1000 * soot));
                 }
         });
-        return new(new(low[0] * Cell - zero.X, low[1] * Cell, low[2] * Cell - zero.Z), Cell, wide, high, deep, values);
+        return new(new(low[0] * Cell - zero.X, low[1] * Cell, low[2] * Cell - zero.Z), Cell / times, wide, high, deep, values);
     }
-
     /// <summary>The cell at a place, or -1 if that isn't in the scene.</summary>
     internal int CellAt(Vec3 at)
     {
+        if (fine != null && fine.CellAt(at) is >= 0 and var small && !fine.off[small]) return count + small; // the fine ones are counted after these
         int x = (int)Math.Floor(at.X / Cell), y = (int)Math.Floor(at.Y / Cell), z = (int)Math.Floor(at.Z / Cell);
         return x < 0 || y < 0 || z < 0 || x >= Wide || y >= High || z >= Deep ? -1 : Index(x, y, z);
     }
@@ -117,6 +120,7 @@ public sealed partial class Air
     /// <summary>What a drop notices of the air. Oxygen is in kg for each kg.</summary>
     internal (double Density, Vec3 Speed, double Temperature, double Oxygen) Around(int i)
     {
+        if (i >= count) return fine!.Around(i - count);
         double d = now[0][i];
         return (d, new Vec3(now[1][i], now[2][i], now[3][i]) * (1 / d), Temperature(i), Math.Max(0, Oxygen(i) / d));
     }
@@ -127,6 +131,7 @@ public sealed partial class Air
     /// <summary>Vapor (kg) of a drop, and what it loses of its push (kg m/s) and energy (J).</summary>
     internal void Give(int i, double vapor, Vec3 push, double energy)
     {
+        if (i >= count) { fine!.Give(i - count, vapor, push, energy); return; }
         double each = 1 / Room(i % Wide);
         now[0][i] += vapor * each;
         double before = Moving(i, now[0][i] - vapor * each);
@@ -159,9 +164,9 @@ public sealed partial class Air
     double Total(int what) => ElasticSolid.SumChunks(count, (from, to) =>
     {
         double sum = 0;
-        for (int i = from; i < to; i++) if (!Covered(i)) sum += now[what][i] * Room(i % Wide);
+        for (int i = from; i < to; i++) if (!Skip(i)) sum += now[what][i] * Room(i % Wide);
         return sum;
-    });
+    }) + (fine?.Total(what) ?? 0);
 
     bool HasBomb(int i) => now[5][i] > 1e-9;
 
@@ -180,12 +185,13 @@ public sealed partial class Air
         if (shear.Length == 0) (shear, stirs) = (new double[count], new double[count]);
         Parallel.For(0, Deep * High, row =>
         {
+            if (Idle(row)) return;
             for (int x = 0, i = row * Wide; x < Wide; x++, i++)
             {
-                shear[i] = !Covered(i) && Near(i) ? Shear(x, row % High, row / High) : 0;
+                shear[i] = !Skip(i) && Near(i) ? Shear(x, row % High, row / High) : 0;
                 stirs[i] = 0;
                 double d = now[0][i], had = Math.Max(0, now[7][i] / d);
-                if (Covered(i) || shear[i] == 0 && had == 0) continue;
+                if (Skip(i) || shear[i] == 0 && had == 0) continue;
                 // Still air gets its first eddies as if they were already as strong as this shear keeps up
                 double steady = Drags / Fades * Cell * Cell * shear[i] * shear[i];
                 double more = Drags * Cell * Math.Sqrt(Math.Max(had, steady)) * shear[i] * shear[i] * step;
@@ -211,17 +217,17 @@ public sealed partial class Air
         {
             Span<double> here = stackalloc double[8], there = stackalloc double[8], sum = stackalloc double[8];
             for (int row = from; row < to; row++)
-                for (int x = 0, i = row * Wide; x < Wide; x++, i++)
+                for (int x = 0, i = row * Wide; x < Wide && !Idle(row); x++, i++)
                 {
                     sum.Clear();
-                    if (!Covered(i) && Near(i))
+                    if (!Skip(i) && Near(i))
                     {
                         Each(i, here);
                         for (int axis = 0; axis < 3; axis++)
                             for (int side = -1; side <= 1; side += 2)
                             {
                                 int at = i / stride[axis] % size[axis] + side, other = i + side * stride[axis];
-                                if (at < 0 || at >= size[axis] || Covered(other) || !HasBomb(i) && !HasBomb(other)) continue;
+                                if (at < 0 || at >= size[axis] || Skip(other) || !HasBomb(i) && !HasBomb(other)) continue;
                                 double open = Walls == null ? 1 : 1 - Walls.Share[axis][Math.Min(i, other)];
                                 if (round && axis == 0) open *= (x + (side > 0 ? 1 : 0)) / (x + 0.5);
                                 double flow = open * Drags * (now[0][i] * stirs[i] + now[0][other] * stirs[other]) / 2 * step;
@@ -236,6 +242,7 @@ public sealed partial class Air
         Parallel.For(0, Deep * High * 8, part =>
         {
             int q = part % 8 + 1;
+            if (Idle(part / 8)) return;
             for (int i = part / 8 * Wide; i < (part / 8 + 1) * Wide; i++) now[q][i] += change[q][i];
         });
 
@@ -256,9 +263,9 @@ public sealed partial class Air
         {
             double sum = 0;
             for (int row = from; row < to; row++)
-                for (int x = 0, i = row * Wide; x < Wide; x++, i++)
+                for (int x = 0, i = row * Wide; x < Wide && !Idle(row); x++, i++)
                 {
-                    if (fuel[i] < 1e-12 || Covered(i)) continue;
+                    if (fuel[i] < 1e-12 || Skip(i)) continue;
                     double can = Math.Min(fuel[i], Oxygen(i) / Fuel!.Oxygen);
                     if (can <= 0) continue;
                     double burns = can * (1 - Math.Exp(-Mixing * Fades * stirs[i] * step));
@@ -271,7 +278,7 @@ public sealed partial class Air
                 }
             return sum;
         }, 32);
-        Burned += burned;
+        burnedHere += burned;
         setAside += burned * Fuel!.Heat * (1 - 1 / slow);
     }
 
@@ -295,13 +302,13 @@ public sealed partial class Air
     }
 
     /// <summary>Still air carries itself, so only what's lighter or heavier than that gets pushed.</summary>
-    void Lift(double step) => Lifted += ElasticSolid.SumChunks(count, (from, to) =>
+    void Lift(double step) => liftedHere += ElasticSolid.SumChunks(count, (from, to) =>
     {
         double sum = 0;
         for (int i = from; i < to; i++)
         {
             double push = (Gas.Still.Density - now[0][i]) * Gravity * step;
-            if (push == 0 || Covered(i)) continue;
+            if (push == 0 || Skip(i)) continue;
             double work = push * (now[2][i] + push / 2) / now[0][i];
             now[2][i] += push;
             now[4][i] += work;
@@ -328,6 +335,7 @@ public sealed partial class Air
             {
                 double soot = Covered(i) ? 0 : Soot(i), hot = soot > 1e-9 ? Temperature(i) : 0;
                 // Two thirds, because six directions together have to give what a small part gives to all sides
+                if (fine != null && off[i]) { (shade[i], glow[i]) = ShadeOfFine(i); continue; }
                 shade[i] = soot > 1e-9 ? 1 - Math.Exp(-2.0 / 3 * SootShade * soot / SootDensity * hot * Cell) : 0;
                 glow[i] = soot > 1e-9 ? Glowing * (hot * hot * hot * hot - Cold * Cold * Cold * Cold) : 0;
             }
@@ -365,6 +373,7 @@ public sealed partial class Air
             for (int i = range.Item1; i < range.Item2; i++)
             {
                 if (gain[i] == 0) continue;
+                if (fine != null && off[i]) { soon = Math.Min(soon, GiveToFine(i, time)); continue; }
                 double change = gain[i] / Cell / slow;
                 soon = Math.Min(soon, now[4][i] / Math.Abs(change));
                 now[4][i] += change * time;

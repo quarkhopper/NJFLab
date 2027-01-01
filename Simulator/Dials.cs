@@ -10,6 +10,7 @@ public sealed class Dials
     public static readonly DialInfo[] All =
     [
         new("airCell", "m", 0.1, "size of the cells of air"),
+        new("coarser", "", 1, "how many times larger the cells of air are where nothing happens: 1 or 2. Cells at the edges of the fire stay as small as airCell"),
         new("solidSize", "m", 0.1, "size of the tetrahedra"),
         new("stepSafety", "", 0.5, "part of the longest stable time step that's used"),
         new("fuelBits", "", 4000, "how many bits the fuel is divided into"),
@@ -38,6 +39,7 @@ public sealed class Dials
     }
 
     public double AirCell => values["airCell"];
+    public int Coarser => (int)values["coarser"];
     public double SolidSize => values["solidSize"];
     public int FuelBits => (int)values["fuelBits"];
     public double Soot => values["soot"];
@@ -59,6 +61,8 @@ public sealed class Dials
             throw new ArgumentException($"{name} can't be {Text(value)}");
         if (name == "soot" && value > 0.5)
             throw new ArgumentException("soot can't be more than 0.5");
+        if (name == "coarser" && value is not (1 or 2))
+            throw new ArgumentException("coarser can only be 1 or 2");
         if (name == "slowSound" && value > 0.5)
             throw new ArgumentException("slowSound can't be more than 0.5, or the wind itself presses the air together");
         if (name == "stepSafety" && value > 1)

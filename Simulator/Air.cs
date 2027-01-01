@@ -44,7 +44,8 @@ public sealed partial class Air
     public double Time { get; private set; }
     public int Steps { get; private set; }
     /// <summary>Energy in J that left through open edges, and is below 0 if more came in.</summary>
-    public double Left { get; private set; }
+    public double Left => leftHere + (fine?.leftHere ?? 0);
+    double leftHere;
     /// <summary>What's in the way of the air, if anything is.</summary>
     public Walls? Walls { get; set; }
     /// <summary>
@@ -147,6 +148,8 @@ public sealed partial class Air
     }
 
     bool Covered(int i) => Walls != null && Walls.Covered[i];
+    /// <summary>In a wall, or worked out in cells of another size.</summary>
+    bool Skip(int i) => off.Length > 0 && off[i] || Covered(i);
 
     /// <summary>
     /// Some cells disappear in a wall, and some appear again. A new one gets the same air as its neighbors.
@@ -213,20 +216,23 @@ public sealed partial class Air
     public double Mass() => ElasticSolid.SumChunks(count, (from, to) =>
     {
         double sum = 0;
-        for (int i = from; i < to; i++) if (!Covered(i)) sum += now[0][i] * Room(i % Wide);
+        for (int i = from; i < to; i++) if (!Skip(i)) sum += now[0][i] * Room(i % Wide);
         return sum;
-    });
+    }) + (fine?.Mass() ?? 0);
 
     /// <summary>All energy in the air: in its movement, and in its heat. Small eddies count as heat, because that's what they turn in to.</summary>
     public (double Moving, double Heat) Energy()
     {
         double moving = Sum(i => (now[1][i] * now[1][i] + now[2][i] * now[2][i] + now[3][i] * now[3][i]) / (2 * now[0][i]));
-        return (moving, Sum(i => now[4][i] + (kinds > 5 ? now[7][i] : 0)) - moving + setAside);
+        double heat = Sum(i => now[4][i] + (kinds > 5 ? now[7][i] : 0)) - moving + setAside;
+        if (fine == null) return (moving, heat);
+        var (movingFine, heatFine) = fine.Energy();
+        return (moving + movingFine, heat + heatFine);
 
         double Sum(Func<int, double> what) => ElasticSolid.SumChunks(count, (from, to) =>
         {
             double sum = 0;
-            for (int i = from; i < to; i++) if (!Covered(i)) sum += what(i) * Room(i % Wide);
+            for (int i = from; i < to; i++) if (!Skip(i)) sum += what(i) * Room(i % Wide);
             return sum;
         });
     }
@@ -240,9 +246,11 @@ public sealed partial class Air
         double still = Gas.Still.Pressure / slow;
         Parallel.For(0, Deep * High, row =>
         {
-            double most = 0, blows = 0, off = 0;
+            if (Idle(row)) return;
+            double most = 0, blows = 0, strays = 0;
             for (int i = row * Wide; i < (row + 1) * Wide; i++)
             {
+                if (coarse != null && off[i]) continue;
                 double d = now[0][i], u = now[1][i] / d, v = now[2][i] / d, w = now[3][i] / d;
                 double pressure = (G - 1) * (now[4][i] - d * (u * u + v * v + w * w) / 2);
                 if (!(pressure > 0 && d > 0)) { most = double.NaN; break; }
@@ -252,52 +260,65 @@ public sealed partial class Air
                 if (Deep > 1) all += Math.Abs(w) + sound;
                 most = Math.Max(most, all);
                 blows = Math.Max(blows, u * u + v * v + w * w);
-                off = Math.Max(off, Math.Abs(pressure / still - 1));
+                strays = Math.Max(strays, Math.Abs(pressure / still - 1));
             }
-            (fastest[row], winds[row], offs[row]) = (most, blows, off);
+            (fastest[row], winds[row], offs[row]) = (most, blows, strays);
         });
         double fast = 0;
         foreach (double f in fastest) fast = Math.Max(fast, f); // NaN stays NaN
         if (!double.IsFinite(fast)) throw new InvalidOperationException($"The air has no pressure left somewhere at {Dials.Text(Time)} s: the time step isn't stable");
         (wind, pressureOff) = (Math.Sqrt(winds.Max()), offs.Max());
-        return Cell / fast;
+        if (fine == null) return Cell / fast;
+        double finest = fine.LongestStep();
+        (wind, pressureOff) = (Math.Max(wind, fine.wind), Math.Max(pressureOff, fine.pressureOff));
+        return Math.Min(Cell / fast, finest);
     }
 
     /// <summary>Goes on by one step, and not past <paramref name="until"/>.</summary>
     public void Advance(double stepSafety, double until)
     {
+        if (Coarser > 1 && Steps % 8 == 0) ChooseBlocks();
         double longest = LongestStep();
         if (SlowSound > 0 && SlowDown()) longest = LongestStep();
         double step = Math.Min(stepSafety * longest, until - Time);
-        Left += Flow(now, step / 2);
-        Combine(false);
-        Left += Flow(next, step / 2);
-        Combine(true);
-        (now, next) = (next, now);
+        Stage(false);
+        Stage(true);
+        foreach (var a in Grids()) (a.now, a.next) = (a.next, a.now);
         Time += step;
         Steps++;
         if (Fuel != null)
         {
-            Stir(step);
-            Mix(step);
-            Burn(step);
-            if (Lifts) Lift(step);
+            FillBorder(false);
+            foreach (var a in Grids()) a.Stir(step);
+            foreach (var a in Grids()) a.Mix(step);
+            foreach (var a in Grids()) a.Burn(step);
+            if (Lifts) foreach (var a in Grids()) a.Lift(step);
+            Average(false);
             Glow();
         }
 
-        void Combine(bool second) => Parallel.For(0, Deep * High * kinds, part =>
+        void Stage(bool second)
         {
-            int q = part % kinds, from = part / kinds * Wide;
-            double[] a = now[q], b = next[q], c = change[q];
-            if (second) for (int i = from; i < from + Wide; i++) b[i] = (a[i] + b[i] + step * c[i]) / 2;
-            else for (int i = from; i < from + Wide; i++) b[i] = a[i] + step * c[i];
-        });
+            FillBorder(second);
+            foreach (var a in Grids()) a.leftHere += a.Flow(second ? a.next : a.now, step / 2);
+            TakeFlowOfFine();
+            foreach (var a in Grids()) a.Combine(second, step);
+            Average(true);
+        }
     }
 
+    void Combine(bool second, double step) => Parallel.For(0, Deep * High * kinds, part =>
+    {
+        int q = part % kinds, from = part / kinds * Wide;
+        if (Idle(part / kinds)) return;
+        double[] a = now[q], b = next[q], c = change[q];
+        if (second) for (int i = from; i < from + Wide; i++) b[i] = (a[i] + b[i] + step * c[i]) / 2;
+        else for (int i = from; i < from + Wide; i++) b[i] = a[i] + step * c[i];
+    });
     /// <summary>Works out how fast everything changes, and gives back how much energy leaves in this time.</summary>
     double Flow(double[][] from, double time)
     {
-        foreach (var list in change) Array.Clear(list);
+        Parallel.ForEach(change, list => Array.Clear(list));
         double left = 0;
         for (int axis = 0; axis < 3; axis++)
             if (size[axis] > 1) left += time * FlowAlong(axis, from, time);
@@ -322,7 +343,20 @@ public sealed partial class Air
             for (int n = job % groups * group; n < Math.Min(inner, (job % groups + 1) * group); n++)
             {
                 int start = o * outerStride + n * innerStride;
-                bool still = true, walled = false;
+                if (coarse != null)
+                {
+                    for (int c = 0; c < length; c++)
+                    {
+                        if (off[start + c * stride]) continue;
+                        int end = c + 1;
+                        while (end < length && !off[start + end * stride]) end++;
+                        FlowPart(row, start, c, end, o * inner + n);
+                        c = end;
+                    }
+                    continue;
+                }
+                row.Length = length;
+                bool still = true, walled = false, mixed = false;
                 for (int c = 0, i = start; c < length; c++, i += stride)
                 {
                     double d = from[0][i], u = from[first][i] / d, v = from[second][i] / d, w = from[third][i] / d;
@@ -342,7 +376,8 @@ public sealed partial class Air
                         walled |= covered[i] || share[i] > 0;
                     }
                 }
-                if (still && !walled) continue; // nothing happens here, and a lot of the air is like that
+                if (off.Length > 0) for (int c = 0, i = start; c < length && !mixed; c++, i += stride) mixed = off[i];
+                if (still && !walled && !mixed) continue; // nothing happens here, and a lot of the air is like that
                 row.Edges(low[axis], high[axis], Gas.Still.Pressure / slow);
                 if (walled)
                 {
@@ -363,6 +398,13 @@ public sealed partial class Air
                 {
                     // In round air, the side that's further out is larger
                     double a = ring ? c / (c + 0.5) : 1, b = ring ? (c + 1) / (c + 0.5) : 1;
+                    if (mixed)
+                    {
+                        // What flows to and from fine cells comes from those
+                        if (off[i]) continue;
+                        if (c > 0 && off[i - stride]) a = 0;
+                        if (c < length - 1 && off[i + stride]) b = 0;
+                    }
                     change[0][i] += (a * into[0][c] - b * row.F[0][c + 1]) / Cell;
                     change[first][i] += (a * into[1][c] - b * row.F[1][c + 1]) / Cell;
                     change[second][i] += (a * into[2][c] - b * row.F[2][c + 1]) / Cell;
@@ -374,6 +416,7 @@ public sealed partial class Air
                 double area = axis == 2 ? Cell * Cell : Cell * Depth, x0 = 1, x1 = 1;
                 if (ring) (x0, x1) = (0, 2 * Math.PI * length);
                 else if (round) x0 = x1 = 2 * Math.PI * (n + 0.5);
+                if (mixed) (x0, x1) = (off[start] ? 0 : x0, off[start + (length - 1) * stride] ? 0 : x1);
                 left[o * inner + n] = area * (x1 * row.F[4][length] - x0 * row.F[4][0]);
                 if (kinds > 5) left[o * inner + n] += area * (x1 * row.F[7][length] - x0 * row.F[7][0]);
             }
@@ -391,12 +434,42 @@ public sealed partial class Air
             }
         }
         return sum;
+
+        // A part of a row of fine cells. What flows out of it in to coarse air is put in the cells next to it, that
+        // aren't on, and TakeFlowOfFine brings it over
+        void FlowPart(Row row, int start, int c0, int end, int line)
+        {
+            int cells = row.Length = end - c0;
+            for (int c = c0 == 0 ? 0 : -2; c < (end == length ? cells : cells + 2); c++)
+            {
+                int i = start + (c0 + c) * stride;
+                double d = from[0][i], u = from[first][i] / d, v = from[second][i] / d, w = from[third][i] / d;
+                row.D[c + 2] = d; row.U[c + 2] = u; row.V[c + 2] = v; row.W[c + 2] = w;
+                row.P[c + 2] = (G - 1) * (from[4][i] - d * (u * u + v * v + w * w) / 2);
+                for (int q = 5; q < kinds; q++) row.All[q][c + 2] = from[q][i] / d;
+            }
+            row.Edges(low[axis], high[axis], Gas.Still.Pressure / slow, c0 == 0, end == length);
+            row.Flow();
+            for (int q = 0; q < kinds; q++)
+            {
+                double[] flow = row.F[q], to = change[q == 1 ? first : q == 2 ? second : q == 3 ? third : q];
+                int i = start + c0 * stride;
+                if (c0 > 0) to[i - stride] -= flow[0] / Cell;
+                for (int c = 0; c < cells; c++, i += stride) to[i] += (flow[c] - flow[c + 1]) / Cell;
+                if (end < length) to[i] += flow[cells] / Cell;
+            }
+            double Out(int side) => row.F[4][side] + (kinds > 5 ? row.F[7][side] : 0);
+            left[line] += Cell * Cell * ((end == length ? Out(cells) : 0) - (c0 == 0 ? Out(0) : 0));
+        }
     }
 
     /// <summary>One row of cells, with two more on each end for what's past the edge.</summary>
     sealed class Row
     {
-        readonly int length, kinds;
+        readonly int kinds;
+        int length;
+        /// <summary>How many cells are in use.</summary>
+        public int Length { get => length; set => length = value; }
         /// <summary>Density, the three speeds, pressure, and which part is from the bomb and which is fuel.</summary>
         public readonly double[][] All;
         public readonly double[] D, U, V, W, P;
@@ -413,12 +486,12 @@ public sealed partial class Air
             double[][] Lists(int more) => [.. Enumerable.Range(0, kinds).Select(_ => new double[length + more])];
         }
 
-        public void Edges(Edge low, Edge high, double stillPressure)
+        public void Edges(Edge low, Edge high, double stillPressure, bool atLow = true, bool atHigh = true)
         {
             for (int n = 0; n < 2; n++)
             {
-                Copy(1 - n, low == Edge.Wall ? 2 + n : 2, low);
-                Copy(length + 2 + n, high == Edge.Wall ? length + 1 - n : length + 1, high);
+                if (atLow) Copy(1 - n, low == Edge.Wall ? 2 + n : 2, low);
+                if (atHigh) Copy(length + 2 + n, high == Edge.Wall ? length + 1 - n : length + 1, high);
             }
 
             void Copy(int to, int from, Edge edge)
@@ -583,7 +656,7 @@ public sealed partial class Air
 
         /// <summary>The difference across a cell. Never so much that it passes a neighbor, or a shock would ring.</summary>
         static double Slope(double[] q, int i) => Slope(q[i] - q[i - 1], q[i + 1] - q[i]);
-        static double Slope(double a, double b)
+        public static double Slope(double a, double b)
         {
             if (a * b <= 0) return 0;
             return Math.CopySign(Math.Min(Math.Abs(a + b) / 2, 2 * Math.Min(Math.Abs(a), Math.Abs(b))), a);

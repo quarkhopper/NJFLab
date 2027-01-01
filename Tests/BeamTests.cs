@@ -379,6 +379,22 @@ public class FireTests
         return speed / mass / exact;
     }
 
+    /// <summary>Large cells where nothing happens may change the fire a little, but nothing can get lost between the two sizes.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(0.3)]
+    public void Two_sizes_of_cells_lose_nothing(double slowSound)
+    {
+        var scene = Scenes.Find("fireball");
+        var dials = scene.Standard.With("slice", 1).With("airCell", 0.5).With("duration", 0.3).With("stepSafety", 0.8).With("slowSound", slowSound);
+        RunResult one = null!, two = null!;
+        Parallel.Invoke(() => one = scene.Run(dials), () => two = scene.Run(dials.With("coarser", 2)));
+        double Of(RunResult r, string name) => r.Numbers.Single(n => n.Name == name).Value;
+        Assert.Equal(1, two.EnergyOut.Sum(e => e.Joule) / two.EnergyIn, 8);
+        foreach (string name in new[] { "How wide it gets", "Burned", "Brightest" }) Assert.InRange(Of(two, name) / Of(one, name), 0.9, 1.1);
+        Assert.InRange(Of(two, "Cells") / Of(one, "Cells"), 0, 0.8);
+    }
+
     /// <summary>Slower sound may change the fire a little, but it can't lose energy. And it has to be worth it.</summary>
     [Fact]
     public void Slower_sound_gives_nearly_the_same_fire()

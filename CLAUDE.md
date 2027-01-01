@@ -10,8 +10,8 @@ The mod isn't called that because it simulates fuel for a nuclear jet engine, bu
 - **Calculated, not staged.** No pre-cut models, no "make a hole here", no rule for one shape, room or material. When something looks wrong, find the mistake in the principle.
 - **Nice looks come from the right conditions.** When a feature of real explosions is missing, like rolling folds, find out what causes it in reality, and put that condition in: how the fuel is thrown out, how rough it starts, the eddies, the wind. Don't paint the feature on.
 - **Accurate where it shows.** Put the hard simulation in what makes those features, and keep the rest simple. This isn't a tool for engineers: a temperature that's a bit off is fine if nobody can see it. The tests are there to find mistakes, and not to win decimals.
-- **Fine cells go in the fire.** Turbulence makes the folds, and a swirl needs roughly 4 to 8 cells to survive. So the fire and its edge get fine cells, and the air around it coarse ones that only carry pressure and wind. Not built yet. That finer cells bring out the folds shows on the ladder of a quarter `fireball`: smooth with 67 and 33 cm, rolled up with 17 cm.
-- **The system decides where fine cells go.** That's a part of its own, and it looks at what the flow does and not at which scene it is. Fine: interfaces, like the edge of the fire and of the smoke, strong shear, steep changes in heat, and later walls and cracks. Coarse: where the flow is uniform, where it isn't important, and what can't be seen from any side. That last one counts least, because hidden flow pushes the edge around and comes out a moment later. The principles are the same everywhere, only how exact they're worked out differs. So nothing may get lost where two sizes meet.
+- **Fine cells go in the fire.** Turbulence makes the folds, and a swirl needs roughly 4 to 8 cells to survive. So the fire and its edge get fine cells, and the air around it coarse ones that only carry pressure and wind. Built for the fire, as `coarser` (`Blocks.cs`), and not for scenes with walls yet. That finer cells bring out the folds shows on the ladder of a quarter `fireball`: smooth with 67 and 33 cm, rolled up with 17 cm.
+- **The system decides where fine cells go.** That's a part of its own, and it looks at what the flow does and not at which scene it is. Fine: interfaces, like the edge of the fire and of the smoke, strong shear, steep changes in heat, and later walls and cracks. Coarse: where the flow is uniform, where it isn't important, and what can't be seen from any side. That last one counts least, because hidden flow pushes the edge around and comes out a moment later. The principles are the same everywhere, only how exact they're worked out differs. So nothing may get lost where two sizes meet. It needs two ways of looking, and either one can ask for fine cells. Geometry: where is the edge now? Dynamics: where is the flow about to become turbulent, because shear is strong or growing? When things change fast it leans to the fine side, and a block goes back to large cells late.
 - **Test runs stay short.** Try ideas on small, short fireballs that take a few minutes at most. Long runs are for films and for proof. The skill `improve-the-look` says how to work like that.
 - **It's rendered first and gets fast later.** A frame may take as long as it needs. Keep the simulator so separate that a real-time one can take its place.
 - **No visible voxels.** Grids and elements are for calculating. What you see is the smooth model.
@@ -56,6 +56,7 @@ Each one can be changed alone, from the command line and in Unity:
 | `stepSafety` | Part of the longest stable time step that's used. The step itself always follows from the sizes, nobody sets it by hand |
 | `fuelBits` | How many bits the fuel is divided into |
 | `soot` | Part of the fuel that turns to soot where it burns without air to spare. All smoke is soot. This one is for the look, and isn't a resolution |
+| `coarser` | 2 makes the cells of air twice as large where nothing happens, and `Blocks.cs` decides where that is. At 1 all cells are the same |
 | `slowSound` | An optimization, off at 0. Once the shock wave is gone, sound slows down until the wind goes at this part of its speed (`SlowSound.cs`). 0.3 works well |
 | `dustBits` | How many light particles of debris |
 | `couplingEvery` | How many steps of the solid go by between exchanges with the air |
@@ -165,7 +166,7 @@ Rules:
 |---|---|---|
 | **Slower sound**, or finding the pressure for the whole air at once, when the shock wave is gone | How fast something has to be to count as a shock | **Built**, as `slowSound`. A quarter fireball with cells of 0.33 m and 0.3: 3.4 times fewer steps, no energy lost, the same width and brightness, 2% more burned. The look is the same, with small differences in the late curls. Given up: sound in the late fire, and it doesn't work with walls yet. Most steps are now in the first 0.1 s. The step follows from the speed of sound, while the fire moves much slower. A quarter fireball with cells of 0.25 m takes 30,000 steps for 1.5 s. Measured with 0.33 m: after 0.1 s the wind is at most 17 m/s and sound in the fire goes 800 to 1000 m/s, and the pressure is less than 2% off (0.1% after 0.3 s). The mod did it: a fixed step of 1/30 s, and a separate shock wave |
 | **Only work out the air that's busy** | How fast or hot air has to be | The mod's most important one in the first second (`BUSY`). Too high and the wind stops close to the fire. Keep calm air that still has pressure, and let the part shrink by one cell each step, or there are gusts out of nothing. Here only rows that are completely at rest are skipped, which changes nothing |
-| **Coarser cells away from the action** | Largest cell | Needed for the full simulation too, see the principles. How coarse is the dial. Measured on a fireball of 20 x 24 x 20 m: what glows is in 9 to 14% of the blocks of 1 m, and 10 to 22% of those of 2 m. One box around it is 11 to 46%, 30% on average. Not tried. In the mod, larger cells missed doors and thin walls |
+| **Coarser cells away from the action** | Largest cell | Needed for the full simulation too, see the principles. How coarse is the dial. Measured on a fireball of 20 x 24 x 20 m: what glows is in 9 to 14% of the blocks of 1 m, and 10 to 22% of those of 2 m. One box around it is 11 to 46%, 30% on average. **Built** with two sizes, as `coarser`. A matrix of strategies on a quarter fireball with cells of 0.25 m, at 0.5 s, against fine cells everywhere (edge is how much edge the fire has, so how many folds) is below. In the mod, larger cells missed doors and thin walls |
 | **Larger cells for larger bombs** | Cells across the fire | The mod did it, so a large explosion took about as long as a small one |
 | **Less exact pressure** | Rounds of the solver | The mod's `ROUNDS`. Only when the pressure is found for the whole air at once |
 | **Fewer bits of fuel** | `fuelBits` | It's a dial already. At 0.33 m, 4,000 and 16,000 burned the same amount within 0.3% |
@@ -177,6 +178,17 @@ Rules:
 | **Fewer steps through the fire when drawing** | `_Steps` in `Fire.shader` | 160 showed a hatch pattern and 500 doesn't |
 | **Small folds that are drawn and not calculated**, on a coarser fire | How much detail is added | Only for real time, never in the full simulation. Not tried. They have to go along with the air, or they shimmer. The mod did it with patches of a different shade, that the air rolls up into folds |
 | **On the graphics card** | – | See "Not decided yet" |
+
+The matrix for `coarser`:
+
+| Strategy | Cells | Time | Edge |
+|---|---|---|---|
+| Fine everywhere | 154,000 | 23.9 s | 100% |
+| Large everywhere | 19,000 | 1.6 s | 56% |
+| Blocks of 4, loose rules | 87,000 | 21.0 s | 97% |
+| **Blocks of 2, strict rules** (the standard) | 47,000 | 13.4 s | 97% |
+| Blocks of 2, stricter | 37,000 | 10.9 s | 95% |
+| Blocks of 2, only shear | 35,000 | 10.7 s | 83% |
 
 In the mod these weren't worth it: skipping cells at rest within a row, remembering how far walls are, and not drawing what's deep inside the fire. That was in Lua, so it can be different here.
 ## Smoke and dust

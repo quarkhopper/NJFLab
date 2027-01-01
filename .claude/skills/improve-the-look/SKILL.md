@@ -27,6 +27,8 @@ NJFLab exists because explosions look so damn cool. The look has to come out of 
 - Make it cheaper in this order: shorter (`--duration`), fewer frames, a quarter (`--slice 1`), a smaller piece. Coarser cells come last, because they're often the cause.
 - Half the size of the cells is 16 times the work. Work out how long it takes before you start it.
 - Don't test turbulence in a flat slice of one cell thick. Swirls only break up in to smaller ones in three directions.
+- Choosing between strategies? Make a matrix: the same small scene for each one, scored on how much of the look is left against cells and time. Count the edge of the fire (how steep the heat is, added up) for the folds.
+- Run one calculation at a time. Each one uses all processors, and two together take 5 to 8 times as long.
 - Compare with the same seed, and change one thing at a time.
 - Turning something off to find the cause is fine. Leaving it off to get the look isn't.
 

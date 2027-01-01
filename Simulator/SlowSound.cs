@@ -34,7 +34,14 @@ public sealed partial class Air
         double next = Math.Min(times * times, slow * Math.Pow(2, (Time - lastSlow) / Doubling));
         if (Math.Abs(next / slow - 1) < 0.02) return false;
         double part = slow / next;
-        // What's taken out is remembered, so the energy still adds up
+        foreach (var a in Grids()) a.Divide(part, next);
+        lastSlow = Time;
+        return true;
+    }
+
+    /// <summary>What's taken out is remembered, so the energy still adds up.</summary>
+    void Divide(double part, double by)
+    {
         setAside += ElasticSolid.SumChunks(count, (from, to) =>
         {
             double sum = 0;
@@ -42,11 +49,10 @@ public sealed partial class Air
             {
                 double less = (now[4][i] - Moving(i, now[0][i])) * (1 - part);
                 now[4][i] -= less;
-                sum += less * Room(i % Wide);
+                if (!Skip(i)) sum += less * Room(i % Wide);
             }
             return sum;
         });
-        (slow, lastSlow) = (next, Time);
-        return true;
+        slow = by;
     }
 }
