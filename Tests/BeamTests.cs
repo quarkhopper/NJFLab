@@ -379,6 +379,20 @@ public class FireTests
         return speed / mass / exact;
     }
 
+    /// <summary>Slower sound may change the fire a little, but it can't lose energy. And it has to be worth it.</summary>
+    [Fact]
+    public void Slower_sound_gives_nearly_the_same_fire()
+    {
+        var scene = Scenes.Find("fireball");
+        var dials = scene.Standard.With("slice", 1).With("airCell", 0.6666667).With("duration", 0.6).With("stepSafety", 0.8);
+        RunResult real = null!, slower = null!;
+        Parallel.Invoke(() => real = scene.Run(dials), () => slower = scene.Run(dials.With("slowSound", 0.3)));
+        double Of(RunResult r, string name) => r.Numbers.Single(n => n.Name == name).Value;
+        Assert.Equal(1, slower.EnergyOut.Sum(e => e.Joule) / slower.EnergyIn, 8);
+        foreach (string name in new[] { "How wide it gets", "Burned", "Brightest" }) Assert.InRange(Of(slower, name) / Of(real, name), 0.95, 1.05);
+        Assert.InRange(Of(slower, "Steps") / Of(real, "Steps"), 0, 0.6);
+    }
+
     /// <summary>The surface of a burning drop gets smaller at a steady rate. For kerosene that's about 1 mm2 each second.</summary>
     [Fact]
     public void A_drop_burns_as_fast_as_a_real_one()

@@ -13,7 +13,7 @@ public sealed class FireballScene : IScene
 
     public string Name => "fireball";
     public string What => $"{Kilos} kg of jet fuel in drops of {Drop * 1000} mm is thrown out by {Charge * 1000} g of TNT at {Up} m above the ground, and burns";
-    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "fuelBits", "soot", "stepSafety", "duration", "framesPerSecond", "slice", "seed" };
+    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "fuelBits", "soot", "slowSound", "stepSafety", "duration", "framesPerSecond", "slice", "seed" };
     public Dials Standard { get; } = new(("airCell", 0.5), ("duration", 1.5), ("framesPerSecond", 60));
 
     public RunResult Run(Dials dials, Action<Frame>? save = null)
@@ -23,7 +23,7 @@ public sealed class FireballScene : IScene
         int half = (int)Math.Round(Wide / 2 / dials.AirCell), wide = quarter ? half : 2 * half, copies = quarter ? 4 : 1;
         double cell = Wide / 2 / half;
         Edge low = quarter ? Edge.Mirror : Edge.Still;
-        var air = new Air(wide, (int)Math.Round(High / cell), wide, cell, [low, Edge.Wall, low], [Edge.Still, Edge.Still, Edge.Still], fuel: Fuel.Kerosene with { SootAfter = dials.Soot });
+        var air = new Air(wide, (int)Math.Round(High / cell), wide, cell, [low, Edge.Wall, low], [Edge.Still, Edge.Still, Edge.Still], fuel: Fuel.Kerosene with { SootAfter = dials.Soot }) { SlowSound = dials.SlowSound };
         Vec3 at = quarter ? new(0, Up, 0) : new(half * cell, Up, half * cell);
         var (moving0, heat0) = air.Energy();
         var rough = new WeakSpots(dials.Seed, 0.9, Radius); // it comes out in fingers, about as wide as the ball
@@ -90,6 +90,7 @@ public sealed class FireballScene : IScene
                 $"How wide it is goes by the part that's hotter than {Visible} K. It lasts until 90% of the light is out.",
                 "Fuel burns as soon as it's mixed with air. It doesn't need a spark, and can't go out.",
                 "Hot air has the same 'springiness' (1.4) as cold air here, so it gets a bit too large for its heat.",
+                .. dials.SlowSound > 0 ? [$"Sound was slowed down {Dials.Text(Math.Round(air.Slower, 1))} times at the end. Heat that left the scene since then partly counts as still there."] : Array.Empty<string>(),
                 .. quarter ? ["This is one quarter between two mirrors, so all four quarters are the same."] : Array.Empty<string>(),
             ]);
     }

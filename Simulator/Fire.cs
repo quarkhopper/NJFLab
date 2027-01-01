@@ -50,7 +50,7 @@ public sealed partial class Air
     {
         double d = now[0][i], moving = (now[1][i] * now[1][i] + now[2][i] * now[2][i] + now[3][i] * now[3][i]) / (2 * d);
         const double Cold = 288.15, Takes = 1005, More = 0.065;
-        double heat = G * (now[4][i] - moving) / d - Takes * Cold;
+        double heat = slow * G * (now[4][i] - moving) / d - Takes * Cold;
         return heat < 0 ? Cold + heat / Takes : Cold + (Math.Sqrt(Takes * Takes + 4 * More * heat) - Takes) / (2 * More);
     }
 
@@ -252,7 +252,7 @@ public sealed partial class Air
     void Burn(double step)
     {
         var (fuel, heat) = (now[6], now[4]);
-        Burned += ElasticSolid.SumChunks(Deep * High, (from, to) =>
+        double burned = ElasticSolid.SumChunks(Deep * High, (from, to) =>
         {
             double sum = 0;
             for (int row = from; row < to; row++)
@@ -266,11 +266,13 @@ public sealed partial class Air
                     double rich = Math.Min(1, fuel[i] * Fuel.Oxygen / Oxygen(i));
                     now[8][i] += burns * Fuel.SootAfter * rich;
                     fuel[i] -= burns;
-                    heat[i] += burns * Fuel.Heat;
+                    heat[i] += burns * Fuel.Heat / slow;
                     sum += burns * Room(x);
                 }
             return sum;
         }, 32);
+        Burned += burned;
+        setAside += burned * Fuel!.Heat * (1 - 1 / slow);
     }
 
     /// <summary>How fast the air is sheared, in 1/s. Air that's only pressed together doesn't count.</summary>
@@ -355,6 +357,7 @@ public sealed partial class Air
             }, 64);
         }
         Glowed += away * time;
+        setAside -= away * time * (1 - 1 / slow);
         double soonest = double.MaxValue;
         var locked = new object();
         Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, count), () => double.MaxValue, (range, _, soon) =>
@@ -362,7 +365,7 @@ public sealed partial class Air
             for (int i = range.Item1; i < range.Item2; i++)
             {
                 if (gain[i] == 0) continue;
-                double change = gain[i] / Cell;
+                double change = gain[i] / Cell / slow;
                 soon = Math.Min(soon, now[4][i] / Math.Abs(change));
                 now[4][i] += change * time;
             }

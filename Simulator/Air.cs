@@ -113,7 +113,7 @@ public sealed partial class Air
             int i = Index(x, y, z);
             double d = now[0][i];
             var v = new Vec3(now[1][i], now[2][i], now[3][i]) * (1 / d);
-            return new(d, v, (G - 1) * (now[4][i] - d * Vec3.Dot(v, v) / 2));
+            return new(d, v, slow * (G - 1) * (now[4][i] - d * Vec3.Dot(v, v) / 2));
         }
     }
 
@@ -159,7 +159,7 @@ public sealed partial class Air
             if (!covered) continue;
             Walls!.Covered[i] = true;
             if (!first) Store(i, 1);
-            (now[0][i], now[1][i], now[2][i], now[3][i], now[4][i]) = (Gas.Still.Density, 0, 0, 0, Gas.Still.Pressure / (G - 1));
+            (now[0][i], now[1][i], now[2][i], now[3][i], now[4][i]) = (Gas.Still.Density, 0, 0, 0, Gas.Still.Pressure / slow / (G - 1));
             for (int q = 5; q < kinds; q++) now[q][i] = 0;
         }
         int[] stride = [1, Wide, Wide * High];
@@ -221,7 +221,7 @@ public sealed partial class Air
     public (double Moving, double Heat) Energy()
     {
         double moving = Sum(i => (now[1][i] * now[1][i] + now[2][i] * now[2][i] + now[3][i] * now[3][i]) / (2 * now[0][i]));
-        return (moving, Sum(i => now[4][i] + (kinds > 5 ? now[7][i] : 0)) - moving);
+        return (moving, Sum(i => now[4][i] + (kinds > 5 ? now[7][i] : 0)) - moving + setAside);
 
         double Sum(Func<int, double> what) => ElasticSolid.SumChunks(count, (from, to) =>
         {
@@ -235,9 +235,12 @@ public sealed partial class Air
     double LongestStep()
     {
         var fastest = new double[Deep * High];
+        var winds = new double[Deep * High];
+        var offs = new double[Deep * High];
+        double still = Gas.Still.Pressure / slow;
         Parallel.For(0, Deep * High, row =>
         {
-            double most = 0;
+            double most = 0, blows = 0, off = 0;
             for (int i = row * Wide; i < (row + 1) * Wide; i++)
             {
                 double d = now[0][i], u = now[1][i] / d, v = now[2][i] / d, w = now[3][i] / d;
@@ -248,19 +251,24 @@ public sealed partial class Air
                 if (High > 1) all += Math.Abs(v) + sound;
                 if (Deep > 1) all += Math.Abs(w) + sound;
                 most = Math.Max(most, all);
+                blows = Math.Max(blows, u * u + v * v + w * w);
+                off = Math.Max(off, Math.Abs(pressure / still - 1));
             }
-            fastest[row] = most;
+            (fastest[row], winds[row], offs[row]) = (most, blows, off);
         });
         double fast = 0;
         foreach (double f in fastest) fast = Math.Max(fast, f); // NaN stays NaN
         if (!double.IsFinite(fast)) throw new InvalidOperationException($"The air has no pressure left somewhere at {Dials.Text(Time)} s: the time step isn't stable");
+        (wind, pressureOff) = (Math.Sqrt(winds.Max()), offs.Max());
         return Cell / fast;
     }
 
     /// <summary>Goes on by one step, and not past <paramref name="until"/>.</summary>
     public void Advance(double stepSafety, double until)
     {
-        double step = Math.Min(stepSafety * LongestStep(), until - Time);
+        double longest = LongestStep();
+        if (SlowSound > 0 && SlowDown()) longest = LongestStep();
+        double step = Math.Min(stepSafety * longest, until - Time);
         Left += Flow(now, step / 2);
         Combine(false);
         Left += Flow(next, step / 2);
@@ -335,7 +343,7 @@ public sealed partial class Air
                     }
                 }
                 if (still && !walled) continue; // nothing happens here, and a lot of the air is like that
-                row.Edges(low[axis], high[axis]);
+                row.Edges(low[axis], high[axis], Gas.Still.Pressure / slow);
                 if (walled)
                 {
                     for (int c = 0, i = start; c < length; c++, i += stride) (row.Low[c], row.High[c]) = (walls!.Low[axis][i], walls.High[axis][i]);
@@ -405,7 +413,7 @@ public sealed partial class Air
             double[][] Lists(int more) => [.. Enumerable.Range(0, kinds).Select(_ => new double[length + more])];
         }
 
-        public void Edges(Edge low, Edge high)
+        public void Edges(Edge low, Edge high, double stillPressure)
         {
             for (int n = 0; n < 2; n++)
             {
@@ -417,7 +425,7 @@ public sealed partial class Air
             {
                 if (edge == Edge.Still)
                 {
-                    (D[to], U[to], V[to], W[to], P[to]) = (Gas.Still.Density, 0, 0, 0, Gas.Still.Pressure);
+                    (D[to], U[to], V[to], W[to], P[to]) = (Gas.Still.Density, 0, 0, 0, stillPressure);
                     for (int q = 5; q < kinds; q++) All[q][to] = 0;
                     return;
                 }

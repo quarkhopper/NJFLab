@@ -5,7 +5,7 @@ description: How to get a feature of real explosions in to the simulation, like 
 
 # Improve the look
 
-The look has to come out of the simulation. Put in the conditions that make a feature in reality, and never paint the feature on. Put the work where it shows: this isn't a tool for engineers.
+NJFLab exists because explosions look so damn cool. The look has to come out of the simulation. Put in the conditions that make a feature in reality, and never paint the feature on. Put the work where it shows: this isn't a tool for engineers.
 
 ## Steps
 1. **Name the feature.** Say what's missing compared to real explosions, in words you can check in a picture: "the edge of the smoke rolls up in to folds of about 1 m".
@@ -18,7 +18,7 @@ The look has to come out of the simulation. Put in the conditions that make a fe
 4. **Prove it small.** Change one thing, in the smallest scene that can show the feature. See below.
 5. **Scale up only when it shows.** First a whole scene that's coarse or short, then the film. If it doesn't show, go back to step 3 and don't try it larger.
 6. **Check that it's still right.** Run the tests and a small ladder. Energy from nowhere stops everything.
-7. **Show Dan**, next to the version before. He judges the look. Say what's proven and what isn't.
+7. **Show Dan** as soon as there's something to see, also when it's still rough: open the `film.html` in the browser pane, and say what's rough about it. Put it next to the version before. He judges the look. Say what's proven and what isn't.
 8. **Write it down** in `CLAUDE.md`: what was decided, what was tried and didn't work, and what it costs.
 
 ## Prove it small
@@ -37,7 +37,13 @@ The look has to come out of the simulation. Put in the conditions that make a fe
 | What gives the fire its shape: lift, shear, eddies, how the fuel is thrown out | Temperatures that are a bit off where nobody can see it |
 | Cracks and chunks that are in the picture | Numbers only an engineer needs |
 
+Choose this by what the flow does (interfaces, shear, steep changes), never by hand for one scene. Uniform, unimportant and unseen parts can be coarse. Only how exact it's worked out may differ, and not the principles: the same physics everywhere, and nothing gets lost where two sizes meet.
+
 The tests with a known answer stay. They find mistakes.
+
+## What to compare with
+- Real explosions, and the promo video of the mod, that people like the look of: a dusk sky behind black smoke, a flash that lights up the haze, and smoke with many sharp, rolling folds.
+- The fireball film with the approved color: `FilmMaker.Render` with `-aim 9.5 -distance 28`. Use the same camera to compare.
 
 ## The renderer
 - Color and brightness are approved: `_WhiteHot` 1350 and `soot` 8%. Don't change those to hide a problem with the shape.
