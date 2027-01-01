@@ -60,7 +60,7 @@ public sealed partial class Air
         if (fine == null)
         {
             Edge[] lows = [.. low.Select((e, axis) => mirror[axis] ? Edge.Mirror : e)];
-            fine = new Air(2 * Wide, 2 * High, 2 * Deep, Cell / 2, lows, high, fuel: Fuel) { coarse = this, slow = slow };
+            fine = new Air(2 * Wide, 2 * High, 2 * Deep, Cell / 2, lows, high, fuel: Fuel) { coarse = this, slow = slow, SootBurns = SootBurns };
             fine.off = new bool[fine.count];
             Array.Fill(fine.off, true);
             fine.rowOn = new bool[fine.High * fine.Deep];

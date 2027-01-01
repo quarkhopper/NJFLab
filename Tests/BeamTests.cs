@@ -327,6 +327,26 @@ public class FireTests
         Assert.Equal(fuel, air.Burned + air.FuelLeft(), 1e-9);
     }
 
+    /// <summary>Hot soot with enough air burns up, and then all heat of the fuel has come out. When it can't burn, its heat and oxygen stay behind.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(0)]
+    public void Soot_burns_up_in_hot_air_and_gives_its_heat(double burns)
+    {
+        const int N = 8;
+        const double Kilos = 0.045, Cube = N * N * N;
+        var air = new Air(N, N, N, 1.0 / N, Closed, Closed, fuel: Fuel.Kerosene with { SootAfter = 0.3 }) { Lifts = false, SootBurns = burns };
+        air.Fill((x, y, z) => Gas.Still with { Speed = new(300 * Math.Cos(Math.PI * (y + 0.5) / N), 300 * Math.Cos(Math.PI * (x + 0.5) / N), 0) });
+        for (int i = 0; i < N * N * N; i++) air.AddFuel(i % N, i / N % N, i / N / N, Kilos / Cube, Kilos / Cube * Cold);
+        var (moving, heat) = air.Energy();
+        while (air.Time < 0.2) air.Advance(0.5, 0.2);
+        var (movingAfter, heatAfter) = air.Energy();
+        double soot = 0;
+        for (int i = 0; i < N * N * N; i++) soot += air.FireAt(i % N, i / N % N, i / N / N).Soot / Cube;
+        Assert.Equal(moving + heat + air.BurnedHeat, movingAfter + heatAfter + air.Glowed, 1e-6 * heatAfter);
+        Assert.Equal(air.Burned * 43e6 - soot * 32.8e6, air.BurnedHeat, 1e-6 * air.BurnedHeat);
+        if (burns > 0) Assert.InRange(soot / Kilos, 0, 0.003); else Assert.InRange(soot / Kilos, 0.05, 0.3);
+    }
     /// <summary>A lot of soot glows like something black: by its outside. A little soot glows by how much there is.</summary>
     [Theory]
     [InlineData(1.0, true)]

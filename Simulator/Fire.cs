@@ -14,7 +14,8 @@ public sealed record Fuel(double Heat, double Oxygen, double SootBefore, double 
 
 /// <summary>
 /// The fire. Two more things flow along with the air: how much of it came out of the bomb, and how much of that
-/// can still burn. The oxygen follows from those. Soot forms where fuel burns with too little air.
+/// can still burn. The oxygen follows from those. Soot forms where fuel burns with too little air. It keeps its heat and
+/// the oxygen it needs, until it burns as well. That's off by default (SootBurns).
 ///
 /// Fuel burns as fast as it gets mixed with air, and doesn't need a spark. Eddies do that. Those that are smaller
 /// than a cell have their own store of energy (Yoshizawa). It comes from air that gets sheared and from drops that
@@ -33,14 +34,20 @@ public sealed partial class Air
     const double SootDensity = 1800;    // kg/m3
     const double SootShade = 1331;      // how much soot takes up, for each m and K, times the part of the room it fills
 
+    const double SootHeat = 32.8e6;     // J/kg, what soot gives when it burns
+    const double SootNeeds = 2.67;      // kg of oxygen for each kg of soot
+    const double SootSize = 3e-8;       // m, how wide the small balls are that soot is made of
+
     readonly bool[] mirror = new bool[3];
     double[] gain = [], glow = [], shade = [], shear = [], stirs = [];
     double lastGlow, nextGlow;
 
     /// <summary>Fuel in kg, and heat in J, that burned.</summary>
     public double Burned => burnedHere + (fine?.burnedHere ?? 0);
-    double burnedHere, liftedHere;
-    public double BurnedHeat => Burned * (Fuel?.Heat ?? 0);
+    double burnedHere, liftedHere, heatHere;
+    public double BurnedHeat => heatHere + (fine?.heatHere ?? 0);
+    /// <summary>How fast hot soot burns in air: 1 is like measured soot, and at 0 it stays forever.</summary>
+    public double SootBurns { get; init; }
     /// <summary>Energy in J that left as light and heat rays.</summary>
     public double Glowed { get; private set; }
     /// <summary>Energy in J from hot air being lifted.</summary>
@@ -126,7 +133,7 @@ public sealed partial class Air
     }
 
     /// <summary>In kg/m3. What came from the bomb had none in it, and what burned took some.</summary>
-    double Oxygen(int i) => OxygenInAir * (now[0][i] - now[5][i]) - Fuel!.Oxygen * (now[5][i] - now[6][i]);
+    double Oxygen(int i) => OxygenInAir * (now[0][i] - now[5][i]) - Fuel!.Oxygen * (now[5][i] - now[6][i]) + SootNeeds * now[8][i];
 
     /// <summary>Vapor (kg) of a drop, and what it loses of its push (kg m/s) and energy (J).</summary>
     internal void Give(int i, double vapor, Vec3 push, double energy)
@@ -258,30 +265,52 @@ public sealed partial class Air
 
     void Burn(double step)
     {
-        var (fuel, heat) = (now[6], now[4]);
-        double burned = ElasticSolid.SumChunks(Deep * High, (from, to) =>
+        var (fuel, soot, heat) = (now[6], now[8], now[4]);
+        var locked = new object();
+        ElasticSolid.SumChunks(Deep * High, (from, to) =>
         {
-            double sum = 0;
+            double sum = 0, warm = 0;
             for (int row = from; row < to; row++)
                 for (int x = 0, i = row * Wide; x < Wide && !Idle(row); x++, i++)
                 {
-                    if (fuel[i] < 1e-12 || Skip(i)) continue;
-                    double can = Math.Min(fuel[i], Oxygen(i) / Fuel!.Oxygen);
-                    if (can <= 0) continue;
-                    double burns = can * (1 - Math.Exp(-Mixing * Fades * stirs[i] * step));
-                    // Fuel with more than enough air around it burns clean
-                    double rich = Math.Min(1, fuel[i] * Fuel.Oxygen / Oxygen(i));
-                    now[8][i] += burns * Fuel.SootAfter * rich;
-                    fuel[i] -= burns;
-                    heat[i] += burns * Fuel.Heat / slow;
-                    sum += burns * Room(x);
+                    if (fuel[i] < 1e-12 && soot[i] < 1e-12 || Skip(i)) continue;
+                    double oxygen = Oxygen(i), mixes = Mixing * Fades * stirs[i], gives = 0;
+                    if (oxygen <= 0) continue;
+                    if (fuel[i] >= 1e-12)
+                    {
+                        double burns = Math.Min(fuel[i], oxygen / Fuel!.Oxygen) * (1 - Math.Exp(-mixes * step));
+                        // Fuel with more than enough air around it burns clean
+                        double rich = Math.Min(1, fuel[i] * Fuel.Oxygen / oxygen), left = burns * Fuel.SootAfter * rich;
+                        fuel[i] -= burns;
+                        soot[i] += left;
+                        oxygen -= burns * Fuel.Oxygen - left * SootNeeds;
+                        gives = burns * Fuel.Heat - left * SootHeat;
+                        sum += burns * Room(x);
+                    }
+                    if (SootBurns > 0 && soot[i] >= 1e-12 && oxygen > 0 && mixes > 0)
+                    {
+                        // It has to get mixed with air, and then the oxygen has to get in to it. The slowest one counts most
+                        double hot = Temperature(i), takes = SootBurns * 6 / (SootDensity * SootSize) * SootRate(hot, oxygen / 0.032 * 8.314 * hot / 101325);
+                        double burns = takes > 0 ? Math.Min(soot[i], oxygen / SootNeeds) * (1 - Math.Exp(-step / (1 / mixes + 1 / takes))) : 0;
+                        soot[i] -= burns;
+                        gives += burns * SootHeat;
+                    }
+                    heat[i] += gives / slow;
+                    warm += gives * Room(x);
                 }
-            return sum;
+            lock (locked) { burnedHere += sum; heatHere += warm; setAside += warm * (1 - 1 / slow); }
+            return 0;
         }, 32);
-        burnedHere += burned;
-        setAside += burned * Fuel!.Heat * (1 - 1 / slow);
     }
 
+    /// <summary>How fast oxygen eats the surface of soot, in kg for each m2 and second (Nagle and Strickland-Constable). Pressure of the oxygen is in atm.</summary>
+    static double SootRate(double hot, double oxygen)
+    {
+        if (hot < 800) return 0; // takes minutes, or longer
+        double a = 20 * Math.Exp(-15100 / hot), b = 4.46e-3 * Math.Exp(-7640 / hot), t = 1.51e5 * Math.Exp(-48800 / hot), z = 21.3 * Math.Exp(2060 / hot);
+        double part = 1 / (1 + t / (b * oxygen));
+        return 120 * (part * a * oxygen / (1 + z * oxygen) + b * oxygen * (1 - part));
+    }
     /// <summary>How fast the air is sheared, in 1/s. Air that's only pressed together doesn't count.</summary>
     double Shear(int x, int y, int z)
     {

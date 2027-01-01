@@ -15,6 +15,7 @@ public sealed class Dials
         new("stepSafety", "", 0.5, "part of the longest stable time step that's used"),
         new("fuelBits", "", 4000, "how many bits the fuel is divided into"),
         new("soot", "", 0.08, "part of the fuel that turns to soot where it burns without air to spare. More makes more smoke, and a fire that cools faster"),
+        new("sootBurns", "", 0, "how fast hot soot burns away where it gets air: 1 is like measured soot, and at 0 it stays. Burning takes away the black smoke"),
         new("slowSound", "", 0, "once the shock wave is gone, sound slows down until the wind goes at this part of its speed, so steps get longer. 0 is real sound, and 0.3 is a lot faster"),
         new("dustBits", "", 10000, "how many light particles of debris"),
         new("couplingEvery", "", 1, "steps of the solid between exchanges with the air"),
@@ -43,6 +44,7 @@ public sealed class Dials
     public double SolidSize => values["solidSize"];
     public int FuelBits => (int)values["fuelBits"];
     public double Soot => values["soot"];
+    public double SootBurns => values["sootBurns"];
     public double SlowSound => values["slowSound"];
     public double StepSafety => values["stepSafety"];
     public double Duration => values["duration"];
@@ -56,7 +58,7 @@ public sealed class Dials
     public Dials With(string name, double value)
     {
         _ = this[name];
-        bool zeroAllowed = name is "slice" or "seed" or "fuelBits" or "dustBits" or "soot" or "slowSound";
+        bool zeroAllowed = name is "slice" or "seed" or "fuelBits" or "dustBits" or "soot" or "sootBurns" or "slowSound";
         if (!double.IsFinite(value) || value < 0 || (value == 0 && !zeroAllowed))
             throw new ArgumentException($"{name} can't be {Text(value)}");
         if (name == "soot" && value > 0.5)

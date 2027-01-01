@@ -56,6 +56,7 @@ Each one can be changed alone, from the command line and in Unity:
 | `stepSafety` | Part of the longest stable time step that's used. The step itself always follows from the sizes, nobody sets it by hand |
 | `fuelBits` | How many bits the fuel is divided into |
 | `soot` | Part of the fuel that turns to soot where it burns without air to spare. All smoke is soot. This one is for the look, and isn't a resolution |
+| `sootBurns` | How fast hot soot burns away where it gets air. 1 is like measured soot, and 0 (the standard) keeps it all. Also for the look |
 | `coarser` | 2 makes the cells of air twice as large where nothing happens, and `Blocks.cs` decides where that is. At 1 all cells are the same |
 | `slowSound` | An optimization, off at 0. Once the shock wave is gone, sound slows down until the wind goes at this part of its speed (`SlowSound.cs`). 0.3 works well |
 | `dustBits` | How many light particles of debris |
@@ -164,6 +165,7 @@ What the numbers and methods in the code come from. New ones go in here too. 'Re
 | Energy of small eddies (`Fire.cs`) | A. Yoshizawa and K. Horiuti, *A statistically-derived subgrid-scale kinetic energy model for the large-eddy simulation of turbulent flows*, J. Phys. Soc. Japan 54(8), 2834-2839 (1985), [doi.org/10.1143/JPSJ.54.2834](https://doi.org/10.1143/JPSJ.54.2834) | Traced |
 | How fast eddies mix fuel and air (`Fire.cs`) | B. F. Magnussen and B. H. Hjertager, *On mathematical modeling of turbulent combustion with special emphasis on soot formation and combustion*, Symposium (International) on Combustion 16(1), 719-729 (1977), [doi.org/10.1016/S0082-0784(77)80366-4](https://doi.org/10.1016/S0082-0784%2877%2980366-4). Their 4 isn't confirmed: others use 0.35 to 4 | Traced |
 | Drops that burn (`FuelBits.cs`) | D. B. Spalding, *The combustion of liquid fuels*, Symposium (International) on Combustion 4(1), 847-864 (1953) | Traced |
+| Soot that burns (`Fire.cs`) | J. Nagle and R. F. Strickland-Constable, *Oxidation of carbon between 1000-2000 C*, Proc. Fifth Carbon Conference (1962). Three of the four numbers in the exponents were found in a NASA report that quotes them, and the rest is from memory | Traced |
 | Drops in wind (`FuelBits.cs`) | W. E. Ranz and W. R. Marshall, *Evaporation from drops*, Chemical Engineering Progress 48, from p. 141 (1952) | Traced |
 | What flows between cells of air (`Air.cs`) | E. F. Toro, M. Spruce and W. Speares, *Restoration of the contact surface in the HLL-Riemann solver*, Shock Waves 4, 25-34 (1994), [doi.org/10.1007/BF01414629](https://doi.org/10.1007/BF01414629) | Traced |
 | Less smoothing in slow air (`Air.cs`) | B. Thornber, A. Mosedale, D. Drikakis, D. Youngs and R. Williams, *An improved reconstruction method for compressible flows with low Mach number features*, J. Computational Physics 227(10), 4873-4894 (2008). Later papers of Thornber ([arXiv:1911.01617](https://arxiv.org/abs/1911.01617), [arXiv:1803.10502](https://arxiv.org/abs/1803.10502)) say that it's used like this, with the same kind of method. The formula itself is from memory and not checked in the paper, but ours is tested: shocks stay the same, and the rising ball gets better at each size | Traced |
@@ -223,9 +225,10 @@ In the mod these weren't worth it: skipping cells at rest within a row, remember
 ## Smoke and dust
 It's for the look, so what makes soot and dust can be an assumption. Write each one down here, and give it a dial.
 - Where fuel burns with no air to spare, a part of it turns to soot (`soot`, 8% is a guess). With more air it makes less, and a drop that burns alone in the open hardly makes any. With a fixed part everywhere, stray drops hid the fire in a black ball.
-- Soot that's hot and gets air would burn up again. That isn't in there.
+- Soot that's hot and gets air burns up in reality. It's in there as `sootBurns`, but off: with cells of 0.25 m it took away the black smoke and the contrast, left a white blob, and cut the light from 18% of the heat to 9%, also with twice as much soot formed (12%). All soot and air in a cell count as mixed, so it probably burns too easily here. Soot always keeps the heat and the oxygen that it would need, so those add up either way.
 - Soot goes along with the air, and never falls or sticks to something.
-- Dan saw that the soot looks like a closed membrane over the fire, where fire should peek through now and then. What to try, in this order: sharper turbulence, hot soot that burns away where it meets fresh air, and then soot that sticks together. Clumps stay around a thousandth of a millimeter in two seconds, so they'd still float along, but large flakes could look good as debris that falls.
+- Dan saw that the soot looks like a closed membrane over the fire, where fire should peek through now and then. Sharper turbulence (see the air, above) already breaks it open. Burning it away looked worse. What's left to try is soot that sticks together. Clumps stay around a thousandth of a millimeter in two seconds, so they'd still float along, but large flakes could look good as debris that falls.
+- Moisture isn't in there yet, Dan's idea. Three things could show: haze in the air that the flash lights up (the renderer has a simple one), water from the burned fuel that condenses in the cooled cloud and makes it lighter, and in moist air a white cloud that flashes up for a moment behind the shock, where the pressure drops. It needs the moisture of the air as a dial, and light that scatters. It lights up what's around the fire, and doesn't make the fire itself glow more, so don't use it to make up for too little soot.
 - Dust doesn't exist yet (step 6).
 
 ## Not decided yet
