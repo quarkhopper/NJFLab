@@ -200,6 +200,8 @@ One ton with cells of 1.55 m, 3 s of fire, seed 1: 27 s for the bones and 16 s f
 
 The outline of the smoke was smooth because the pull back to the first pass was too strict: it undid bumps and dents from about 3 m, and filled dents as soon as they were made. Now it only holds what's larger than a billow. The underside gets ragged and the sides lumpier, and the top stays round. Dan: some really large explosions look like that too, so don't force it.
 
+`--strength` is a slider for the look (Dan), and belongs in the UI. Tried at 2.5, 5 and 10 with `--follows 3`: the large shape holds at each. At 5 the folds get smaller, and at 10 the smoke breaks in to the fire and its outline gets ragged all around, also at the top. Above 1 it's more than the physics says.
+
 `--finer 8` adds a third size of swirls, in cells of 19 cm, and that gives the grit: small curls on the larger flames. With `--strength 2.5 --follows 3` it takes 137 s and 10.5 GB for 3 s of fire, because all cells are small. A third pass of its own should only work along the edge that shows. That isn't built.
 
 ## Effects in the renderer
