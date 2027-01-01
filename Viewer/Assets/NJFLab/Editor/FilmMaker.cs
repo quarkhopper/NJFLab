@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using UnityEditor;
+using UnityEditor.Media;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -19,6 +20,7 @@ namespace NJFLab.Viewer
     /// -breading 1 (which part of the edge gets fine folds, the most violent places first. 0 is off, the standard, 0.1 only the most violent, and 1 everywhere), with
     /// -crisp 6 (how strong), -crumbs 8 (the widest folds, in cells), -loose 2 (how far they can push the surface) and -finer 2 (cells in one of the simulation). See Shell.cs
     /// -only 9,30,60 (only these frames)
+    /// It makes a film.mp4, a film.html that plays in a browser, and a picture of each frame. The width and height have to be even.
     /// </summary>
     public static class FilmMaker
     {
@@ -40,7 +42,7 @@ namespace NJFLab.Viewer
             var (player, camera) = Build(Argument("frames") ?? throw new ArgumentException("Which frames? -frames [folder]"), Number("distance", 25), Number("aim", 5), Number("turn", 0.5f));
             Directory.CreateDirectory(to);
             var target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
-            var picture = new Texture2D(width, height, TextureFormat.RGB24, false);
+            var picture = new Texture2D(width, height, TextureFormat.RGBA32, false);
             camera.targetTexture = target;
             // Only for this film, and not in the material that's kept
             player.haze.sharedMaterial = new Material(player.haze.sharedMaterial);
@@ -72,6 +74,12 @@ namespace NJFLab.Viewer
 
             var only = Argument("only")?.Split(',');
             var all = new System.Collections.Generic.List<string>();
+            // At the speed of the real thing. Loose frames don't make a video
+            using var video = only != null || player.Length <= 0 ? null : new MediaEncoder(Path.Combine(to, "film.mp4"), new VideoTrackAttributes
+            {
+                frameRate = new MediaRational(Mathf.Max(1, (int)Math.Round((player.Count - 1) / player.Length / every))),
+                width = (uint)width, height = (uint)height, includeAlpha = false, bitRateMode = VideoBitrateMode.High
+            });
             for (int n = 0; n < player.Count; n++)
             {
                 if (only != null ? Array.IndexOf(only, n.ToString()) < 0 : n % every > 0) { player.Skip(n); continue; }
@@ -79,6 +87,8 @@ namespace NJFLab.Viewer
                 camera.Render();
                 RenderTexture.active = target;
                 picture.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+                picture.Apply(false);
+                video?.AddFrame(picture);
                 byte[] jpg = picture.EncodeToJPG(92);
                 File.WriteAllBytes(Path.Combine(to, $"{all.Count:00000}.jpg"), jpg);
                 all.Add($"\"{Convert.ToBase64String(jpg)}\"");

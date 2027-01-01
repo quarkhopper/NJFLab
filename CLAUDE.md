@@ -175,7 +175,7 @@ Don't start a step before the one before it holds on the ladder.
 ### After the prototype
 Dan's plans for when the steps above work and are dialed in, in this order:
 - Check in the Claude skills that are crucial to the design
-- The app with its UI, and an API in it. Dan is keen to start on this soon, and wants to go on with the development in it. Decide together if it comes right after the small billows, or before them. Claude uses that to load scenes, turn dials and start films while Dan watches, and the UI refreshes while new things are being built. It only listens on this PC.
+- The app with its UI, and an API in it. **This is what comes next** (Dan, 2027-01-01). After that the work on the explosion goes on inside it: the app stays open while Claude changes things, and Claude calls the API to load a scene, turn dials and refresh the viewport. So a change to the simulator or the look has to show up without starting the app again, wherever that's possible. Claude uses that to load scenes, turn dials and start films while Dan watches, and the UI refreshes while new things are being built. It only listens on this PC.
 - Air at rest that can be set: its temperature and pressure, and so its density. They can change gradually, like with height, and there can be zones, like a cold cellar or a room under pressure. Two things to solve: air that gets thinner with height has to carry itself and stay at rest (test that first), and a zone with another pressure needs walls around it. `Gas.Still` is that air now, the same everywhere. Lift, the edges of the scene and covered cells count on it. The temperature and the glow in `Fire.cs` have their own fixed 288.15 K
   - In the full version the air settles by itself before the bomb goes off. Constant sources (heat, cold, pressure, wind, a fan) keep pumping at the edges and at surfaces, and go on during the explosion. What's set by hand is then only where it starts from
   - It's settled when the averages don't change anymore. Warm air keeps swirling, so it never stands completely still. Say in the output how far it got
@@ -183,7 +183,7 @@ Dan's plans for when the steps above work and are dialed in, in this order:
   - It needs what isn't there yet: edges that hold a temperature, pressure or flow, heat that goes between air and walls, and small eddies everywhere instead of only near the fire
   - Settling takes minutes and not seconds. With a step that follows the speed of sound that's millions of steps, so it needs the first one of the [optimizations](#optimizations)
 - Real time: the optimizations, each with its own switch and strength. See [Optimizations](#optimizations)
-- Export videos with ffmpeg
+- Export videos. `FilmMaker` already makes a `film.mp4` with what Unity has built in, so ffmpeg is only needed for other formats. That part only works in the Unity editor, and not yet in a finished app
 - For fun: import parts of VRChat avatars as models in a scene, and put textures on objects
 
 ## Sources
