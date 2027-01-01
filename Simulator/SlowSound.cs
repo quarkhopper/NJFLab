@@ -42,6 +42,7 @@ public sealed partial class Air
     /// <summary>What's taken out is remembered, so the energy still adds up.</summary>
     void Divide(double part, double by)
     {
+        if (OnGraphics) { DivideOnCard(part, by); return; }
         setAside += ElasticSolid.SumChunks(count, (from, to) =>
         {
             double sum = 0;

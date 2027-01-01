@@ -34,8 +34,8 @@ public sealed partial class Air
     readonly Edge[] low, high;
     readonly bool round;
     readonly int kinds; // how many things flow: 5, or 9 with fuel
-    double[][] now, next; // mass, momentum in x, y and z, energy, mass from the bomb, fuel, energy of small eddies, and soot, all for each m3
-    readonly double[][] change;
+    double[][] now, next = []; // mass, momentum in x, y and z, energy, mass from the bomb, fuel, energy of small eddies, and soot, all for each m3
+    double[][] change = [];
 
     public int Wide => size[0];
     public int High => size[1];
@@ -44,7 +44,7 @@ public sealed partial class Air
     public double Time { get; private set; }
     public int Steps { get; private set; }
     /// <summary>Energy in J that left through open edges, and is below 0 if more came in.</summary>
-    public double Left => leftHere + (fine?.Left ?? 0);
+    public double Left { get { Home(); return leftHere + (fine?.Left ?? 0); } }
     double leftHere;
     /// <summary>What's in the way of the air, if anything is.</summary>
     public Walls? Walls { get; set; }
@@ -80,12 +80,9 @@ public sealed partial class Air
         for (int axis = 0; axis < 3; axis++) mirror[axis] = low[axis] == Edge.Mirror;
         this.low = [.. low.Select(e => e == Edge.Mirror ? Edge.Wall : e)];
         now = Lists();
-        next = Lists();
-        change = Lists();
         Fill((_, _, _) => Gas.Still);
-
-        double[][] Lists() => [.. Enumerable.Range(0, kinds).Select(_ => new double[count + Pad])]; // with a bit more, so eight can be read at the end
     }
+    double[][] Lists() => [.. Enumerable.Range(0, kinds).Select(_ => new double[count + Pad])]; // with a bit more, so eight can be read at the end
 
     /// <summary>The middle of a cell, in m.</summary>
     public Vec3 Middle(int x, int y, int z) => new((x + 0.5) * Cell, (y + 0.5) * Cell, (z + 0.5) * Depth);
@@ -96,6 +93,7 @@ public sealed partial class Air
 
     public void Fill(Func<int, int, int, Gas> what)
     {
+        Change();
         for (int z = 0; z < Deep; z++)
             for (int y = 0; y < High; y++)
                 for (int x = 0; x < Wide; x++)
@@ -111,6 +109,7 @@ public sealed partial class Air
     {
         get
         {
+            Home();
             int i = Index(x, y, z);
             double d = now[0][i];
             var v = new Vec3(now[1][i], now[2][i], now[3][i]) * (1 / d);
@@ -121,6 +120,7 @@ public sealed partial class Air
     /// <summary>Puts mass (kg) and energy (J) in a cell, on top of what's there.</summary>
     public void Add(int x, int y, int z, double mass, double energy)
     {
+        Change();
         now[0][Index(x, y, z)] += mass / Room(x);
         now[4][Index(x, y, z)] += energy / Room(x);
     }
@@ -156,6 +156,7 @@ public sealed partial class Air
     public void Block(Func<Vec3, bool> solid, Vec3? from = null, Vec3? to = null)
     {
         if (Walls is { Fixed: false }) throw new InvalidOperationException("These walls come from a solid");
+        Change();
         bool start = Walls == null;
         Walls ??= new(count, stiff: true);
         if (Coarser > 1) MakeFine();
@@ -306,16 +307,12 @@ public sealed partial class Air
     }
 
     /// <summary>In kg, without what's stored next to the walls.</summary>
-    public double Mass() => ElasticSolid.SumChunks(count, (from, to) =>
-    {
-        double sum = 0;
-        for (int i = from; i < to; i++) if (!Skip(i)) sum += now[0][i] * Room(i % Wide);
-        return sum;
-    }) + (fine?.Mass() ?? 0);
+    public double Mass() => Total(0);
 
     /// <summary>All energy in the air: in its movement, and in its heat. Small eddies count as heat, because that's what they turn in to.</summary>
     public (double Moving, double Heat) Energy()
     {
+        Home();
         double moving = Sum(i => (now[1][i] * now[1][i] + now[2][i] * now[2][i] + now[3][i] * now[3][i]) / (2 * now[0][i]));
         double heat = Sum(i => now[4][i] + (kinds > 5 ? now[7][i] : 0)) - moving + setAside;
         if (fine == null) return (moving, heat);
@@ -333,6 +330,7 @@ public sealed partial class Air
     /// <summary>The longest step that's stable, in s: nothing may cross more than one cell in it.</summary>
     double LongestStep()
     {
+        if (OnGraphics) return LongestStepOnCard();
         var fastest = new double[Deep * High];
         var winds = new double[Deep * High];
         var offs = new double[Deep * High];
@@ -370,10 +368,14 @@ public sealed partial class Air
     /// <summary>Goes on by one step, and not past <paramref name="until"/>.</summary>
     public void Advance(double stepSafety, double until)
     {
-        if (Coarser > 1 && Steps % 8 == 0) ChooseBlocks(Steps == 0 ? startsAt : null);
+        if (OnGraphics && (card == null || changed)) SendAir();
+        else if (Coarser > 1 && Steps % 8 == 0) ChooseBlocks(Steps == 0 ? startsAt : null);
         double longest = LongestStep();
         if (SlowSound > 0 && SlowDown()) longest = LongestStep();
         double step = Math.Min(stepSafety * longest, until - Time);
+        if (OnGraphics) { StepOnCard(step); return; }
+        HighestWatched = Math.Max(HighestWatched, this[watch.X, watch.Y, watch.Z].Pressure);
+        foreach (var a in Grids()) if (a.next.Length == 0) (a.next, a.change) = (a.Lists(), a.Lists());
         Stage(false);
         Stage(true);
         foreach (var a in Grids()) (a.now, a.next) = (a.next, a.now);

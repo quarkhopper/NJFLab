@@ -27,16 +27,20 @@ public sealed class FuelBits
     readonly Bit[] bits;
 
     /// <summary>In kg.</summary>
-    public double Mass => bits.Sum(b => b.Mass);
+    public double Mass { get { Home(); return bits.Sum(b => b.Mass); } }
     /// <summary>What flew out of the scene, in kg.</summary>
-    public double Gone { get; private set; }
+    public double Gone { get { Home(); return field; } private set; }
     /// <summary>Energy of their movement, in J, and what flew out of the scene with it.</summary>
-    public double Moving => bits.Sum(b => b.Mass * Vec3.Dot(b.Speed, b.Speed) / 2);
-    public double MovingGone { get; private set; }
+    public double Moving { get { Home(); return bits.Sum(b => b.Mass * Vec3.Dot(b.Speed, b.Speed) / 2); } }
+    public double MovingGone { get { Home(); return field; } private set; }
     /// <summary>In kg m/s.</summary>
-    public Vec3 Push => bits.Aggregate(default(Vec3), (sum, b) => sum + b.Speed * b.Mass);
+    public Vec3 Push { get { Home(); return bits.Aggregate(default(Vec3), (sum, b) => sum + b.Speed * b.Mass); } }
     /// <summary>Energy in J that they got by falling.</summary>
-    public double Fell { get; private set; }
+    public double Fell { get { Home(); return field; } private set; }
+
+    // The same drops on the graphics card, and if they went on there since they were last here
+    Air.DropsOnCard? card;
+    bool ahead;
 
     /// <param name="start">Gives the place and the speed of a bit, from three random numbers from 0 to 1.</param>
     /// <param name="size">How wide the drops are, in m. Some are up to twice as small or as large.</param>
@@ -53,9 +57,39 @@ public sealed class FuelBits
         }
     }
 
+    void Home()
+    {
+        if (!ahead) return;
+        ahead = false;
+        var drops = new Air.Drop[bits.Length];
+        card!.Fetch(drops);
+        (Gone, MovingGone, Fell) = (0, 0, 0);
+        for (int n = 0; n < bits.Length; n++)
+        {
+            var d = drops[n];
+            ref var b = ref bits[n];
+            (b.Place, b.Speed, b.Mass, b.Size) = (new(d.X, d.Y, d.Z), new(d.SpeedX, d.SpeedY, d.SpeedZ), d.Gone > 0 ? 0 : d.Mass, d.Size);
+            Fell += d.Fell;
+            if (d.Gone == 0) continue;
+            Gone += d.Mass;
+            MovingGone += d.Mass * Vec3.Dot(b.Speed, b.Speed) / 2;
+        }
+    }
+
     /// <summary>Goes on by the time that the air just did.</summary>
     public void Advance(double step)
     {
+        if (air.OnGraphics)
+        {
+            card ??= new(air, [.. bits.Select(b => new Air.Drop
+            {
+                X = (float)b.Place.X, Y = (float)b.Place.Y, Z = (float)b.Place.Z, SpeedX = (float)b.Speed.X, SpeedY = (float)b.Speed.Y, SpeedZ = (float)b.Speed.Z,
+                Mass = (float)b.Mass, Size = (float)b.Size, Drops = (float)b.Drops, Cell = -1,
+            })]);
+            card.Advance(step);
+            ahead = true;
+            return;
+        }
         Parallel.For(0, (bits.Length + 255) / 256, part =>
         {
             for (int n = part * 256; n < Math.Min(bits.Length, (part + 1) * 256); n++) if (bits[n].Mass > 0) Move(ref bits[n], step);

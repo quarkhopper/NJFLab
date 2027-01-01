@@ -10,7 +10,7 @@ public sealed class RoomScene : IScene
 
     public string Name => "room";
     public string What => "Jet fuel goes off inside a closed building with ten windows and walls that can't break. It's 16 x 12 x 8 m inside";
-    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "sizes", "fuel", "fuelBits", "fingers", "soot", "sootBurns", "backscatter", "slowSound", "stepSafety", "duration", "framesPerSecond", "seed" };
+    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "sizes", "fuel", "fuelBits", "fingers", "soot", "sootBurns", "backscatter", "slowSound", "graphics", "stepSafety", "duration", "framesPerSecond", "seed" };
     public Dials Standard { get; } = new(("airCell", 0.8), ("fuel", 30), ("fuelBits", 32000), ("fingers", 0.12), ("slowSound", 0.3), ("stepSafety", 0.8), ("duration", 3), ("framesPerSecond", 30));
 
     public RunResult Run(Dials dials, Action<Frame>? save = null)
@@ -21,7 +21,7 @@ public sealed class RoomScene : IScene
         int wall = Cells(0.4), wide = 2 * Cells(8), high = Cells(8), deep = 2 * Cells(6), around = Cells(Math.Max(20, 4 * Math.Cbrt(kilos))), left = around + wall, front = around + wall;
         int tall = high + wall + Cells(Math.Max(24, 4 * Math.Cbrt(kilos)));
         var air = new Air((wide + 2 * left) / dials.Coarser, tall / dials.Coarser, (deep + 2 * front) / dials.Coarser, large, [Edge.Still, Edge.Wall, Edge.Still], [Edge.Still, Edge.Still, Edge.Still], fuel: Fuel.Kerosene with { SootAfter = dials.Soot })
-            { SlowSound = dials.SlowSound, Coarser = dials.Coarser, SootBurns = dials.SootBurns, Backscatter = dials.Backscatter, Seed = dials.Seed };
+            { SlowSound = dials.SlowSound, Coarser = dials.Coarser, SootBurns = dials.SootBurns, Backscatter = dials.Backscatter, Seed = dials.Seed, OnGraphics = dials.OnGraphics };
         int low = Cells(2.4), top = Cells(4.8);
         air.Block(at =>
         {
@@ -54,7 +54,8 @@ public sealed class RoomScene : IScene
         });
         double thrown = bits.Moving + burst;
 
-        double hardest = 0, fastestWind = 0, outside = 0, most = 0, furthest = 0, cells = 0;
+        air.Watch(air.Wide / 2, under, air.Deep / 2);
+        double fastestWind = 0, outside = 0, most = 0, furthest = 0, cells = 0;
         var pressure = new List<(double Time, double Value)>();
         var pictures = new List<Picture>();
         double[] moments = [0.03, 0.1, 0.3, 1];
@@ -69,7 +70,6 @@ public sealed class RoomScene : IScene
                 double before = air.Time;
                 air.Advance(dials.StepSafety, until);
                 bits.Advance(air.Time - before);
-                hardest = Math.Max(hardest, air[air.Wide / 2, under, air.Deep / 2].Pressure - Gas.Still.Pressure);
             }
             pressure.Add((air.Time, air[cornerX, under, cornerZ].Pressure - Gas.Still.Pressure));
             cells += air.CellsNow / (double)Looks;
@@ -94,7 +94,7 @@ public sealed class RoomScene : IScene
         double highest = Math.Max(1, pressure.Max(p => Math.Abs(p.Value)));
         return new(
             [
-                new("Highest pressure on the ceiling", "kPa", hardest / 1000, Enough: 0.1),
+                new("Highest pressure on the ceiling", "kPa", (air.HighestWatched - Gas.Still.Pressure) / 1000, Enough: 0.1),
                 new("Fastest wind in what comes out", "m/s", fastestWind, Enough: 0.15),
                 new("How far flames come out of the windows", "m", furthest, Enough: 0.15),
                 new("Part of what was burning that's outside at the end", "%", 100 * outside, Enough: 0.1),

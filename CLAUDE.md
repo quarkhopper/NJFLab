@@ -44,6 +44,7 @@ The mod isn't called that because it simulates fuel for a nuclear jet engine, bu
 - Air: one compressible simulation for the shock wave, the pressure and the fire together. The mod had a separate shock wave, here that isn't needed.
 - Solids: finite elements, small irregular tetrahedra. They split where the material can't take more. Chunks that fly freely become rigid bodies.
 - First a version on the processor that's easy to check. The one on the graphics card has to give the same results.
+- The graphics card runs the same laws in `Air.hlsl`, through the DirectX 11 that's a part of Windows (`Graphics.cs`, `OnGraphics.cs`). So nothing has to be installed, the simulator still works without Unity, and Unity can run the same HLSL. A change to the laws of the air or the fire goes in both, and `GraphicsTests` checks that they still agree.
 - Models come in as GLB (glTFast).
 - The tetrahedra have 10 points. The ones with 4 are far too stiff when they bend.
 - Cracks run between the tetrahedra, and what holds a crack together starts with the force that was there when it let go. So a jagged crack costs as much as the flat one it stands for, without any correction for the elements. `Cracks.cs` says how.
@@ -83,6 +84,7 @@ Each one can be changed alone, from the command line and in Unity:
 | `sizes` | How many sizes of cells the air has. The smallest are `airCell`, and each size more is twice as large. `Blocks.cs` decides where which one goes: a cell splits in eight, and goes back together when it calms down. At 1 all cells are the same. This was `coarser`, where 2 is now `--sizes 2` |
 | `backscatter` | How much of the energy that small eddies lose comes back as swirls (`Backscatter.cs`). 0 is nothing (the standard), and 4 tears the fire up. For the look too: which strength is real isn't known |
 | `slowSound` | An optimization, off at 0. Once the shock wave is gone, sound slows down until the wind goes at this part of its speed (`SlowSound.cs`). 0.3 works well |
+| `graphics` | 1 works it out on the graphics card, and 0 (the standard) on the processor. For now with one size of cells, and walls that stand still |
 | `dustBits` | How many light particles of debris |
 | `couplingEvery` | How many steps of the solid go by between exchanges with the air |
 | `duration`, `framesPerSecond` | How much is calculated, and how much of it is saved |
@@ -290,7 +292,7 @@ Rules:
 | **Pushes that stand for swirls too small to calculate** | How much of the energy of the small eddies goes back in to the flow | Only an idea to play with, if the pure simulation disappoints and real optimizations don't get us there. Those come first. Nothing is drawn: the air gets small swirling pushes, and the simulation turns them in to folds by itself. Only pushes that a far more exact simulation would make by itself. The size follows from the energy of the small eddies that `Fire.cs` already keeps (`now[7]`), and comes out of it, so no energy appears. They have to swirl and not press, go along with the air, and follow from `seed`. Test: coarse cells with pushes against fine cells without, with the matrix for `coarser` (edge of the fire) and films next to each other. Not tried |
 | **Probes and seeds** | How many probes, and how strong the seeds are | Also only an idea, for the same case. It's how the pushes above could know what to do. Not tried. A **probe** asks: a small patch with finer cells, or a tiny push, that travels with the air, to see if anything grows there and how fast, at which size. It may not change the look. A **seed** makes: a push with a useful shape (rolls where air slides past air, fingers where heavy air is above light air, rings where a puff shoots out), at a place where a probe says that shape would grow. Shape, size and strength come from the flow there, and never from what we'd like to see. A seed that the flow doesn't feed has to fade by itself. First test: some random fine blocks against the rules in `Blocks.cs`, with as many cells. If random wins, the rules miss something |
 | **Small folds that are drawn and not calculated**, on a coarser fire | How much detail is added | Only for real time, never in the full simulation. Not tried. They have to go along with the air, or they shimmer. The mod did it with patches of a different shade, that the air rolls up into folds |
-| **On the graphics card** | – | See "Not decided yet" |
+| **On the graphics card** | – | **Built**, as `graphics`. It gives up nothing that shows: it counts with 7 digits instead of 16, and a small fire next to a wall is less than 0.1% off after 0.15 s. Times are below |
 
 The matrix for two `sizes`:
 
@@ -305,6 +307,15 @@ The matrix for two `sizes`:
 
 **What limits the processor is memory, and not the sums.** `Lanes.cs` works out eight cells at once, with the same results (`LanesTests`). One ton in `room` with 0.4 m, 4 `sizes` and 0.1 s took 84 s before and 41 s after, with the same steps, cells and numbers. With all cores busy the flow is hardly faster than with one, because it waits for memory. Small beams that fetch each cell only once were slower in the real scene. Fewer steps don't help much here either: the wind is still 140 m/s after 0.4 s and 50 m/s after 1.5 s, so `slowSound` can't slow down much. What's left is the graphics card, with far faster memory.
 
+**On the graphics card**, one ton in `room` for 0.1 s, `backscatter` 4, one seed (RTX 5070 Ti, against all 8 cores of a 9800X3D):
+
+| Cells | Processor | Graphics card |
+|---|---|---|
+| 0.8 m everywhere, 878,000 cells | 24.9 s | 4.0 s, and the numbers are at most 0.02% off |
+| 0.4 m everywhere, 6.8 million cells | not tried | 26.6 s |
+
+The whole ton for 1.6 s, like the film under "Smooth balloons out of the windows" but with `--sizes 1 --graphics 1`, takes **146 s instead of 45 minutes** (that was before `Lanes.cs`). With 0.4 m everywhere it burns 55% instead of 52%, and has a few more small folds. Filmed with the same camera it has the same look. One seed. On the card the cells are so cheap that one size is enough here, so `sizes` only comes back when the scenes get too large for its memory (16 GB). The second pass (`Detail.cs`) still runs on the processor.
+
 In the mod these weren't worth it: skipping cells at rest within a row, remembering how far walls are, and not drawing what's deep inside the fire. That was in Lua, so it can be different here.
 ## Smoke and dust
 It's for the look, so what makes soot and dust can be an assumption. Write each one down here, and give it a dial.
@@ -316,7 +327,6 @@ It's for the look, so what makes soot and dust can be an assumption. Write each 
 - Dust doesn't exist yet (step 6).
 
 ## Not decided yet
-- How the simulator gets on the graphics card: compute shaders in Unity, or a C# library that works without it. Decide that when the version on the processor is right
 - How glass breaks, since its crack zone is far too small to calculate
 - Which models to import first
 

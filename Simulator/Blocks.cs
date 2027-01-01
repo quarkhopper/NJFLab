@@ -59,6 +59,7 @@ public sealed partial class Air
     /// <summary>Temperature (K) and soot (kg/m3), counted in the smallest cells there are.</summary>
     public (double Temperature, double Soot) FineFireAt(int x, int y, int z)
     {
+        Home();
         var (air, i) = Leaf(x, y, z);
         return (air.Temperature(i), air.Soot(i));
     }
@@ -79,6 +80,7 @@ public sealed partial class Air
     /// <summary>Goes by every cell with something from the bomb in it, of any size: where it is, how much of that (kg), its temperature (K) and its air.</summary>
     public void EachBurning(Action<Vec3, double, double, Gas> what)
     {
+        Home();
         foreach (var a in Grids())
             for (int row = 0; row < a.Deep * a.High; row++)
                 for (int x = 0, i = row * a.Wide; x < a.Wide && !a.Idle(row); x++, i++)

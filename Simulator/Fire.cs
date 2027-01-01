@@ -43,15 +43,15 @@ public sealed partial class Air
     double lastGlow, nextGlow;
 
     /// <summary>Fuel in kg, and heat in J, that burned.</summary>
-    public double Burned => burnedHere + (fine?.Burned ?? 0);
+    public double Burned { get { Home(); return burnedHere + (fine?.Burned ?? 0); } }
     double burnedHere, liftedHere, heatHere;
-    public double BurnedHeat => heatHere + (fine?.BurnedHeat ?? 0);
+    public double BurnedHeat { get { Home(); return heatHere + (fine?.BurnedHeat ?? 0); } }
     /// <summary>How fast hot soot burns in air: 1 is like measured soot, and at 0 it stays forever.</summary>
     public double SootBurns { get; init; }
     /// <summary>Energy in J that left as light and heat rays.</summary>
-    public double Glowed { get => field + (fine?.Glowed ?? 0); private set => field = value - (fine?.Glowed ?? 0); }
+    public double Glowed { get { Home(); return field + (fine?.Glowed ?? 0); } private set => field = value - (fine?.Glowed ?? 0); }
     /// <summary>Energy in J from hot air being lifted.</summary>
-    public double Lifted => liftedHere + (fine?.Lifted ?? 0);
+    public double Lifted { get { Home(); return liftedHere + (fine?.Lifted ?? 0); } }
 
     /// <summary>In K. Hot air takes more energy to heat up than cold air, and that's counted here.</summary>
     double Temperature(int i)
@@ -65,10 +65,10 @@ public sealed partial class Air
     double Soot(int i) => Fuel == null ? 0 : now[8][i] + Fuel.SootBefore * now[6][i];
 
     /// <summary>Temperature (K) and soot (kg/m3) in a cell.</summary>
-    public (double Temperature, double Soot) FireAt(int x, int y, int z) => (Temperature(Index(x, y, z)), Soot(Index(x, y, z)));
+    public (double Temperature, double Soot) FireAt(int x, int y, int z) { Home(); return (Temperature(Index(x, y, z)), Soot(Index(x, y, z))); }
 
     /// <summary>Mass from the bomb in a cell, in kg/m3.</summary>
-    public double FromBombAt(int x, int y, int z) => Fuel == null ? 0 : now[5][Index(x, y, z)];
+    public double FromBombAt(int x, int y, int z) { Home(); return Fuel == null ? 0 : now[5][Index(x, y, z)]; }
 
     /// <summary>False in scenes where up and down should be the same.</summary>
     public bool Lifts { get; init; } = true;
@@ -89,6 +89,7 @@ public sealed partial class Air
     /// <summary>The fire as it's saved: only the part where there's something to see. <paramref name="zero"/> is the place that becomes 0 in x and z.</summary>
     public Volume? Picture(Vec3 zero)
     {
+        Home();
         const double LeastSoot = 2e-6; // kg/m3. Even 20 m of that takes away less than 5% of the light
         int times = fine == null ? 1 : Coarser;
         Air finest = Finest;
@@ -190,12 +191,16 @@ public sealed partial class Air
     /// <summary>All mass that came from the bomb, in kg.</summary>
     public double FromBomb() => Fuel == null ? 0 : Total(5);
 
-    double Total(int what) => ElasticSolid.SumChunks(count, (from, to) =>
+    double Total(int what)
     {
-        double sum = 0;
-        for (int i = from; i < to; i++) if (!Skip(i)) sum += now[what][i] * Room(i % Wide);
-        return sum;
-    }) + (fine?.Total(what) ?? 0);
+        Home();
+        return ElasticSolid.SumChunks(count, (from, to) =>
+        {
+            double sum = 0;
+            for (int i = from; i < to; i++) if (!Skip(i)) sum += now[what][i] * Room(i % Wide);
+            return sum;
+        }) + (fine?.Total(what) ?? 0);
+    }
 
     bool HasBomb(int i) => now[5][i] > 1e-9;
 
