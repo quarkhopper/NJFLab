@@ -16,8 +16,9 @@ public sealed record Baseline(List<Baseline.Entry> Entries)
     /// <summary>What the number was before with exactly the same dials, if that's known.</summary>
     public double? Find(Dials dials, string number)
     {
-        var now = dials.ToDictionary();
-        var entry = Entries.FirstOrDefault(e => now.Count == e.Dials.Count && now.All(d => e.Dials.TryGetValue(d.Key, out double v) && v == d.Value));
+        // A dial that came later stood at its normal value back then
+        Dictionary<string, double> now = dials.ToDictionary(), usual = new Dials().ToDictionary();
+        var entry = Entries.FirstOrDefault(e => now.All(d => d.Value == (e.Dials.TryGetValue(d.Key, out double v) ? v : usual[d.Key])));
         return entry != null && entry.Numbers.TryGetValue(number, out double value) ? value : null;
     }
 }

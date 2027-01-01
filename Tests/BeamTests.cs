@@ -236,7 +236,7 @@ public class AirTests
     public void Blast_is_like_the_measured_ones()
     {
         var result = Run("blast", ("airCell", 0.1), ("slice", 1));
-        foreach (var n in result.Numbers.Where(n => n.Exact > 0)) Close(n, n.Unit == "ms" ? 0.05 : 0.3); // the top is cut off with cells this large
+        foreach (var n in result.Numbers.Where(n => n.Exact > 0)) Close(n, n.Unit == "ms" ? 0.1 : 0.3); // the top is cut off with cells this large, and the TNT mixes too easily
         KeepsEnergy(result);
     }
 
@@ -300,4 +300,133 @@ public class DialTests
     [InlineData("nothing", 1), InlineData("solidSize", 0), InlineData("solidSize", -1), InlineData("stepSafety", 1.5), InlineData("seed", 1.5)]
     public void Impossible_values_are_refused(string name, double value) =>
         Assert.Throws<ArgumentException>(() => new Dials().With(name, value));
+}
+
+public class FireTests
+{
+    static readonly Edge[] Closed = [Edge.Wall, Edge.Wall, Edge.Wall];
+    /// <summary>Energy of cold air, for each kg.</summary>
+    static readonly double Cold = Gas.Still.Pressure / (Gas.Gamma - 1) / Gas.Still.Density;
+
+    /// <summary>In a closed room everything burns until the fuel or the oxygen is gone, and the heat has to be in the pressure.</summary>
+    [Theory]
+    [InlineData(0.03, 0.03)]
+    [InlineData(0.2, 0.232 * 1.225 / 3.4)]
+    public void A_closed_room_gets_the_pressure_of_what_can_burn(double fuel, double burns)
+    {
+        const int N = 8;
+        var air = new Air(N, N, N, 1.0 / N, Closed, Closed, fuel: Fuel.Kerosene with { SootAfter = 0 }) { Lifts = false };
+        air.Fill((x, y, z) => Gas.Still with { Speed = new(300 * Math.Cos(Math.PI * (y + 0.5) / N), 300 * Math.Cos(Math.PI * (x + 0.5) / N), 0) });
+        for (int i = 0; i < N * N * N; i++) air.AddFuel(i % N, i / N % N, i / N / N, fuel / (N * N * N), fuel / (N * N * N) * Cold);
+        var (moving, heat) = air.Energy();
+        while (air.Time < 0.2) air.Advance(0.5, 0.2);
+        var (movingAfter, heatAfter) = air.Energy();
+        Assert.Equal(burns, air.Burned, 0.01 * burns);
+        Assert.Equal(1, (movingAfter + heatAfter) / (moving + heat + burns * Fuel.Kerosene.Heat), 0.01);
+        Assert.Equal(moving + heat + air.BurnedHeat, movingAfter + heatAfter, 1e-6 * heatAfter);
+        Assert.Equal(fuel, air.Burned + air.FuelLeft(), 1e-9);
+    }
+
+    /// <summary>A lot of soot glows like something black: by its outside. A little soot glows by how much there is.</summary>
+    [Theory]
+    [InlineData(1.0, true)]
+    [InlineData(1e-5, false)]
+    public void Soot_glows_as_much_as_it_should(double soot, bool black)
+    {
+        const int N = 20;
+        const double Cell = 0.1, Side = 1;
+        Edge[] open = [Edge.Open, Edge.Open, Edge.Open];
+        var air = new Air(N, N, N, Cell, open, open, fuel: new Fuel(0, 1, 1, 0)) { Lifts = false };
+        bool In(int n) => n is >= 5 and < 15;
+        air.Fill((x, y, z) => In(x) && In(y) && In(z) ? Gas.Still with { Density = 0.2 } : Gas.Still);
+        for (int i = 0; i < N * N * N; i++)
+            if (In(i % N) && In(i / N % N) && In(i / N / N)) air.AddFuel(i % N, i / N % N, i / N / N, soot * Cell * Cell * Cell, soot * Cell * Cell * Cell * 2e6);
+        double hot = air.FireAt(10, 10, 10).Temperature, rays = 5.670e-8 * (Math.Pow(hot, 4) - Math.Pow(288.15, 4));
+        double exact = rays * (black ? 6 * Side * Side : 4 * 1331 * soot / 1800 * hot * Side * Side * Side);
+        air.Advance(0.01, 1);
+        Assert.Equal(1, air.Glowed / air.Time / exact, 0.05);
+    }
+
+    /// <summary>A light ball in heavy air goes up like it also has to take along half of the air it moves through.</summary>
+    [Fact]
+    public void Hot_air_rises_as_fast_as_it_should()
+    {
+        double coarse = 1 - Rising(0.05), fine = 1 - Rising(0.025);
+        Assert.InRange(fine, 0, 0.06);
+        Assert.InRange(fine / coarse, 0, 0.65); // what's left is the edge of the ball, that gets smeared over a cell or two
+    }
+
+    static double Rising(double Cell)
+    {
+        const double Radius = 0.5, Light = 0.3, Time = 0.01;
+        int N = (int)Math.Round(3 / Cell);
+        var air = new Air(N, 2 * N, 1, Cell, [Edge.Wall, Edge.Open, Edge.Wall], [Edge.Open, Edge.Open, Edge.Wall], round: true, fuel: new Fuel(0, 1, 0, 0));
+        bool In(int x, int y) => Math.Pow((x + 0.5) * Cell, 2) + Math.Pow((y + 0.5 - N) * Cell, 2) < Radius * Radius;
+        air.Fill((x, y, _) => In(x, y) ? Gas.Still with { Density = Light * 1e-3 } : Gas.Still);
+        for (int y = 0; y < 2 * N; y++)
+            for (int x = 0; x < N; x++)
+                if (In(x, y)) air.AddFuel(x, y, 0, Light * 0.999 * air.Room(x), 0);
+        while (air.Time < Time) air.Advance(0.5, Time);
+        double speed = 0, mass = 0;
+        for (int y = 0; y < 2 * N; y++)
+            for (int x = 0; x < N; x++)
+            {
+                double here = air.FromBombAt(x, y, 0) * air.Room(x);
+                speed += here * air[x, y, 0].Speed.Y;
+                mass += here;
+            }
+        double exact = 9.81 * (1.225 - Light) / (Light + 1.225 / 2) * Time;
+        return speed / mass / exact;
+    }
+
+    /// <summary>The surface of a burning drop gets smaller at a steady rate. For kerosene that's about 1 mm2 each second.</summary>
+    [Fact]
+    public void A_drop_burns_as_fast_as_a_real_one()
+    {
+        const int N = 4;
+        const double Size = 1e-3, Time = 0.3;
+        var air = new Air(N, N, N, 1, Closed, Closed, fuel: Fuel.Kerosene) { Lifts = false };
+        air.Fill((_, _, _) => Gas.Still);
+        const int Count = 2000;
+        // Drops from half to twice the size, and so little of them that the air stays the same
+        var bits = new FuelBits(air, Count, 1e-6, Size, 1, (a, b, c) => (new(N * a, N * b, N * c), default));
+        for (int n = 0; n < 300; n++) bits.Advance(Time / 300);
+        double lost = 1e-6 - bits.Mass, rate = 1e-6 * Time, exact = 0;
+        for (int n = 0; n < 1000; n++)
+        {
+            double size = Size * Math.Pow(2, 2 * (n + 0.5) / 1000 - 1);
+            exact += (1 - Math.Pow(Math.Max(0, 1 - rate / (size * size)), 1.5)) / 1000;
+        }
+        Assert.InRange(lost / 1e-6 / exact, 0.8, 1.25);
+    }
+
+    /// <summary>Drops that fly through air lose push, energy and mass, and the air has to get exactly that.</summary>
+    [Fact]
+    public void Drops_and_air_together_lose_nothing()
+    {
+        const int N = 10;
+        const double Kilos = 0.05;
+        var air = new Air(N, N, N, 0.2, Closed, Closed, fuel: Fuel.Kerosene) { Lifts = false };
+        air.Fill((_, _, _) => Gas.Still);
+        var bits = new FuelBits(air, 500, Kilos, 1e-3, 1, (a, b, c) => (new(0.9 + 0.2 * a, 0.9 + 0.2 * b, 0.9 + 0.2 * c), new(100, 20, 0)));
+        var (moving, heat) = air.Energy();
+        double before = moving + heat + bits.Moving;
+        Vec3 push = bits.Push;
+        for (int n = 0; n < 20; n++) bits.Advance(1e-4);
+        Vec3 got = default;
+        for (int i = 0; i < N * N * N; i++)
+        {
+            var gas = air[i % N, i / N % N, i / N / N];
+            got += gas.Speed * (gas.Density * 0.008);
+        }
+        Assert.True(got.X > 0.01 * push.X);
+        Assert.Equal(push.X, got.X + bits.Push.X, 1e-9);
+        Assert.Equal(push.Y, got.Y + bits.Push.Y, 1e-9);
+        double last = air.Time;
+        while (air.Time < 0.01) { air.Advance(0.5, 0.01); bits.Advance(air.Time - last); last = air.Time; }
+        (moving, heat) = air.Energy();
+        double after = moving + heat + bits.Moving + bits.MovingGone + air.Glowed;
+        Assert.Equal(before + air.BurnedHeat, after, 1e-9 * after);
+        Assert.Equal(Kilos, bits.Mass + bits.Gone + air.Burned + air.FuelLeft(), 1e-9);
+    }
 }

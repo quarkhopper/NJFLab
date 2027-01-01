@@ -3,8 +3,10 @@ namespace NJFLab.Simulator;
 /// <summary>
 /// What's at the edge of the air: something stiff that it bounces off, more of the same air (so it keeps flowing
 /// like it does), or still air, that flows back in when the pressure gets low.
+/// A mirror is a wall for the air, but light comes back from it. That's for scenes that are the same on both sides,
+/// and it only works on the low side.
 /// </summary>
-public enum Edge { Wall, Open, Still }
+public enum Edge { Wall, Open, Still, Mirror }
 
 /// <summary>Air at one place: how dense (kg/m3), its speed (m/s) and its pressure (Pa).</summary>
 public readonly record struct Gas(double Density, Vec3 Speed, double Pressure)
@@ -24,14 +26,15 @@ public readonly record struct Gas(double Density, Vec3 Speed, double Pressure)
 /// Each step looks at the slope in every cell, finds what flows through each side with that (HLLC), and
 /// does that twice to be exact in time too (Heun).
 /// </summary>
-public sealed class Air
+public sealed partial class Air
 {
     const double G = Gas.Gamma;
     readonly int[] size;
     readonly int count;
     readonly Edge[] low, high;
     readonly bool round;
-    double[][] now, next; // mass, momentum in x, y and z, and energy, all for each m3
+    readonly int kinds; // how many things flow: 5, or 9 with fuel
+    double[][] now, next; // mass, momentum in x, y and z, energy, mass from the bomb, fuel, energy of small eddies, and soot, all for each m3
     readonly double[][] change;
 
     public int Wide => size[0];
@@ -50,30 +53,37 @@ public sealed class Air
     /// </summary>
     public double Stored { get; private set; }
     public double StoredMass { get; private set; }
+    /// <summary>The same for mass from the bomb, and for fuel.</summary>
+    public double StoredFromBomb { get; private set; }
+    public double StoredFuel { get; private set; }
     /// <summary>Energy in J that the walls got.</summary>
     public double Given { get; private set; }
     /// <summary>How thick the layer is when there's only one, in m.</summary>
     public double Depth { get; }
     public bool Round => round;
+    /// <summary>What burns in this air, or null if nothing does. That's faster.</summary>
+    public Fuel? Fuel { get; }
 
     /// <param name="round">
     /// Everything is the same all around the y axis, and x is the distance from it. One layer of cells is a
     /// whole round scene then.
     /// </param>
-    public Air(int wide, int high, int deep, double cell, Edge[] low, Edge[] highEdge, bool round = false, double depth = 0)
+    public Air(int wide, int high, int deep, double cell, Edge[] low, Edge[] highEdge, bool round = false, double depth = 0, Fuel? fuel = null)
     {
         if (round && deep != 1) throw new ArgumentException("Round air has only one layer");
         size = [wide, high, deep];
         count = wide * high * deep;
         Cell = cell;
         Depth = depth > 0 && deep == 1 ? depth : cell;
-        (this.low, this.high, this.round) = (low, highEdge, round);
+        (this.high, this.round, Fuel, kinds) = (highEdge, round, fuel, fuel == null ? 5 : 9);
+        for (int axis = 0; axis < 3; axis++) mirror[axis] = low[axis] == Edge.Mirror;
+        this.low = [.. low.Select(e => e == Edge.Mirror ? Edge.Wall : e)];
         now = Lists();
         next = Lists();
         change = Lists();
         Fill((_, _, _) => Gas.Still);
 
-        double[][] Lists() => [.. Enumerable.Range(0, 5).Select(_ => new double[count])];
+        double[][] Lists() => [.. Enumerable.Range(0, kinds).Select(_ => new double[count])];
     }
 
     /// <summary>The middle of a cell, in m.</summary>
@@ -150,13 +160,14 @@ public sealed class Air
             Walls!.Covered[i] = true;
             if (!first) Store(i, 1);
             (now[0][i], now[1][i], now[2][i], now[3][i], now[4][i]) = (Gas.Still.Density, 0, 0, 0, Gas.Still.Pressure / (G - 1));
+            for (int q = 5; q < kinds; q++) now[q][i] = 0;
         }
         int[] stride = [1, Wide, Wide * High];
         var made = new List<int>();
         foreach (var (i, covered) in cells)
         {
             if (covered) continue;
-            var sum = new double[5];
+            var sum = new double[kinds];
             int from = 0;
             for (int axis = 0; axis < 3; axis++)
             {
@@ -166,12 +177,12 @@ public sealed class Air
                     int other = i + side * stride[axis];
                     if (at + side < 0 || at + side >= size[axis] || Walls!.Covered[other]) continue;
                     if (Walls.Share[axis][Math.Min(i, other)] >= 0.5) continue; // that's on the other side of a wall
-                    for (int q = 0; q < 5; q++) sum[q] += now[q][other];
+                    for (int q = 0; q < kinds; q++) sum[q] += now[q][other];
                     from++;
                 }
             }
             if (from == 0) continue; // closed in on all sides. It stays a part of the wall until air can get there
-            for (int q = 0; q < 5; q++) now[q][i] = sum[q] / from;
+            for (int q = 0; q < kinds; q++) now[q][i] = sum[q] / from;
             made.Add(i);
         }
         foreach (int i in made)
@@ -182,8 +193,11 @@ public sealed class Air
 
         void Store(int i, int sign)
         {
-            Stored += sign * now[4][i] * Room(i % Wide);
+            Stored += sign * (now[4][i] + (kinds > 5 ? now[7][i] : 0)) * Room(i % Wide);
             StoredMass += sign * now[0][i] * Room(i % Wide);
+            if (kinds == 5) return;
+            StoredFromBomb += sign * now[5][i] * Room(i % Wide);
+            StoredFuel += sign * now[6][i] * Room(i % Wide);
         }
     }
 
@@ -203,11 +217,11 @@ public sealed class Air
         return sum;
     });
 
-    /// <summary>All energy in the air: in its movement, and in its heat.</summary>
+    /// <summary>All energy in the air: in its movement, and in its heat. Small eddies count as heat, because that's what they turn in to.</summary>
     public (double Moving, double Heat) Energy()
     {
         double moving = Sum(i => (now[1][i] * now[1][i] + now[2][i] * now[2][i] + now[3][i] * now[3][i]) / (2 * now[0][i]));
-        return (moving, Sum(i => now[4][i]) - moving);
+        return (moving, Sum(i => now[4][i] + (kinds > 5 ? now[7][i] : 0)) - moving);
 
         double Sum(Func<int, double> what) => ElasticSolid.SumChunks(count, (from, to) =>
         {
@@ -254,10 +268,18 @@ public sealed class Air
         (now, next) = (next, now);
         Time += step;
         Steps++;
-
-        void Combine(bool second) => Parallel.For(0, Deep * High * 5, part =>
+        if (Fuel != null)
         {
-            int q = part % 5, from = part / 5 * Wide;
+            Stir(step);
+            Mix(step);
+            Burn(step);
+            if (Lifts) Lift(step);
+            Glow();
+        }
+
+        void Combine(bool second) => Parallel.For(0, Deep * High * kinds, part =>
+        {
+            int q = part % kinds, from = part / kinds * Wide;
             double[] a = now[q], b = next[q], c = change[q];
             if (second) for (int i = from; i < from + Wide; i++) b[i] = (a[i] + b[i] + step * c[i]) / 2;
             else for (int i = from; i < from + Wide; i++) b[i] = a[i] + step * c[i];
@@ -283,10 +305,10 @@ public sealed class Air
         int first = 1 + axis, second = 1 + (axis + 1) % 3, third = 1 + (axis + 2) % 3;
         var left = new double[outer * inner];
         var walls = Walls;
-        var books = walls == null ? null : new (double Energy, double Mass, double Given)[outer * inner];
+        var books = walls == null ? null : new (double Energy, double Mass, double Given, double FromBomb, double Fuel)[outer * inner];
         // Rows go in small groups, so there's enough to do at the same time when it's one flat layer
         int group = Math.Max(1, inner / 16), groups = (inner + group - 1) / group;
-        Parallel.For(0, outer * groups, () => new Row(length), (job, _, row) =>
+        Parallel.For(0, outer * groups, () => new Row(length, kinds), (job, _, row) =>
         {
             int o = job / groups;
             for (int n = job % groups * group; n < Math.Min(inner, (job % groups + 1) * group); n++)
@@ -298,6 +320,7 @@ public sealed class Air
                     double d = from[0][i], u = from[first][i] / d, v = from[second][i] / d, w = from[third][i] / d;
                     row.D[c + 2] = d; row.U[c + 2] = u; row.V[c + 2] = v; row.W[c + 2] = w;
                     row.P[c + 2] = (G - 1) * (from[4][i] - d * (u * u + v * v + w * w) / 2);
+                    for (int q = 5; q < kinds; q++) row.All[q][c + 2] = from[q][i] / d;
                     still &= u == 0 && v == 0 && w == 0 && d == from[0][start] && from[4][i] == from[4][start];
                 }
                 if (walls != null)
@@ -337,12 +360,14 @@ public sealed class Air
                     change[second][i] += (a * into[2][c] - b * row.F[2][c + 1]) / Cell;
                     change[third][i] += (a * into[3][c] - b * row.F[3][c + 1]) / Cell;
                     change[4][i] += (a * into[4][c] - b * row.F[4][c + 1]) / Cell;
+                    for (int q = 5; q < kinds; q++) change[q][i] += (a * into[q][c] - b * row.F[q][c + 1]) / Cell;
                     if (ring) change[1][i] += row.P[c + 2] / ((c + 0.5) * Cell); // the pressure of the air next to it in the ring
                 }
                 double area = axis == 2 ? Cell * Cell : Cell * Depth, x0 = 1, x1 = 1;
                 if (ring) (x0, x1) = (0, 2 * Math.PI * length);
                 else if (round) x0 = x1 = 2 * Math.PI * (n + 0.5);
                 left[o * inner + n] = area * (x1 * row.F[4][length] - x0 * row.F[4][0]);
+                if (kinds > 5) left[o * inner + n] += area * (x1 * row.F[7][length] - x0 * row.F[7][0]);
             }
             return row;
         }, _ => { });
@@ -351,16 +376,34 @@ public sealed class Air
         if (books != null)
         {
             double all = time * (axis == 2 ? Cell * Cell : Cell * Depth);
-            foreach (var b in books) (Stored, StoredMass, Given) = (Stored + all * b.Energy, StoredMass + all * b.Mass, Given + all * b.Given);
+            foreach (var b in books)
+            {
+                (Stored, StoredMass, Given) = (Stored + all * b.Energy, StoredMass + all * b.Mass, Given + all * b.Given);
+                (StoredFromBomb, StoredFuel) = (StoredFromBomb + all * b.FromBomb, StoredFuel + all * b.Fuel);
+            }
         }
         return sum;
     }
 
     /// <summary>One row of cells, with two more on each end for what's past the edge.</summary>
-    sealed class Row(int length)
+    sealed class Row
     {
-        public readonly double[] D = new double[length + 4], U = new double[length + 4], V = new double[length + 4], W = new double[length + 4], P = new double[length + 4];
-        public readonly double[][] F = [.. Enumerable.Range(0, 5).Select(_ => new double[length + 1])];
+        readonly int length, kinds;
+        /// <summary>Density, the three speeds, pressure, and which part is from the bomb and which is fuel.</summary>
+        public readonly double[][] All;
+        public readonly double[] D, U, V, W, P;
+        public readonly double[][] F;
+
+        public Row(int length, int kinds)
+        {
+            (this.length, this.kinds) = (length, kinds);
+            (All, F, In, starts, ends) = (Lists(4), Lists(1), Lists(1), Lists(2), Lists(2));
+            (D, U, V, W, P) = (All[0], All[1], All[2], All[3], All[4]);
+            Covered = new bool[length];
+            (Share, Low, High, PushLow, PushHigh) = (new double[length], new double[length], new double[length], new double[length], new double[length]);
+
+            double[][] Lists(int more) => [.. Enumerable.Range(0, kinds).Select(_ => new double[length + more])];
+        }
 
         public void Edges(Edge low, Edge high)
         {
@@ -375,31 +418,33 @@ public sealed class Air
                 if (edge == Edge.Still)
                 {
                     (D[to], U[to], V[to], W[to], P[to]) = (Gas.Still.Density, 0, 0, 0, Gas.Still.Pressure);
+                    for (int q = 5; q < kinds; q++) All[q][to] = 0;
                     return;
                 }
                 D[to] = D[from]; V[to] = V[from]; W[to] = W[from]; P[to] = P[from];
+                for (int q = 5; q < kinds; q++) All[q][to] = All[q][from];
                 U[to] = edge == Edge.Wall ? -U[from] : U[from]; // against a wall it's like a mirror
             }
         }
 
         // Only for rows with something in the way. What flows out of a cell on its high side is in F then, and
         // what flows in to the next one in In. Those differ when there's a wall in between
-        public readonly double[][] In = [.. Enumerable.Range(0, 5).Select(_ => new double[length + 1])];
-        public readonly bool[] Covered = new bool[length];
-        public readonly double[] Share = new double[length], Low = new double[length], High = new double[length], PushLow = new double[length], PushHigh = new double[length];
-        public (double Energy, double Mass, double Given) Books;
-        readonly double[][] starts = [.. Enumerable.Range(0, 5).Select(_ => new double[length + 2])], ends = [.. Enumerable.Range(0, 5).Select(_ => new double[length + 2])];
+        public readonly double[][] In;
+        public readonly bool[] Covered;
+        public readonly double[] Share, Low, High, PushLow, PushHigh;
+        public (double Energy, double Mass, double Given, double FromBomb, double Fuel) Books;
+        readonly double[][] starts, ends;
 
         public void FlowWithWalls(Edge low, Edge high)
         {
-            double[][] all = [D, U, V, W, P];
+            double[][] all = All;
             Books = default;
             for (int c = 0; c < length; c++)
             {
                 PushLow[c] = PushHigh[c] = 0;
                 if (Covered[c]) continue;
                 bool before = c > 0 && (Covered[c - 1] || Share[c - 1] >= 0.5), after = c < length - 1 && (Covered[c + 1] || Share[c] >= 0.5);
-                for (int q = 0; q < 5; q++)
+                for (int q = 0; q < kinds; q++)
                 {
                     double here = all[q][c + 2], a = here - all[q][c + 1], b = all[q][c + 3] - here;
                     // The air on the other side of a wall doesn't count. The wall is like a mirror that moves
@@ -410,7 +455,7 @@ public sealed class Air
                     ends[q][c + 1] = here + slope / 2;
                 }
             }
-            for (int q = 0; q < 5; q++)
+            for (int q = 0; q < kinds; q++)
             {
                 ends[q][0] = low == Edge.Still ? all[q][1] : (q == 1 && low == Edge.Wall ? -1 : 1) * starts[q][1];
                 starts[q][length + 1] = high == Edge.Still ? all[q][length + 2] : (q == 1 && high == Edge.Wall ? -1 : 1) * ends[q][length];
@@ -422,7 +467,8 @@ public sealed class Air
                 bool noLow = side > 0 && Covered[side - 1] || side == 0 && Covered[0], noHigh = side < length && Covered[side] || side == length && Covered[length - 1];
                 double blocked = edge ? 0 : Share[side - 1], open = noLow || noHigh ? 0 : 1 - blocked;
                 if (open > 0) Meet(side, ends[0][side], ends[1][side], ends[2][side], ends[3][side], ends[4][side], starts[0][side + 1], starts[1][side + 1], starts[2][side + 1], starts[3][side + 1], starts[4][side + 1]);
-                for (int q = 0; q < 5; q++) In[q][side] = F[q][side] = open > 0 ? open * F[q][side] : 0;
+                for (int q = 5; q < kinds; q++) F[q][side] = open > 0 ? F[0][side] * (F[0][side] > 0 ? ends[q][side] : starts[q][side + 1]) : 0;
+                for (int q = 0; q < kinds; q++) In[q][side] = F[q][side] = open > 0 ? open * F[q][side] : 0;
                 if (edge) continue;
                 if (!noLow)
                 {
@@ -463,7 +509,9 @@ public sealed class Air
             flow[2][side] += part * mass * v;
             flow[3][side] += part * mass * w;
             flow[4][side] += part * (energy + pressure * speed);
-            Books = (Books.Energy + way * part * energy, Books.Mass + way * part * mass, Books.Given + way * part * pressure * speed);
+            for (int q = 5; q < kinds; q++) flow[q][side] += part * mass * states[q][state];
+            double fromBomb = kinds > 5 ? states[5][state] : 0, fuel = kinds > 5 ? states[6][state] : 0, eddies = kinds > 5 ? states[7][state] : 0, stays = way * part * mass;
+            Books = (Books.Energy + way * part * energy + stays * eddies, Books.Mass + stays, Books.Given + way * part * pressure * speed, Books.FromBomb + stays * fromBomb, Books.Fuel + stays * fuel);
             return pressure;
         }
 
@@ -483,6 +531,14 @@ public sealed class Air
                 slope = Slope(P, r) / 2; double pr = P[r] - slope; p = P[r] + slope;
                 Meet(side, dl, ul, vl, wl, pl, dr, ur, vr, wr, pr);
             }
+            // The rest just goes along with the mass
+            for (int q = 5; q < kinds; q++)
+                for (int side = 0; side <= length; side++)
+                {
+                    double mass = F[0][side];
+                    int from = mass > 0 ? side + 1 : side + 2;
+                    F[q][side] = mass * (All[q][from] + (mass > 0 ? 0.5 : -0.5) * Slope(All[q], from));
+                }
         }
 
         /// <summary>What flows through a side, from the air on both sides of it.</summary>

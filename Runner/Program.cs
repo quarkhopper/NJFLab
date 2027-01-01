@@ -43,9 +43,11 @@ static int Run(string[] args)
     var clock = System.Diagnostics.Stopwatch.StartNew();
     string frames = Path.Combine(Root(), "Runs", scene.Name, "run-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Environment.ProcessId);
     int saved = 0;
+    bool solid = false;
     var result = scene.Run(dials, frame =>
     {
         Directory.CreateDirectory(frames);
+        solid |= frame.Tets.Length > 0;
         frame.Save(Path.Combine(frames, $"{saved++:00000}.njf"));
     });
     foreach (var n in result.Numbers)
@@ -53,7 +55,7 @@ static int Run(string[] args)
     Console.WriteLine($"Energy: {Dials.Text(result.EnergyIn)} J went in. {string.Join(", ", result.EnergyOut.Select(e => $"{e.Where}: {Dials.Text(e.Joule)} J"))}");
     foreach (string note in result.Notes) Console.WriteLine($"Note: {note}");
     if (saved > 0) Console.WriteLine($"{saved} frames in {frames}");
-    if (saved > 1)
+    if (saved > 1 && solid)
         MakeFilm(["film", frames]);
     Console.WriteLine($"Took {clock.Elapsed.TotalSeconds:0.0} s");
     return 0;

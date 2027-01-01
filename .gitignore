@@ -28,3 +28,7 @@ TestResults/
 .DS_Store
 Thumbs.db
 .claude/settings.local.json
+# pathfinder:begin
+/.pathfinder/
+/.mcp.json
+# pathfinder:end

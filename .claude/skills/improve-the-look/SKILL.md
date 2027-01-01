@@ -1,0 +1,47 @@
+---
+name: improve-the-look
+description: How to get a feature of real explosions in to the simulation, like rolling folds, smoke, dust or the shape of the fire. Use when something looks wrong, smooth, fake or missing in a film, before changing the physics or the resolution for the look, and before starting a long run.
+---
+
+# Improve the look
+
+The look has to come out of the simulation. Put in the conditions that make a feature in reality, and never paint the feature on. Put the work where it shows: this isn't a tool for engineers.
+
+## Steps
+1. **Name the feature.** Say what's missing compared to real explosions, in words you can check in a picture: "the edge of the smoke rolls up in to folds of about 1 m".
+2. **Find out what makes it in reality.** Folds come from turbulence: hot gas goes up through cold air, and the edge between them rolls up. A rough start only triggers that.
+3. **Find what stops it here.** Usually one of these:
+   - The cells are too large. A swirl needs roughly 4 to 8 cells to survive
+   - Something smooths it, like the small eddies in `Fire.cs`
+   - The condition isn't there, like fuel that starts rough at only one size
+   - It's there, but the renderer hides it. Look at a cut through the heat on the ladder page
+4. **Prove it small.** Change one thing, in the smallest scene that can show the feature. See below.
+5. **Scale up only when it shows.** First a whole scene that's coarse or short, then the film. If it doesn't show, go back to step 3 and don't try it larger.
+6. **Check that it's still right.** Run the tests and a small ladder. Energy from nowhere stops everything.
+7. **Show Dan**, next to the version before. He judges the look. Say what's proven and what isn't.
+8. **Write it down** in `CLAUDE.md`: what was decided, what was tried and didn't work, and what it costs.
+
+## Prove it small
+- Aim for a minute, and a few minutes at most. Long runs are for films and for proof.
+- Look first if a run that's already there has the answer. The pictures on a ladder page often do.
+- Make it cheaper in this order: shorter (`--duration`), fewer frames, a quarter (`--slice 1`), a smaller piece. Coarser cells come last, because they're often the cause.
+- Half the size of the cells is 16 times the work. Work out how long it takes before you start it.
+- Don't test turbulence in a flat slice of one cell thick. Swirls only break up in to smaller ones in three directions.
+- Compare with the same seed, and change one thing at a time.
+- Turning something off to find the cause is fine. Leaving it off to get the look isn't.
+
+## Where the accuracy goes
+| Fine | Simple |
+|---|---|
+| The fire, its edge, and the smoke that rolls | The air around it. It only has to carry pressure and wind |
+| What gives the fire its shape: lift, shear, eddies, how the fuel is thrown out | Temperatures that are a bit off where nobody can see it |
+| Cracks and chunks that are in the picture | Numbers only an engineer needs |
+
+The tests with a known answer stay. They find mistakes.
+
+## The renderer
+- Color and brightness are approved: `_WhiteHot` 1350 and `soot` 8%. Don't change those to hide a problem with the shape.
+- The exposure, the camera and the sky may be tuned. Folds or flames that are only drawn may not, except as an optimization for real time (see `CLAUDE.md`).
+
+## Example: why the fire had no folds
+The films with cells of 25 cm had a few large lobes and a smooth edge. The ladder of a quarter `fireball` showed the cause without a new run: at 67 and 33 cm it's a smooth blob, and at 17 cm the edge rolls up. So it was the size of the cells. The finest one took almost half an hour next to another run, and a whole fireball would be 4 times that, so the fine cells should only be in and around the fire.

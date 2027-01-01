@@ -107,11 +107,11 @@ public sealed class WallScene : IScene
 
 /// <summary>
 /// Makes the material a bit stronger in some places than in others. It only depends on the place in meters, so
-/// it's the same wall at each resolution. There are spots of 40, 20 and 10 cm.
+/// it's the same wall at each resolution. There are spots of three sizes: 40, 20 and 10 cm for concrete.
 /// </summary>
-public sealed class WeakSpots(int seed, double most = 0.3)
+public sealed class WeakSpots(int seed, double most = 0.3, double largest = 0.4)
 {
-    public double Strength(Vec3 place) => 1 + most * (0.5 * Spot(place, 0.4) + 0.3 * Spot(place, 0.2) + 0.2 * Spot(place, 0.1));
+    public double Strength(Vec3 place) => 1 + most * (0.5 * Spot(place, largest) + 0.3 * Spot(place, largest / 2) + 0.2 * Spot(place, largest / 4));
 
     /// <summary>Goes smoothly from one random value between -1 and 1 to the next, with one value in each direction per size.</summary>
     double Spot(Vec3 place, double size)

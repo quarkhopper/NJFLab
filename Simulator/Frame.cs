@@ -1,36 +1,58 @@
 namespace NJFLab.Simulator;
 
 /// <summary>
+/// The fire at one moment, in cubes of <paramref name="Cell"/> m. <paramref name="Low"/> is the corner where it starts.
+/// <paramref name="Values"/> has the temperature (K) and the soot (g/m3) of each one, x first, then y, then z.
+/// </summary>
+public sealed record Volume(Vec3 Low, double Cell, int Wide, int High, int Deep, Half[] Values);
+
+/// <summary>
 /// One saved moment. <paramref name="Points"/> has x, y and z of each point in meters, where it is now.
 /// <paramref name="Tets"/> has 4 corners for each tetrahedron. Those change when it cracks: tetrahedra
 /// that let go of each other don't share points anymore.
 ///
-/// In a file it's: "NJF1", the time (double), how many points and tetrahedra (int), then both lists
-/// (float and int). All little-endian.
+/// In a file it's: "NJF2", the time (double), how many points and tetrahedra (int), then both lists
+/// (float and int). Then the fire: how many cubes in x, y and z (int, all 0 without fire), the corner and the size
+/// of a cube (4 floats), and the values (half). All little-endian. "NJF1" is the same without the fire.
 /// </summary>
-public sealed record Frame(double Time, float[] Points, int[] Tets)
+public sealed record Frame(double Time, float[] Points, int[] Tets, Volume? Fire = null)
 {
     public void Save(string file)
     {
         using var to = new BinaryWriter(File.Create(file));
-        to.Write("NJF1"u8);
+        to.Write("NJF2"u8);
         to.Write(Time);
         to.Write(Points.Length / 3);
         to.Write(Tets.Length / 4);
         foreach (float x in Points) to.Write(x);
         foreach (int p in Tets) to.Write(p);
+        var f = Fire ?? new(default, 0, 0, 0, 0, []);
+        to.Write(f.Wide);
+        to.Write(f.High);
+        to.Write(f.Deep);
+        foreach (double x in new[] { f.Low.X, f.Low.Y, f.Low.Z, f.Cell }) to.Write((float)x);
+        to.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(f.Values.AsSpan()));
     }
 
     public static Frame Load(string file)
     {
         using var from = new BinaryReader(File.OpenRead(file));
-        if (!from.ReadBytes(4).AsSpan().SequenceEqual("NJF1"u8)) throw new InvalidDataException($"{file} isn't a frame of NJFLab");
+        byte[] kind = from.ReadBytes(4);
+        bool old = kind.AsSpan().SequenceEqual("NJF1"u8);
+        if (!old && !kind.AsSpan().SequenceEqual("NJF2"u8)) throw new InvalidDataException($"{file} isn't a frame of NJFLab");
         double time = from.ReadDouble();
         var points = new float[from.ReadInt32() * 3];
         var tets = new int[from.ReadInt32() * 4];
         for (int i = 0; i < points.Length; i++) points[i] = from.ReadSingle();
         for (int i = 0; i < tets.Length; i++) tets[i] = from.ReadInt32();
-        return new(time, points, tets);
+        if (old) return new(time, points, tets);
+        int wide = from.ReadInt32(), high = from.ReadInt32(), deep = from.ReadInt32();
+        Vec3 low = new(from.ReadSingle(), from.ReadSingle(), from.ReadSingle());
+        double cell = from.ReadSingle();
+        if (wide == 0) return new(time, points, tets);
+        var values = new Half[2 * wide * high * deep];
+        from.BaseStream.ReadExactly(System.Runtime.InteropServices.MemoryMarshal.AsBytes(values.AsSpan()));
+        return new(time, points, tets, new(low, cell, wide, high, deep, values));
     }
 }
 
@@ -38,10 +60,11 @@ public sealed record Frame(double Time, float[] Points, int[] Tets)
 sealed class FrameClock(Dials dials, Action<Frame>? save)
 {
     int next;
-    public void Tick(MovingSolid solid)
+    public void Tick(MovingSolid solid) => Tick(solid.Time, solid.Frame);
+    public void Tick(double time, Func<Frame> make)
     {
-        if (save == null || solid.Time < next / dials.FramesPerSecond) return;
-        save(solid.Frame());
-        next = (int)Math.Floor(solid.Time * dials.FramesPerSecond) + 1;
+        if (save == null || time < next / dials.FramesPerSecond) return;
+        save(make());
+        next = (int)Math.Floor(time * dials.FramesPerSecond) + 1;
     }
 }

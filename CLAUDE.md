@@ -6,12 +6,17 @@ It is named after Nuclear Jet Fuel (NJF), the Teardown mod that came before it, 
 
 ## Principles
 - **Calculated, not staged.** No pre-cut models, no "make a hole here", no rule for one shape, room or material. When something looks wrong, find the mistake in the principle.
+- **Nice looks come from the right conditions.** When a feature of real explosions is missing, like rolling folds, find out what causes it in reality, and put that condition in: how the fuel is thrown out, how rough it starts, the eddies, the wind. Don't paint the feature on.
+- **Accurate where it shows.** Put the hard simulation in what makes those features, and keep the rest simple. This isn't a tool for engineers: a temperature that's a bit off is fine if nobody can see it. The tests are there to find mistakes, and not to win decimals.
+- **Fine cells go in the fire.** Turbulence makes the folds, and a swirl needs roughly 4 to 8 cells to survive. So the fire and its edge get fine cells, and the air around it coarse ones that only carry pressure and wind. Not built yet. That finer cells bring out the folds shows on the ladder of a quarter `fireball`: smooth with 67 and 33 cm, rolled up with 17 cm.
+- **Test runs stay short.** Try ideas on small, short fireballs that take a few minutes at most. Long runs are for films and for proof. The skill `improve-the-look` says how to work like that.
 - **It's rendered first and gets fast later.** A frame may take as long as it needs. Keep the simulator so separate that a real-time one can take its place.
 - **No visible voxels.** Grids and elements are for calculating. What you see is the smooth model.
 - **Every resolution can be changed.** See below. This isn't a feature for later, it's how we find out if something is right.
 - **The look:** strong black contrast, menacing, fire that reads as one burning mass, a rain of small debris. No flames that pulse or turn. Tune the look in the renderer and not in the physics.
 
 ## Decisions so far
+- **It becomes one Windows app.** Everything can be done in its UI: set up the scene, turn the dials, run the simulation, watch it and export the film. The command line stays, for tests and ladders. So the simulator never needs a console, and each dial explains itself.
 - Unity 6.7 LTS with URP. HDRP is being phased out.
 - The simulator is plain C# without any reference to Unity. It writes frames to disk, and can be started from the command line. Unity sets up the scene, plays back, and renders.
 - Air: one compressible simulation for the shock wave, the pressure and the fire together. The mod had a separate shock wave, here that isn't needed.
@@ -23,12 +28,17 @@ It is named after Nuclear Jet Fuel (NJF), the Teardown mod that came before it, 
 - Solids can turn as far as they want, and concrete gets crushed above 30 MPa. Without the crushing, a cracked wall that's stuck between stiff edges springs back like an arch.
 - The air is mass, momentum and energy in cells (`Air.cs`). A shock is about two cells thick, so large cells cut off the top of the pressure.
 - Air and solids meet along lines in x, y and z, several for each cell of air (`Exchange.cs`). Where a line hits the solid, the air gets the exact answer for something that moves that fast, and the solid gets that pressure. So a wall can be thinner than a cell, and a gap smaller than one. What the solid takes is settled with the same cells.
+- The fire is two more things that flow along with the air: what came out of the bomb, and how much of that can still burn (`Fire.cs`). Oxygen and soot follow from those. Fuel burns as fast as eddies mix it with air. Eddies smaller than a cell have their own store of energy: it comes from shear and from the wakes of drops, and fades to heat. Without it the fire burned on far too long. Hot soot glows and cools the fire.
+- Liquid fuel flies as drops (`FuelBits.cs`) that turn to vapor at the rate of real burning drops. Fuel that starts as a gas hardly mixes: it stays one cloud and only burns on its outside.
+- What the camera sees of the fire is only soot, its temperature and the laws for glow and shade (`Fire.shader`). The look is tuned with the exposure: `_WhiteHot` is the temperature that fills the picture. Dan approved the color and brightness at 1350 K with `soot` at 8%: a white flash, then yellow and orange that darken to black at the edges. Compare later changes with that.
 - Two sides of a crack let go of each other for good once they're half a side apart in any place. A chunk that folds open around an edge otherwise makes energy from nothing (`FoldingTests`).
 
 ## Known limits
-- Far from a bomb, the pressure settles about 12% below the measured one. TNT keeps burning after it goes off, and that isn't in there yet. Look at `blast` again after step 5, and don't raise the energy of the bomb to hide it.
+- Far from a bomb the pressure is still about 10% below the measured one (`blast` with cells of 10 cm), also now that the TNT keeps burning. Finer cells bring it closer. Near the bomb the shock arrives 7% too early. Don't raise the energy of the bomb to hide it.
 - Air is still slow: 4 million cells take almost 3 minutes for the 22 ms of `blast`.
 - Chunks only feel the side they broke off from, until they've slid half a side away from it. After that they go through each other. That's for step 6.
+- Fuel burns as soon as it's mixed with air. It needs no spark and can't go out. Hot air also has the same 'springiness' (1.4) as cold air, so it gets a bit too large for its heat.
+- Drops of fuel stay whole. Real ones are torn to mist by wind this strong (Weber number above 12), so ours fly too far and leave soot around the fire. Tearing them was tried, also with the energy of small eddies: the mist stays in one dense cloud, and only 27% of the fuel burns with cells of 0.5 m and 15% with 0.33 m.
 - Crushed concrete stays solid instead of turning to powder, and a fast load doesn't make concrete stronger. Real concrete does both.
 - The tetrahedra come from a grid with moved points, so chunks tend to lie in rows.
 
@@ -42,6 +52,7 @@ Each one can be changed alone, from the command line and in Unity:
 | `solidSize` | Size of the tetrahedra, in meters |
 | `stepSafety` | Part of the longest stable time step that's used. The step itself always follows from the sizes, nobody sets it by hand |
 | `fuelBits` | How many bits the fuel is divided into |
+| `soot` | Part of the fuel that turns to soot where it burns without air to spare. All smoke is soot. This one is for the look, and isn't a resolution |
 | `dustBits` | How many light particles of debris |
 | `couplingEvery` | How many steps of the solid go by between exchanges with the air |
 | `duration`, `framesPerSecond` | How much is calculated, and how much of it is saved |
@@ -92,6 +103,8 @@ From this folder. Ladder pages go in `Runs/` (not in git), the kept numbers in `
 | `dotnet run --project Runner -c Release -- ladder beam` | A ladder. `--rungs 4` climbs higher, `--keep` keeps the numbers if they're good |
 | `dotnet run --project Runner -c Release -- run beam --solidSize 0.05` | One run, that saves its frames in `Runs/`, with a `film.html` to watch them in 3D. Any dial can be set like that |
 | `dotnet run --project Runner -c Release -- film Runs/wall/run-...` | Makes the film again from saved frames |
+| `dotnet run --project Runner -c Release -- run fireball --airCell 0.25 --fuelBits 16000` | A whole fireball. With `--slice 1` it's a quarter between two mirrors, for the ladder |
+| Unity: menu `NJFLab` > `Play the frames of a run` | Plays a fire. `FilmMaker.cs` says how to make pictures from the command line |
 | `dotnet run --project Runner -c Release -- dials` | Lists the dials. `scenes` lists the scenes |
 
 ## Tests with a known answer
@@ -104,13 +117,15 @@ Before anything gets blown up:
 6. A shock that bounces off a stiff wall
 7. A shock drives a loose plate away, that's thinner than a cell of air
 8. A block that's pressed together gives way at its crushing strength
+9. Fire: a closed room gets the pressure of what can burn in it, soot glows as much as it should, hot air rises as fast as it should, a drop burns as fast as a real one, and drops and air together lose nothing
+10. A fireball against the size and time of real ones
 
 ## Steps
 1. The project, the dials, the runner and the ladder, with test 1 as the first thing on it
 2. Solids: tests 1 to 3, first as a slice (the scenes `beam`, `knock` and `pull`)
 3. Air: tests 4 to 6, first as a slice (the scenes `tube`, `blast` and `bounce`)
 4. **One concrete wall, fixed at the edges, and one bomb.** On the ladder. This is where Dan judges if it's going somewhere (the scenes `push`, for the exchange alone, and `wall`)
-5. Fuel and fire, and drawing them as a volume in Unity
+5. Fuel and fire, and drawing them as a volume in Unity (the scene `fireball`)
 6. Loose chunks, dust and small debris
 7. Imported models: closing them, filling them with tetrahedra, choosing materials
 8. More materials: steel that bends and tears, wood, glass
@@ -120,8 +135,52 @@ Don't start a step before the one before it holds on the ladder.
 ### After the prototype
 Dan's plans for when the steps above work and are dialed in, in this order:
 - Check in the Claude skills that are crucial to the design
+- The app with its UI, and an API in it. Claude uses that to load scenes, turn dials and start films while Dan watches, and the UI refreshes while new things are being built. It only listens on this PC.
+- Air at rest that can be set: its temperature and pressure, and so its density. They can change gradually, like with height, and there can be zones, like a cold cellar or a room under pressure. Two things to solve: air that gets thinner with height has to carry itself and stay at rest (test that first), and a zone with another pressure needs walls around it. `Gas.Still` is that air now, the same everywhere. Lift, the edges of the scene and covered cells count on it. The temperature and the glow in `Fire.cs` have their own fixed 288.15 K
+  - In the full version the air settles by itself before the bomb goes off. Constant sources (heat, cold, pressure, wind, a fan) keep pumping at the edges and at surfaces, and go on during the explosion. What's set by hand is then only where it starts from
+  - It's settled when the averages don't change anymore. Warm air keeps swirling, so it never stands completely still. Say in the output how far it got
+  - Save the settled air, so many bombs can go off in the same one
+  - It needs what isn't there yet: edges that hold a temperature, pressure or flow, heat that goes between air and walls, and small eddies everywhere instead of only near the fire
+  - Settling takes minutes and not seconds. With a step that follows the speed of sound that's millions of steps, so it needs the first one of the [optimizations](#optimizations)
+- Real time: the optimizations, each with its own switch and strength. See [Optimizations](#optimizations)
 - Export videos with ffmpeg
 - For fun: import parts of VRChat avatars as models in a scene, and put textures on objects
+
+## Optimizations
+An optimization gets a similar look in a simpler way, and gives up realism for it. That it's faster follows from that. They're for later, when it has to run in real time. Until then they aren't built, but each one that turns up during the work goes on this list, with what was measured.
+
+Rules:
+- Each one is a dial of its own, that can be off. Where it makes sense it has a strength, and 0 is the full simulation.
+- The look decides. Put films of the same scene next to each other, with it off and at a few strengths, and let Dan judge. Numbers may change, as long as it still looks right.
+- The full simulation stays the reference for the look. Write down what realism was given up and how much time it saved. Energy from nowhere is still a bug, because that shows.
+- So also look for what makes the look, and not only for what takes long.
+- One that changes nothing in the results doesn't need a dial. Just put it in.
+- Don't write new code so that it closes one of these off.
+
+| Optimization | Strength | What's known |
+|---|---|---|
+| **Slower sound**, or finding the pressure for the whole air at once, when the shock wave is gone | How fast something has to be to count as a shock | Probably the largest one. The step follows from the speed of sound, while the fire moves much slower. A quarter fireball with cells of 0.25 m takes 30,000 steps for 1.5 s. The mod did it: a fixed step of 1/30 s, and a separate shock wave |
+| **Only work out the air that's busy** | How fast or hot air has to be | The mod's most important one in the first second (`BUSY`). Too high and the wind stops close to the fire. Keep calm air that still has pressure, and let the part shrink by one cell each step, or there are gusts out of nothing. Here only rows that are completely at rest are skipped, which changes nothing |
+| **Coarser cells away from the action** | Largest cell | Needed for the full simulation too, see the principles. How coarse is the dial. Not tried. In the mod, larger cells missed doors and thin walls |
+| **Larger cells for larger bombs** | Cells across the fire | The mod did it, so a large explosion took about as long as a small one |
+| **Less exact pressure** | Rounds of the solver | The mod's `ROUNDS`. Only when the pressure is found for the whole air at once |
+| **Fewer bits of fuel** | `fuelBits` | It's a dial already. At 0.33 m, 4,000 and 16,000 burned the same amount within 0.3% |
+| **Light less often** | How much a cell may cool in between | In there already, fixed at 2% of the heat or 1 ms. It needs a dial |
+| **Eddies only near the fire** | How far from it | In there already, fixed at one cell. It needs a dial |
+| **Exchange between air and solids less often** | `couplingEvery` | It's a dial already |
+| **Chunks that fly freely become stiff** | How little they still bend | Comes with step 6 |
+| **Cool faster at the end** | After how long | The mod's `LATE_COOLING`. That's for fire that stays trapped |
+| **Fewer steps through the fire when drawing** | `_Steps` in `Fire.shader` | 160 showed a hatch pattern and 500 doesn't |
+| **Small folds that are drawn and not calculated**, on a coarser fire | How much detail is added | Only for real time, never in the full simulation. Not tried. They have to go along with the air, or they shimmer. The mod did it with patches of a different shade, that the air rolls up into folds |
+| **On the graphics card** | – | See "Not decided yet" |
+
+In the mod these weren't worth it: skipping cells at rest within a row, remembering how far walls are, and not drawing what's deep inside the fire. That was in Lua, so it can be different here.
+## Smoke and dust
+It's for the look, so what makes soot and dust can be an assumption. Write each one down here, and give it a dial.
+- Where fuel burns with no air to spare, a part of it turns to soot (`soot`, 8% is a guess). With more air it makes less, and a drop that burns alone in the open hardly makes any. With a fixed part everywhere, stray drops hid the fire in a black ball.
+- Soot that's hot and gets air would burn up again. That isn't in there.
+- Soot goes along with the air, and never falls or sticks to something.
+- Dust doesn't exist yet (step 6).
 
 ## Not decided yet
 - How the simulator gets on the graphics card: compute shaders in Unity, or a C# library that works without it. Decide that when the version on the processor is right
@@ -133,3 +192,20 @@ Dan's plans for when the steps above work and are dialed in, in this order:
 - Keep his effort low: make good decisions and say which.
 - Watch the lines of code and the time it takes. No shortcut that's only right in some places.
 - Push only when he says so.
+
+<!-- pathfinder:begin — managed by Pathfinder; rewritten when its MCP integration is enabled, removed when disabled -->
+## Pathfinder (code structure graph)
+
+This project has a Pathfinder MCP server (`pathfinder`) with a pre-built graph of its files, imports, calls, routes, IPC, config and planned modules. Use it **before** grep/find or opening many files whenever the question is about how code relates:
+
+- Unfamiliar area, or a change spanning several files → pathfinder_brief (once per session), then pathfinder_working_set on the files you will touch.
+- "What uses / imports / calls X?" → pathfinder_callers — instead of grepping for X's name across the repo.
+- "What is X connected to?" → pathfinder_context.
+- "What could break if I change X?" → pathfinder_impact.
+- Which functions call which inside one file, and across its boundary → pathfinder_deep_dive on the file (a large file returns an overview), then on one symbol's key to focus it. Why A links to B → pathfinder_edge_evidence.
+- Coming back to a project you have seen before → pathfinder_delta_since.
+
+- Use Grep for literal strings (an error message, a config key) and Read once you know which lines to work on.
+- Edges are scanner evidence, not runtime guarantees — confirm symbol-level calls in source before stating them as fact.
+- If results look stale against recent edits, run pathfinder_scan; a large scan finishes in the background, so poll pathfinder_status.
+<!-- pathfinder:end -->

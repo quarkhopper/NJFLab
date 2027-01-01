@@ -19,7 +19,7 @@ public sealed class BlastScene : IScene
         // round one: a flat slice would be a long bar of explosives, and that's a different blast
         bool round = dials.Slice > 0;
         int cells = (int)Math.Round(Reach / dials.AirCell), copies = round ? 2 : 8;
-        var air = new Air(cells, cells, round ? 1 : cells, Reach / cells, [Edge.Wall, Edge.Wall, Edge.Wall], [Edge.Open, Edge.Open, round ? Edge.Wall : Edge.Open], round);
+        var air = new Air(cells, cells, round ? 1 : cells, Reach / cells, [Edge.Wall, Edge.Wall, Edge.Wall], [Edge.Open, Edge.Open, round ? Edge.Wall : Edge.Open], round, fuel: Fuel.Tnt) { Lifts = false };
         var (_, heat0) = air.Energy();
         Bomb.Put(air, default, Kilos, copies);
 
@@ -53,15 +53,16 @@ public sealed class BlastScene : IScene
             if (d == 0) near = Spread(highest); else far = Spread(highest);
         }
         numbers.Add(new($"Difference between directions at {Distances[^1]:0.0} m", "%", 100 * far, 0));
+        numbers.Add(new("Burned afterwards", "%", 100 * copies * air.Burned / Kilos, Enough: 0.1));
         numbers.Add(new("Cells", "", (double)air.Wide * air.High * air.Deep, Settles: false));
         numbers.Add(new("Steps", "", air.Steps, Settles: false));
 
         var (moving, heat) = air.Energy();
-        return new(numbers, Kilos * Bomb.EnergyPerKilo, [("Movement", copies * moving), ("Heat", copies * (heat - heat0)), ("Left the scene", copies * air.Left)],
+        return new(numbers, Kilos * Bomb.EnergyPerKilo + copies * air.BurnedHeat, [("Glow", copies * air.Glowed), ("Movement", copies * moving), ("Heat", copies * (heat - heat0)), ("Left the scene", copies * air.Left)],
             [Lines(air), .. pictures],
             [
                 "Here 'exact' is measured: the curves of Kingery and Bulmash for a blast far from the ground, in the version of Jeon, Lee and Han (2016) that's within 1% of those. Within 15% for the pressure and 5% for the time counts as good.",
-                $"The bomb is a ball of hot gas with the size ({2 * Radius * 100:0} cm across), the mass and the energy of the TNT. Real TNT keeps burning in the air after it goes off, and that isn't in here yet. It's the likely reason that the pressure further away settles about 12% below the measured one.",
+                $"The bomb is a ball of hot gas with the size ({2 * Radius * 100:0} cm across), the mass and the energy of the TNT. What's left of it keeps burning where it mixes with air. That helps the pressure further away, but at 10 cm cells it's still about 10% below the measured one at 13.9 m.",
                 "A shock is about two cells thick, and right behind it the pressure drops fast. So with large cells the top is cut off, and the highest pressure is too low.",
                 $"At {Distances[0]:0.0} m the pressure differs {Dials.Text(100 * near)}% between directions. The bomb is {2 * Radius / air.Cell:0.0} cells across, and with only a few it isn't round.",
                 round ? "This is a round slice, so the thickness of the slice doesn't matter." : "This is one eighth of the blast between three mirrors.",
