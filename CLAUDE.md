@@ -196,7 +196,11 @@ One ton of fuel (`--fuel 1000 --fingers 0.3 --duration 5`, same seed), to see ho
 ### The second pass
 `detail <folder of a run>` adds small billows to the saved frames (`Detail.cs`). It carries the heat and soot along in cells 4 times smaller, with the wind of the first pass and added swirls that only turn. Their speed is that of the small eddies, times `--strength`. What's wider than `--billows` is pulled back to the first pass, and it never gets hotter or blacker than that is around there. Burning isn't worked out again. Needs runs from 2027-01-01 or later, because older ones didn't save the wind.
 
-One ton with cells of 1.55 m, 3 s of fire, seed 1: 27 s for the bones and 16 s for the second pass, so 9 and 5 times slower than real time, on the processor. The fire breaks up in small flames that move along and don't flicker. Strength 1 is what the physics says, and 2.5 with `--follows 1` is rougher. What's still wrong: the outline of the smoke stays nearly as smooth as the bones, and the flash is brighter than without it.
+One ton with cells of 1.55 m, 3 s of fire, seed 1: 27 s for the bones and 16 s for the second pass, so 9 and 5 times slower than real time, on the processor. The fire breaks up in small flames that move along and don't flicker. Strength 1 is what the physics says, and 2.5 with `--follows 1` is rougher. What's still wrong: the flash and the late fire are brighter than without it.
+
+The outline of the smoke was smooth because the pull back to the first pass was too strict: it undid bumps and dents from about 3 m, and filled dents as soon as they were made. Now it only holds what's larger than a billow. The underside gets ragged and the sides lumpier, and the top stays round. Dan: some really large explosions look like that too, so don't force it.
+
+`--finer 8` adds a third size of swirls, in cells of 19 cm, and that gives the grit: small curls on the larger flames. With `--strength 2.5 --follows 3` it takes 137 s and 10.5 GB for 3 s of fire, because all cells are small. A third pass of its own should only work along the edge that shows. That isn't built.
 
 ## Effects in the renderer
 For later, once the strict simulation is as good as we can practically get it. Then the renderer may get rules of its own, that add what the simulation can't give. Nothing of this is built.

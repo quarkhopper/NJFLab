@@ -237,21 +237,23 @@ public sealed class Detail(DetailDials dials)
                         mine.All[2 * (x + row * mine.Wide) + q] = (float)(sum / (finer * finer * finer));
                     }
             });
-            int reach = Math.Max(1, (int)Math.Round(billows / f.Cell / 4));
-            Box wanted = given.Smooth(reach), have = mine.Smooth(reach), limit = given.Most(1);
+            int reach = Math.Max(1, (int)Math.Round(billows / f.Cell / 2));
+            Box wanted = given.Smooth(reach), have = mine.Smooth(reach), near = given.Most(1), around = given.Most(reach + 1);
             float follow = (float)(1 - Math.Exp(-step / dials.Follows));
             now.Each((i, at) =>
             {
-                Span<float> want = stackalloc float[2], has = stackalloc float[2], exact = stackalloc float[2], most = stackalloc float[2];
+                Span<float> want = stackalloc float[2], has = stackalloc float[2], exact = stackalloc float[2], most = stackalloc float[2], far = stackalloc float[2];
                 wanted.Look(at.X, at.Y, at.Z, want);
                 have.Look(at.X, at.Y, at.Z, has);
                 given.Look(at.X, at.Y, at.Z, exact);
-                limit.Look(at.X, at.Y, at.Z, most);
+                near.Look(at.X, at.Y, at.Z, most);
+                around.Look(at.X, at.Y, at.Z, far);
+                most[1] = far[1]; // smoke may bulge out as far as a billow
                 for (int q = 0; q < 2; q++)
                 {
                     float value = now.All[2 * i + q] * Math.Clamp(want[q] / Math.Max(has[q], 1e-6f), 0.5f, 2);
-                    // New fire can't come from making nothing larger
-                    float much = Math.Max(follow, 1 - Math.Min(1, 2 * has[q] / Math.Max(want[q], 1e-6f)));
+                    // New fire can't come from making nothing larger. A dent that a swirl made has to stay, so only where nearly nothing is left
+                    float much = Math.Max(follow, 1 - Math.Min(1, 8 * has[q] / Math.Max(want[q], 1e-6f)));
                     // It can't get hotter or blacker than the first pass is around there. A flash that's a bit too hot fills the whole picture
                     now.All[2 * i + q] = Math.Min(value + (exact[q] - value) * much, Math.Max(most[q], exact[q]));
                 }
