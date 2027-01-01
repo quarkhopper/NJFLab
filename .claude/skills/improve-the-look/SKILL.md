@@ -52,6 +52,8 @@ Dan about the whole fireball with cells of 17 cm: it looks like a believable sma
 - Look at the smallest folds first: the size of the cells, what smooths them, and how rough the fuel starts.
 - The speed of the film counts too. Large things move slowly for their size. Judge it at real speed as well as at half speed.
 - So does what's around it: something of a known size, sparks, debris and haze.
+- With sharper air (less smoothing where the air is slow) Dan said that the same fire at 17 cm has the 'bone structure' of a large flame. So the shape is right now, and the rest of 'big' comes from other cues, as it did in the mod: the shock wave you can see, vapor, and light from around that makes the soot look gritty. Those are next. Calculate the cause where we can: the pressure behind the shock is already there, and moisture isn't (see the smoke notes in `CLAUDE.md`).
+- The film to compare with is that one: 17 cm, `coarser` 2, `slowSound` 0.3, 16,000 bits, 2 s, seed 1, from `-aim 11.5 -distance 36`.
 
 ## The renderer
 - Color and brightness are approved: `_WhiteHot` 1350 and `soot` 8%. Don't change those to hide a problem with the shape.
