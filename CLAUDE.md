@@ -222,6 +222,18 @@ One ton in `room` came out as smooth balloons, also with cells of 40 cm and no p
 
 With 3 `sizes` and 0.8 m the building takes 66,000 cells instead of 151,000 with 2, and 2 give exactly the numbers of before. All sizes still take the same time step, that of the smallest. Giving each its own is the next large saving.
 
+**The whole ton as one simulation**, 1.6 s: `run room --fuel 1000 --fingers 0.3 --airCell 0.4 --sizes 4 --backscatter 4 --fuelBits 64000 --framesPerSecond 60 --duration 1.6` took 45 minutes, with at most 1.3 million cells. Filmed with `-white 1500 -aim 15 -distance 78 -sees 16000`. Small round billows grow from the surface, and the outline of the smoke is lumpy all around. At the same exposure the version with passes has finer grit and larger, looser shapes. Still wrong: it's soft up close, dark seams run between the billows like the cells of a net, and late smoke is flat black. One seed. Dan still has to judge it.
+
+A quarter `fireball` with 25 cm, `backscatter` 1, 0.5 s, one seed:
+
+| `sizes` | Cells | Time | Width | Burned |
+|---|---|---|---|---|
+| 1 | 153,600 | 45.8 s | 11.4 m | 91.8% |
+| 2 | 50,584 | 25.4 s | 10.9 m | 93.2% |
+| 3 | 40,404 | 24.4 s | 11.8 m | 94.2% |
+| 4 | 40,307 | 25.1 s | 11.5 m | 92.5% |
+
+So more than 2 hardly helps in a small scene where the fire fills most of it. How many folds are kept wasn't measured here.
 ### The second pass
 `detail <folder of a run>` adds small billows to the saved frames (`Detail.cs`). It carries the heat and soot along in cells 4 times smaller, with the wind of the first pass and added swirls that only turn. Their speed is that of the small eddies, times `--strength`. What's wider than `--billows` is pulled back to the first pass, and it never gets hotter or blacker than that is around there. Burning isn't worked out again. Where the first pass had large cells the added swirls start twice as wide, and where it had small ones only the narrow ones are added. It doesn't go through walls. Needs runs from 2027-01-01 or later, because older ones didn't save the wind.
 
