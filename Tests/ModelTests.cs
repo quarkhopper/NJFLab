@@ -9,7 +9,7 @@ namespace NJFLab.Tests;
 public class ModelTests
 {
     /// <summary>A binary FBX with a room of 2 x 1 x 3 (in units of 1 cm, times 100) without a front wall if it's open, and a pane of glass in front of it.</summary>
-    static byte[] File(bool open, bool packed)
+    static byte[] File(bool open, bool packed, string? picture = null)
     {
         double[] v = [-1, 0, -1.5, 1, 0, -1.5, 1, 1, -1.5, -1, 1, -1.5, -1, 0, 1.5, 1, 0, 1.5, 1, 1, 1.5, -1, 1, 1.5];
         var faces = new List<int[]> { new[] { 0, 1, 5, 4 }, new[] { 3, 7, 6, 2 }, new[] { 0, 4, 7, 3 }, new[] { 1, 2, 6, 5 }, new[] { 0, 3, 2, 1 } };
@@ -57,10 +57,11 @@ public class ModelTests
         to.Write(Encoding.ASCII.GetBytes("Kaydara FBX Binary  \0\u001a\0")); to.Write(7400);
         Node("GlobalSettings", [], () => Node("Properties70", [], P("UpAxis", 1), P("UnitScaleFactor", 1.0)));
         Node("Objects", [],
-            () => Node("Geometry", [1L, "\0\u0001Geometry", "Mesh"], () => Node("Vertices", [v]), () => Node("PolygonVertexIndex", [corners]), () => Node("LayerElementMaterial", [0], () => Node("Materials", [which.ToArray()]))),
+            () => Node("Geometry", [1L, "\0\u0001Geometry", "Mesh"], () => Node("Vertices", [v]), () => Node("PolygonVertexIndex", [corners]), () => Node("LayerElementMaterial", [0], () => Node("Materials", [which.ToArray()])), () => Node("LayerElementUV", [0], () => Node("UV", [new[] { 0.25, 0.5, 0.75, 0.5 }]), () => Node("UVIndex", [corners.Select(_ => 1).ToArray()]))),
             () => Node("Model", [2L, "Room\0\u0001Model", "Mesh"], () => Node("Properties70", [], P("Lcl Scaling", 100.0, 100.0, 100.0), P("Lcl Translation", 500.0, 0.0, 0.0))),
-            Color(3, "Bricks", 0.5, 0.1, 0.1), Color(4, "WindowGlass", 0, 0, 0));
-        Node("Connections", [], Link(2, 0), Link(1, 2), Link(3, 2), Link(4, 2));
+            Color(3, "Bricks", 0.5, 0.1, 0.1), Color(4, "WindowGlass", 0, 0, 0),
+            () => Node("Texture", [5L, "Paint\0\u0001Texture", ""], () => Node("RelativeFilename", [picture is null ? "" : @"D:\elsewhere\" + picture])));
+        Node("Connections", [], Link(2, 0), Link(1, 2), Link(3, 2), Link(4, 2), () => Node("C", ["OP", 5L, 3L, "DiffuseColor"]));
         to.Write(new byte[13]);
         return file.ToArray();
     }
@@ -79,6 +80,88 @@ public class ModelTests
         var m = Room(false);
         Profile.Fill(m, [(a, new(0.5f)), (b, new(0.5f))], bones);
         Assert.Equal([first, second], new[] { a, b }.Select(n => m.Parts.First(p => p.Name == n).Stuff));
+    }
+
+    // A building of 10 x 9 x 8 m, with its walls and roof, and without what's on this side if it's open
+    static Model House(bool open)
+    {
+        Vector3[] at = [.. Enumerable.Range(0, 8).Select(n => new Vector3((n & 1) * 10 - 5, (n >> 1 & 1) * 9, (n >> 2) * 8 - 4))];
+        int[][] sides = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 2, 6, 4], [1, 5, 7, 3], [2, 3, 7, 6]];
+        var model = new Model { Points = at, Size = new(10, 9, 8), Corners = [.. sides.Skip(open ? 1 : 0).SelectMany(s => new[] { s[0], s[1], s[2], s[0], s[2], s[3] })], Parts = [new("Wall", 1, 1, 1, "Plaster", 1, 1)] };
+        model.Of = new int[model.Corners.Length / 3];
+        return model;
+    }
+
+    /// <summary>A closed building gets floors and walls inside, that stay inside. What's open gets none, and neither does something small.</summary>
+    [Fact]
+    public void ABuildingGetsFloors()
+    {
+        var m = House(false);
+        int had = m.Of.Length;
+        Rooms.Add(m);
+        float Area(string name) => m.Parts.First(p => p.Name.StartsWith(name)).Area;
+        Assert.InRange(Area("Floors"), 2 * 80 * 0.9f, 2 * 80 * 1.1f); // at 3 and 6 m
+        Assert.InRange(Area("Shear walls"), 9 * 18 * 0.8f, 9 * 18 * 1.1f); // without the doors
+        Assert.True(Area("Inner walls") > 0);
+        Assert.All(m.Corners.Skip(3 * had), c => Assert.True(MathF.Abs(m.Points[c].X) < 5.15f && MathF.Abs(m.Points[c].Z) < 4.15f && m.Points[c].Y is >= 0 and < 9.15f));
+        Assert.Equal(m.Corners.Length, 3 * m.Of.Length);
+
+        var open = House(true);
+        Rooms.Add(open);
+        Assert.Single(open.Parts);
+        var small = Room(false);
+        Assert.Equal(2, small.Parts.Length);
+    }
+
+    /// <summary>A PNG of two dots next to each other, red and blue.</summary>
+    static byte[] RedAndBlue(bool seeThrough)
+    {
+        var to = new MemoryStream();
+        void Chunk(string name, byte[] data) { to.Write([0, 0, 0, (byte)data.Length]); to.Write(Encoding.ASCII.GetBytes(name)); to.Write(data); to.Write(new byte[4]); }
+        var z = new MemoryStream();
+        // The second dot says how it differs from the first
+        using (var p = new ZLibStream(z, CompressionLevel.Optimal)) p.Write(seeThrough ? [1, 255, 0, 0, 255, 1, 0, 255, 0] : [1, 255, 0, 0, 1, 0, 255]);
+        to.Write([137, 80, 78, 71, 13, 10, 26, 10]);
+        Chunk("IHDR", [0, 0, 0, 2, 0, 0, 0, 1, 8, (byte)(seeThrough ? 6 : 2), 0, 0, 0]);
+        Chunk("IDAT", z.ToArray());
+        Chunk("IEND", []);
+        return to.ToArray();
+    }
+
+    /// <summary>A part gets the color of the places in its picture that it uses, wherever the picture was on the PC that made it. Without the picture it keeps the color of its material.</summary>
+    [Theory, InlineData(true, false), InlineData(true, true), InlineData(false, false)]
+    public void TakesTheColorFromAPicture(bool there, bool seeThrough)
+    {
+        string folder = Directory.CreateTempSubdirectory("porkshop-").FullName;
+        try
+        {
+            System.IO.File.WriteAllBytes(Path.Combine(folder, "room.fbx"), File(false, true, "Paint.png"));
+            Directory.CreateDirectory(Path.Combine(folder, "Textures"));
+            if (there) System.IO.File.WriteAllBytes(Path.Combine(folder, "Textures", "paint.PNG"), RedAndBlue(seeThrough));
+            var bricks = Model.Import(Path.Combine(folder, "room.fbx")).Parts.First(p => p.Name == "Bricks");
+            Assert.Equal(there ? new Vector3(0, 0, 1) : new(0.5f, 0.1f, 0.1f), new(bricks.R, bricks.G, bricks.B));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    /// <summary>A file can have only grays, while the names of its materials say which color it was. What has a color keeps it, and a face gets the color of the skin.</summary>
+    [Fact]
+    public void GrayGetsTheColorOfItsName()
+    {
+        Vector3 Color(string name, Vector3 color, string other = "Wall", Vector3? had = null, bool bones = false)
+        {
+            var m = Room(false);
+            Profile.Fill(m, [(name, color), (other, had ?? new(0.5f))], bones);
+            var part = m.Parts.First(p => p.Name == name);
+            return new(part.R, part.G, part.B);
+        }
+        Vector3 blue = Color("LightBlue", new(0.48f)), pale = Color("WhiteBlue", new(0.48f));
+        Assert.True(blue.Z > 1.5f * blue.X);
+        Assert.InRange(pale.Z / pale.X, 1.1f, 0.9f * blue.Z / blue.X);
+        Assert.Equal(new(0.5f), Color("Grey", new(0.5f)));
+        Assert.Equal(new(0.5f), Color("Shredded", new(0.5f))); // there's no red in it
+        Assert.Equal(new(0.1f, 0.4f, 0.1f), Color("BlueDoor", new(0.1f, 0.4f, 0.1f)));
+        Assert.Equal(new(0.8f, 0.6f, 0.5f), Color("Head", new(0.8f), "Body", new(0.8f, 0.6f, 0.5f), true));
     }
 
     [Theory, InlineData(true), InlineData(false)]

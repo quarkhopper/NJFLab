@@ -6,7 +6,7 @@ using UnityEngine.Rendering;
 namespace NJFLab.Viewer
 {
     /// <summary>
-    /// Gives an explosion more definition, like the breading on a pork chop (Dan). The simulation has the large shape, and this is a
+    /// Gives an explosion more definition, like the breading on a pork chop (the owner). The simulation has the large shape, and this is a
     /// wind of its own that lives at its edge, in finer cells. All its forces come from the simulation: shear, the pull of the earth,
     /// how hard the air speeds up, the energy of the small eddies, and walls. Random nudges only start a swirl, at the places that the
     /// level picks. If nothing there feeds it, it fades. It never pushes back, and no swirl gets older than a few turns.

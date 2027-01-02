@@ -508,6 +508,14 @@ namespace NJFLab.Viewer
         }
 
         /// <summary>Does what a button says, and shows what went wrong instead of hiding it.</summary>
+        /// <summary>One section of the guide, or the titles of all of them.</summary>
+        public string HelpOn(string section)
+        {
+            string[] all = ((TextAsset)assets.LoadAsset("assets/njflab/guide.md")).text.Replace("\r", "").Split(new[] { "\n# " }, StringSplitOptions.None);
+            static string Title(string part) => part.Split('\n')[0].TrimStart('#', ' ');
+            return all.FirstOrDefault(p => Title(p).Equals(section, StringComparison.OrdinalIgnoreCase)) ?? all.FirstOrDefault(p => Title(p).Contains(section, StringComparison.OrdinalIgnoreCase)) ?? "There are: " + string.Join("; ", all.Select(Title));
+        }
+
         public void Try(Action what)
         {
             try { what(); } catch (Exception e) { status = e.Message; }

@@ -146,6 +146,18 @@
                 </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>
+        <ui:VisualElement name="tell" class="asks">
+            <ui:VisualElement name="tellbox" class="asksbox">
+                <ui:Label text="What's wrong, or what could be better?" class="title" />
+                <ui:Label text="Write anything you want: something that doesn't work, a button you didn't understand, or an agent that didn't help. What did you expect, and what happened?" />
+                <ui:TextField name="tellwords" multiline="true" vertical-scroller-visibility="Auto" />
+                <ui:Label text="This saves one zip file with your words, the logs and the settings of the open scene, that you can send however you like. Porkshop doesn't send anything by itself." class="quiet" />
+                <ui:VisualElement class="bar">
+                    <ui:Button name="tellsave" text="Save report..." class="main" />
+                    <ui:Button name="tellcancel" text="Cancel" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
         <ui:VisualElement name="warn" class="asks">
             <ui:VisualElement name="warnbox" class="asksbox">
                 <ui:Label text="Replace the last run?" class="title" />

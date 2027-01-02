@@ -36,9 +36,10 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs,
 - For one perfect picture, run it, stop at the moment you like in the Explosion tab, and press **Save still**. It gets the shape of the photo.
 
 # Import a building
-- **Add > Import model (FBX)** puts a model from another program in the scene, like a house. Programs like Blender can save those. It has to be a binary FBX, and pictures on its surface don't come along.
+- **Add > Import model (FBX)** puts a model from another program in the scene, like a house. Programs like Blender can save those. It has to be a binary FBX, and it's drawn in plain colors, without the pictures on its surface.
 - It looks for a door to guess how high the building is in reality. Check **Height** in the Inspector, because many models are made small.
 - Under that is what each part is made of. Those are guesses from its name, its color, its shape and where it is. Change what's wrong.
+- A part has one color. If the PNG pictures of a model (its textures) are in the same folder, that color comes from them. Otherwise it's the color of the material, and a gray part gets a color if its name says one, like `LightBlue`. Broken wood and plaster have the color of the material, and not of the paint.
 - **Buildings break** where the blast is stronger than their walls. The material decides how heavy, thick and strong a wall is. Windows usually go first, and then the fire gets in through the holes. **Left out** takes a part away.
 - **Characters** can be imported too. With a skeleton in the file they have joints: they stand until something is stronger than their muscles, and then they go limp.
 - **How things are fixed** is in the Inspector of a model. **Fixed to ground** is 100 for a building with a foundation, and 1 for what only stands there. **All seams** is how strong it is where panels, walls and materials meet. Under the materials you can choose two parts and give the seam between them a strength of its own: a roof at several times 100 is like one with hurricane straps.
@@ -48,6 +49,16 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs,
 - To see the damage, take **Layer: fire, smoke, dust and fog** out in the **View** menu.
 - To make buildings unbreakable, set **Buildings break** to 0 in the simulation settings. Then they don't burn either.
 - The explosion sees a wall as at least one cell thick, and it's drawn smooth. With large **cells**, small openings can be closed.
+
+# Make buildings stand and fall the way you want
+Most models are empty shells, and an empty house folds like a cardboard box. What keeps a real one up is inside.
+- **Floors, shear walls and inner walls** are added when you import a building. They're a guess: a floor every 3 m or so, two heavy walls that cross in the middle, and light wooden walls between the rooms. You find them under the materials as **Floors (guess)**, **Shear walls (guess)** and **Inner walls (guess)**, and **Left out** takes them away.
+- **It falls too easily?** Give the floors and the shear walls **Reinforced concrete**. Ordinary concrete snaps, and the steel in this has to be torn apart. It keeps a part of the building up while the outside gets blown off. Stronger seams help a roof or panels, but not a brick wall that breaks in the middle.
+- **It doesn't fall?** Take out the shear walls first, then the floors. Or put the bomb inside: walls hold far less from the inside.
+- **You want it to burn?** Only wood burns. Leave the inner walls wood, also in a concrete building, and turn up **Walls burn**.
+- **Is there only black smoke?** Turn down **Soot amount**, and not **Walls burn**. Half the soot already shows much more of the fire and the wreckage.
+- **The bomb is in a wall?** Then it says so before it starts. Put it in the middle of a room: about 1.5 m above a floor, and next to the walls in the middle.
+- **Try it first.** With hardly any fuel in the bomb, like 0.02 kg, a building has to stay up. Then try your bomb as a **Sketch** or **Draft**, and only then as **Final**.
 
 # Look around and place the camera
 - In the **Scene** tab you look around freely, and the camera of the film is the green one. **Drag** it, and hold **Shift** for its height. Drag the green **cross** to choose what it looks at.
@@ -94,7 +105,8 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs,
 - **File > Save still** saves the moment you're looking at as a picture, as large as the film. **File > Show in folder** opens the folder where it is.
 
 # When something goes wrong
-- **Help > Export crash report** makes one zip file that you can send however you like. Porkshop never sends anything by itself.
+- **Help > Report a problem** is for anything you want to tell: something that's broken, a button you don't understand, or an agent that isn't helpful. Write it in your own words, and it saves one zip file that you can send however you like.
+- **Help > Export crash report** makes the same file without words that you can send however you like. Porkshop never sends anything by itself.
 - In it are the logs, your PC's processor and graphics card, the settings of the open scene, and what Windows saved of the last crash. Your models, photos, films, notes and the key of the agent stay out of it.
 - Your user folder and the name of your PC are taken out of all the text. What Windows saved of a crash (`crash.dmp`) is a bit of memory and can't be cleaned like that, so only send it to somebody you trust.
 - Did it crash? Start Porkshop again and open the same project before you export, so its settings go along.

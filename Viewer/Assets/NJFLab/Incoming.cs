@@ -115,7 +115,7 @@ namespace NJFLab.Viewer
             {
                 while (importing != null) yield return null;
                 if (state.project != into) yield break;
-                string mine = Path.Combine(FilesFolder, Path.GetFileName(file));
+                string mine = Path.Combine(FilesFolder, Path.GetFileName(file)); // the one it came from is used, because the pictures of a model are next to that
                 Task copy = Task.CompletedTask;
                 if (Path.GetFullPath(mine) != Path.GetFullPath(file))
                 {
@@ -125,7 +125,7 @@ namespace NJFLab.Viewer
                 }
                 while (!copy.IsCompleted) yield return null;
                 IEnumerator steps = null;
-                Try(() => { if (copy.IsFaulted) throw copy.Exception.InnerException; steps = KindOf(mine).Add(this, mine); });
+                Try(() => { if (copy.IsFaulted) throw copy.Exception.InnerException; steps = KindOf(mine).Add(this, file); });
                 if (steps != null) yield return steps;
             }
         }

@@ -46,7 +46,7 @@ namespace NJFLab.Viewer
         /// <summary>How long the shutter is open (ms). Bits get a streak as long as the way they go in that time.</summary>
         public float shutter = 10;
 
-        /// <summary>A fire in the open starts with the look that Dan approved. A ton that comes out of a building needs another exposure.</summary>
+        /// <summary>A fire in the open starts with the look that the owner approved. A ton that comes out of a building needs another exposure.</summary>
         public static Look For(bool walls) => walls ? new Look { white = 1500, sky = 8, ground = 0.4f, sees = 16000 } : new Look();
         /// <summary>Without a fire there's nothing else that gives light.</summary>
         public static Look Daylight => new() { sky = 12, sun = 2, ground = 0.4f, sees = 16000 };
@@ -183,6 +183,7 @@ namespace NJFLab.Viewer
             player = Part<FilmPlayer>("Film");
             (player.glow, player.haze, player.fire, player.solid, player.smoke) = (glow, air, Copy("Fire.mat"), (Material)asset("Concrete.mat"), (ComputeShader)asset("Smoke.compute"));
             shell = (ComputeShader)asset("Shell.compute");
+            player.shardSums = (ComputeShader)asset("Shards.compute");
             player.burnt = (Material)asset("Burnt.mat");
             player.bits = new Material((Shader)asset("Bits.shader"));
             player.flat = new Material((Shader)asset("Forces.shader"));

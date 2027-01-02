@@ -32,6 +32,24 @@ public static class Profile
     static bool Alive(IReadOnlyList<(string Name, Vector3 Color)> slots, bool bones)
         => bones || Body.Count(b => slots.Any(s => s.Name.Split([' ', '_', '-', '.', '(', ')']).Any(w => w.Equals(b, StringComparison.OrdinalIgnoreCase) || w.Equals(b + "s", StringComparison.OrdinalIgnoreCase)))) >= 2;
 
+    // Hues as red, green and blue, for an equally light gray. How strong they are is an assumption
+    static readonly (string Word, Vector3 Hue)[] Hues =
+    [
+        ("red", new(2.2f, 0.7f, 0.6f)), ("orange", new(2.1f, 0.75f, 0.25f)), ("brown", new(1.7f, 0.85f, 0.45f)), ("yellow", new(1.3f, 1, 0.3f)), ("beige", new(1.2f, 0.97f, 0.7f)), ("cream", new(1.1f, 1, 0.8f)),
+        ("green", new(0.65f, 1.15f, 0.55f)), ("teal", new(0.5f, 1.12f, 1.1f)), ("blue", new(0.65f, 1, 1.7f)), ("purple", new(1.3f, 0.75f, 1.9f)), ("violet", new(1.2f, 0.75f, 2)), ("pink", new(1.6f, 0.75f, 1.1f)),
+    ];
+    static bool Gray(Vector3 c) => MathF.Max(c.X, MathF.Max(c.Y, c.Z)) - MathF.Min(c.X, MathF.Min(c.Y, c.Z)) < 0.01f;
+
+    /// <summary>Some files only have a gray, and the name of the material still says which color it was. It stays as light as it is.</summary>
+    static Vector3 Tinted(string name, Vector3 color)
+    {
+        if (!Gray(color)) return color;
+        string[] words = [.. System.Text.RegularExpressions.Regex.Matches(name, "[A-Z]?[a-z]+|[A-Z]+(?![a-z])").Select(m => m.Value.ToLowerInvariant())];
+        foreach (var (word, hue) in Hues)
+            if (words.Contains(word)) return Vector3.Min(color * (words.Any(w => w is "gray" or "grey" or "white" or "pale") ? (hue + Vector3.One) / 2 : hue), Vector3.One);
+        return color;
+    }
+
     sealed class Piece
     {
         public int Slot;
@@ -72,7 +90,10 @@ public static class Profile
         if (!alive) Boards([.. pieces.Values], model.Size);
 
         var groups = pieces.Values.GroupBy(p => (p.Slot, p.Stuff)).OrderByDescending(g => g.Sum(p => p.Area)).ToList();
-        model.Parts = [.. groups.Select(g => new Model.Part(slots[g.Key.Slot].Name, slots[g.Key.Slot].Color.X, slots[g.Key.Slot].Color.Y, slots[g.Key.Slot].Color.Z, g.Key.Stuff.Name, g.Sum(p => p.Area), g.Count()))];
+        // The color of a face is often only in its texture. Then it's most like the rest of the skin
+        var skin = alive ? groups.Where(g => g.Key.Stuff == Stuff.Pork && !Gray(slots[g.Key.Slot].Color)).Select(g => (Vector3?)slots[g.Key.Slot].Color).FirstOrDefault() : null;
+        Vector3 ColorOf((int Slot, Stuff Stuff) of) => of.Stuff == Stuff.Pork && skin is { } has && Gray(slots[of.Slot].Color) ? has : Tinted(slots[of.Slot].Name, slots[of.Slot].Color);
+        model.Parts = [.. groups.Select(g => (g, Color: ColorOf(g.Key))).Select(x => new Model.Part(slots[x.g.Key.Slot].Name, x.Color.X, x.Color.Y, x.Color.Z, x.g.Key.Stuff.Name, x.g.Sum(p => p.Area), x.g.Count()))];
         var number = groups.Select((g, n) => (g.Key, n)).ToDictionary(p => p.Key, p => p.n);
         for (int t = 0; t < mine.Length; t++) model.Of[t] = number[(mine[t].Slot, mine[t].Stuff)];
         model.RealHeight = alive ? 0 : RealHeight(pieces.Values, model.Size);

@@ -19,7 +19,7 @@ namespace NJFLab.Viewer
     /// </summary>
     public static class AppMaker
     {
-        static readonly string[] Loose = { "Sky.mat", "Ground.mat", "Haze.mat", "Fire.mat", "Concrete.mat", "Burnt.mat", "Smoke.compute", "Shell.compute", "Bits.shader", "Forces.shader", "Photo.shader", "Look.asset", "App.asset", "App.uxml", "Guide.md" };
+        static readonly string[] Loose = { "Sky.mat", "Ground.mat", "Haze.mat", "Fire.mat", "Concrete.mat", "Burnt.mat", "Smoke.compute", "Shell.compute", "Shards.compute", "Bits.shader", "Forces.shader", "Photo.shader", "Look.asset", "App.asset", "App.uxml", "Guide.md" };
         static string Folder => Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Build"));
 
         [MenuItem("NJFLab/Build the look of the app")]
@@ -74,7 +74,7 @@ namespace NJFLab.Viewer
             (PlayerSettings.runInBackground, PlayerSettings.resizableWindow, PlayerSettings.fullScreenMode) = (true, true, FullScreenMode.Windowed);
             (PlayerSettings.defaultScreenWidth, PlayerSettings.defaultScreenHeight) = (1600, 900);
             PlayerSettings.SplashScreen.show = false;
-            PlayerSettings.bundleVersion = "0.1.3";
+            PlayerSettings.bundleVersion = "0.1.4";
             var icon = AssetDatabase.LoadAssetAtPath<Texture2D>(FilmMaker.Home + "Icon.png");
             var to = UnityEditor.Build.NamedBuildTarget.Standalone;
             PlayerSettings.SetIcons(to, PlayerSettings.GetIconSizes(to, IconKind.Any).Select(_ => icon).ToArray(), IconKind.Any);

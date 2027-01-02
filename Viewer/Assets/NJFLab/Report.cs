@@ -7,7 +7,7 @@ using UnityEngine;
 namespace NJFLab.Viewer
 {
     /// <summary>
-    /// A zip that somebody can send when Porkshop crashed or did something strange: the logs, what Windows saved of the crash, and the settings of the open scene.
+    /// A zip that somebody can send when Porkshop crashed or did something strange, or when they have something to say about it: their own words, the logs, what Windows saved of the crash, and the settings of the open scene.
     /// Never a key, a model, a photo, a film or the notes of the project. The name of the user's folder is taken out of every text.
     /// </summary>
     public sealed partial class App
@@ -32,10 +32,12 @@ namespace NJFLab.Viewer
             static string Replace(string all, string what, string with) => what == "" ? all : all.Replace(what, with, StringComparison.OrdinalIgnoreCase);
         }
 
-        public void ExportReport(string to = null)
+        /// <returns>False if the user changed their mind.</returns>
+        /// <param name="words">What the user wants to say.</param>
+        public bool ExportReport(string to = null, string words = "")
         {
-            to ??= SaveDialog.Ask("Export a crash report", Environment.GetFolderPath(Environment.SpecialFolder.Desktop), $"Porkshop report {DateTime.Now:yyyy-MM-dd HHmm}.zip", "zip");
-            if (to == null) return;
+            to ??= SaveDialog.Ask("Save a report", Environment.GetFolderPath(Environment.SpecialFolder.Desktop), $"Porkshop report {DateTime.Now:yyyy-MM-dd HHmm}.zip", "zip");
+            if (to == null) return false;
             if (!to.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) to += ".zip";
             if (File.Exists(to)) File.Delete(to); // the window asked about that
             using (var zip = ZipFile.Open(to, ZipArchiveMode.Create))
@@ -49,6 +51,7 @@ namespace NJFLab.Viewer
                     string all = Simulation.ReadShared(file);
                     Text(name, all.Length <= 2 * Most ? all : all[..Most] + "\n\n... a part was left out here ...\n\n" + all[^Most..]);
                 }
+                if (words.Trim() != "") Text("in their own words.txt", words);
                 Text("about.txt", $"Porkshop {Application.version}, {(Installed ? "installed" : "built from the code")}\n{DateTime.Now:yyyy-MM-dd HH:mm}\n{SystemInfo.operatingSystem}\n{SystemInfo.processorType}, {SystemInfo.systemMemorySize} MB\n"
                     + $"{SystemInfo.graphicsDeviceName}, {SystemInfo.graphicsMemorySize} MB, {SystemInfo.graphicsDeviceVersion}\nOpen tab {state.tab}, frame {state.frame} of {Frames}, film {(film != null ? "being rendered" : "not being rendered")}\nLast message: {status}\nLast thing that went wrong: {wrong}\n");
                 Log("log.txt", Application.consoleLogPath);
@@ -66,6 +69,7 @@ namespace NJFLab.Viewer
                 if (state.run != "") Log("simulation.txt", Path.Combine(OpenFolder, "run.txt"));
             }
             status = $"Saved {to}. You can send that file";
+            return true;
         }
     }
 }

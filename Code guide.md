@@ -74,6 +74,7 @@ On the card, each small program has a verb for a name. One step of the air is `G
 | File | What it does |
 |---|---|
 | `Fbx.cs`, `Model.cs` | Read a model, and find which cells its walls go through |
+| `Png.cs`, `Rooms.cs` | Which color a picture gives to a part, and the guessed floors and inner walls |
 | `Profile.cs` | Guesses what each part is made of |
 | `Stuff.cs` | The list of materials, one line for each |
 | `Breaking.cs` | Connects a building with the air, and cuts the model in shards |
@@ -101,6 +102,7 @@ The first thing that broke here was one concrete wall, worked out much more exac
 | `FilmPlayer.cs` | Draws one frame |
 | `Shell.cs`, `Shell.compute` | The fine detail at the edge of the fire (the breading) |
 | `Fire.shader`, `Smoke.compute` | The glow and shade of fire and smoke, and the light in them |
+| `Shards.cs`, `Shards.compute` | The broken buildings. Their corners are sent to the graphics card once, and for each frame only the places of the pieces |
 | `Scorch.cs`, `Grit.hlsl`, `Photo.cs` | Burned walls, grit, and a photo behind the scene |
 | `Commands.cs`, `Api.cs` | What other programs on this PC can ask |
 | `Tools.cs`, `Agent.cs` | What an agent can do, and the window to talk to it |

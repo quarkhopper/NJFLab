@@ -1,0 +1,57 @@
+// Puts the shards of buildings where their pieces are now. Their corners are sent to the card once, and after that only the pieces change.
+// It writes straight in to the mesh, so the normal material and its shadows draw them. Shards.cs says what goes in.
+#pragma kernel Place
+
+struct Corner { float3 At; uint What; };     // 22 bits for the piece, and then: only shows late, never moves, and 8 bits for how patchy it chars
+struct Piece { float3 At; uint State; float4 Turn; float3 Was; uint Color; float4 Heat; }; // Heat: how hot its sides are and how much came off them, and the same for its broken edges
+
+StructuredBuffer<Corner> Corners;
+StructuredBuffer<Piece> Pieces;
+RWByteAddressBuffer Made;
+uint First, Count, Surface, Known, Calm;
+float Black, Hottest;
+
+static const uint Gone = 1, Whole = 2, Near = 4;
+static const uint Wide = 36; // bytes for each corner in the mesh
+
+float3 Turned(float4 q, float3 v) { return v + 2 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+
+[numthreads(64, 1, 1)]
+void Place(uint id : SV_DispatchThreadID)
+{
+    uint t = 3 * (First + id);
+    if (t >= Count) return;
+    float3 a = Corners[t].At, normal = cross(Corners[t + 1].At - a, Corners[t + 2].At - a);
+    float size = length(normal);
+    normal = size > 0 ? normal / size : float3(0, 1, 0);
+    bool inside = t >= Surface;
+    for (uint n = t; n < t + 3; n++)
+    {
+        Corner c = Corners[n];
+        uint p = c.What & 0x3fffff;
+        bool late = c.What & 0x400000, stays = c.What & 0x800000;
+        float3 at = c.At, facing = normal;
+        float2 burnt = 0;
+        uint color = Calm;
+        if (stays) { if (inside) at = 0; }
+        else if (p >= Known) at = 0;
+        else
+        {
+            Piece piece = Pieces[p];
+            color = piece.Color;
+            if ((piece.State & Gone) || inside && ((piece.State & Whole) || late && (piece.State & Near))) at = 0;
+            else
+            {
+                at = piece.At + Turned(piece.Turn, c.At - piece.Was);
+                facing = Turned(piece.Turn, normal);
+                // What only shows once it broke is the back and the edges
+                float2 heat = inside ? max(piece.Heat.xy, piece.Heat.zw) : piece.Heat.xy;
+                burnt = saturate(float2(heat.y / Black * (0.5 + (c.What >> 24) / 255.0), heat.x / Hottest));
+            }
+        }
+        Made.Store3(n * Wide, asuint(at));
+        Made.Store3(n * Wide + 12, asuint(facing));
+        Made.Store(n * Wide + 24, color);
+        Made.Store2(n * Wide + 28, asuint(burnt));
+    }
+}

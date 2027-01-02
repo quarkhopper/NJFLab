@@ -19,6 +19,7 @@ namespace NJFLab.Viewer
         [Tooltip("What solid things are made of")] public Material solid;
         [Tooltip("The same for imported models, that can burn")] public Material burnt;
         [Tooltip("Works out how much light gets to the smoke")] public ComputeShader smoke;
+        [Tooltip("Puts the shards of buildings where their pieces are")] public ComputeShader shardSums;
 
         [Tooltip("The bits that fly along with the fire")] public Material bits;
 
@@ -68,8 +69,8 @@ namespace NJFLab.Viewer
             times = times.Take(had).Concat(files.Skip(had).Select(TimeOf)).ToArray();
             if (more) return;
             (shown, current) = (-1, null);
-            shards?.Hide(gone: true);
-            shards = Shards.Load(from);
+            shards?.Dispose();
+            shards = Shards.Load(from, shardSums);
             shell?.Reset();
             shellAt = -1;
         }
@@ -85,6 +86,17 @@ namespace NJFLab.Viewer
         /// <summary>The look changed, so light the frame that's there again.</summary>
         public void Relight() { if (current != null) Show(shown, current, again: true); }
 
+        Material[] PaintOf(int model, int part) => pure ? new[] { flat, flat } : new[] { models.GetChild(model).GetComponent<MeshRenderer>().sharedMaterials[part], insides[model][part] };
+        readonly System.Collections.Generic.List<Material[]> insides = new(); // for each model: what its parts look like where they broke
+        Material Paint(Color color, string stuff)
+        {
+            var paint = new Material(burnt) { color = color };
+            Scorch.Put(paint);
+            paint.SetFloat("_Cull", 0); // many models are open somewhere, and floors are seen from below too
+            paint.SetFloat("_Smoothness", ModelFile.Smooth(stuff));
+            return paint;
+        }
+
         /// <summary>The imported models. The frames only have the cells that they block.</summary>
         public void SetModels(System.Collections.Generic.IEnumerable<(Thing Thing, ModelFile File)> to)
         {
@@ -93,7 +105,9 @@ namespace NJFLab.Viewer
                 foreach (var had in models.GetComponentsInChildren<MeshRenderer>()) foreach (var paint in had.sharedMaterials) DestroyImmediate(paint);
                 DestroyImmediate(models.gameObject);
             }
-            shards?.Hide(gone: true); // it has the same materials
+            foreach (var broken in insides) foreach (var paint in broken) DestroyImmediate(paint);
+            insides.Clear();
+            shards?.Hide(); // it has the same materials
             models = new GameObject("Models").transform;
             models.SetParent(transform, false);
             foreach (var (t, file) in to)
@@ -105,12 +119,10 @@ namespace NJFLab.Viewer
                 made.GetComponent<MeshFilter>().sharedMesh = file.Mesh;
                 made.GetComponent<MeshRenderer>().sharedMaterials = file.parts.Select((p, n) =>
                 {
-                    var paint = new Material(burnt) { color = p.color };
-                    Scorch.Put(paint);
                     string stuff = t.StuffOf(n, file);
-                    paint.SetFloat("_Smoothness", ModelFile.Smooth(stuff));
-                    return paint;
+                    return Paint(p.color, stuff);
                 }).ToArray();
+                insides.Add(file.parts.Select((p, n) => Paint(ModelFile.Inside(t.StuffOf(n, file), p.color), t.StuffOf(n, file))).ToArray());
                 // What's left out isn't drawn either
                 if (file.parts.Where((_, n) => t.StuffOf(n, file) == ModelFile.Open).Any()) made.GetComponent<MeshFilter>().sharedMesh = file.Without(n => t.StuffOf(n, file) == ModelFile.Open);
             }
@@ -158,7 +170,7 @@ namespace NJFLab.Viewer
         public void Close()
         {
             (files, times, shown, current, shellAt) = (Array.Empty<string>(), Array.Empty<double>(), -1, null, -1);
-            shards?.Hide(gone: true);
+            shards?.Dispose();
             shards = null;
             shell?.Reset();
         }
@@ -225,9 +237,9 @@ namespace NJFLab.Viewer
                 models.gameObject.SetActive(showSolids);
                 foreach (Transform model in models) model.gameObject.SetActive(!breaks);
             }
-            if (breaks && showSolids) shards.Show(transform, int.Parse(Path.GetFileNameWithoutExtension(files[n])), frame.Moved, (model, part) => pure ? flat : models.GetChild(Mathf.Min(model, models.childCount - 1)).GetComponent<MeshRenderer>().sharedMaterials[part], pure ? Forces.Paint(frame) : null, pure ? null : frame.Burnt);
+            if (breaks && showSolids) shards.Show(transform, int.Parse(Path.GetFileNameWithoutExtension(files[n])), frame.Moved, (model, part) => PaintOf(Mathf.Min(model, models.childCount - 1), part), pure ? Forces.Paint(frame) : null, pure ? null : frame.Burnt);
             if (breaks && frame.Burnt != null) Scorch.Glow(fire.GetFloat("_WhiteHot"), fire.GetFloat("_Exposure"));
-            else shards?.Hide(gone: false);
+            else shards?.Hide();
             haze.enabled = !pure;
             if (pure)
             {

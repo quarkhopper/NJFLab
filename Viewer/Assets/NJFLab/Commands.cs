@@ -75,7 +75,7 @@ namespace NJFLab.Viewer
             ["POST /drop"] = c => Drop(new[] { Needs(c.asked.file, "Which file or folder?") }),
             ["POST /photo"] = c => { if (c.asked.file == "") RemovePhoto(); else AddPhoto(Needs(c.asked.file, "Which file?")); },
             ["POST /export"] = c => Export(Here(Needs(c.asked.file, "To which file?"), ".mp4")),
-            ["POST /report"] = c => ExportReport(Here(Needs(c.asked.file, "To which file?"), ".zip")),
+            ["POST /report"] = c => ExportReport(Here(Needs(c.asked.file, "To which file?"), ".zip"), c.asked.notes ?? ""),
             ["POST /click"] = c => StartCoroutine(screen.Click(new Vector2(c.asked.x, c.asked.y), c.asked.toX < 0 ? new Vector2(c.asked.x, c.asked.y) : new Vector2(c.asked.toX, c.asked.toY), c.asked.right, c.asked.shift, c.asked.scroll, c.asked.hold)),
             ["POST /refresh"] = _ => Refresh(),
         };

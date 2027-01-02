@@ -9,16 +9,12 @@ namespace NJFLab.Viewer
     public static class Scorch
     {
         const int Steps = 256;
-        const float Hottest = 1800, Black = 0.05f; // K, and how much gas (kg/m2) came off when it's black. An assumption: about 0.15 mm of wood
+        public const float Hottest = 1800, Black = 0.05f; // K, and how much gas (kg/m2) came off when it's black. An assumption: about 0.15 mm of wood
         static Texture2D chars, glows;
         static float white, strong;
 
-        /// <param name="place">Where that corner was at the start. Wood doesn't char evenly, so that makes it a bit patchy.</param>
-        public static Vector2 At(Vector3 place, float hot, float gone)
-        {
-            float patch = Mathf.PerlinNoise(3 * place.x + 2 * place.y + 100, 3 * place.z + 2.5f * place.y + 100);
-            return new Vector2(Mathf.Clamp01(gone / Black * (0.5f + patch)), Mathf.Clamp01(hot / Hottest));
-        }
+        /// <summary>Wood doesn't char evenly. This makes it a bit patchy, from 0 to 1, by where that corner was at the start. Shards.compute uses it.</summary>
+        public static float Patch(Vector3 place) => Mathf.Clamp01(Mathf.PerlinNoise(3 * place.x + 2 * place.y + 100, 3 * place.z + 2.5f * place.y + 100));
 
         /// <summary>Gives a material the strips.</summary>
         public static void Put(Material to)

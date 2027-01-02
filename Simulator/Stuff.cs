@@ -28,6 +28,9 @@ public sealed record Stuff(string Name, double Stiffness, double Density, double
     public static readonly Stuff
         Brick = new("Brick", 6e9, 1800, 0.6e6, 40, 0.25, new(0.7, 1.5e6, 0.05)),
         Concrete = new("Concrete", 30e9, 2400, 1e6, 100, 0.2, new(1.4, 2.1e6, 0.05)),
+        // Concrete cracks as easily as that, and then the steel in it still has to be torn apart. With 0.5% of steel that gives way at 500 MPa, and a crack that opens 2 to 4 cm before
+        // it's gone, that's 2.5 MPa and 25 to 50 kJ for each m2. Round numbers from memory. Bending it takes more than that, because the steel sits at the outside
+        Reinforced = new("Reinforced concrete", 30e9, 2400, 3e6, 4e4, 0.2, new(1.4, 2.1e6, 0.05)),
         Stone = new("Stone", 10e9, 2200, 0.6e6, 60, 0.35, new(2, 2e6, 0.05)),
         Plaster = new("Plaster", 6e9, 1700, 0.4e6, 40, 0.22, new(0.5, 1.2e6, 0.1)),
         Wood = new("Wood", 3e9, 450, 1.5e6, 2000, 0.1, new(0.17, 0.82e6, 0.002, 593, 2.3e6, 14e6), Panel: 2.5, Grain: 5),
@@ -45,7 +48,7 @@ public sealed record Stuff(string Name, double Stiffness, double Density, double
     /// <summary>A part of a model that isn't there for the simulation.</summary>
     public static readonly Stuff LeftOut = new("Left out", 1, 1, 1, 1, 1, new(1, 1), Stops: false);
 
-    public static readonly Stuff[] All = [Brick, Concrete, Stone, Plaster, Wood, RoofTiles, Metal, Glass, Pork, Hair, Cloth, LeftOut];
+    public static readonly Stuff[] All = [Brick, Concrete, Reinforced, Stone, Plaster, Wood, RoofTiles, Metal, Glass, Pork, Hair, Cloth, LeftOut];
 
     /// <summary>The one with this name, or brick for a name from somewhere else.</summary>
     public static Stuff Of(string name) => All.FirstOrDefault(s => s.Name == name) ?? Brick;

@@ -44,6 +44,12 @@ public sealed class Model
         var corners = new List<int>();
         var of = new List<int>();
         var slots = new List<(string Name, Vector3 Color)>();
+        // The picture on each of them, and the color of the places in it that were used: summed up, with how much in W
+        var pictures = new List<Png?>();
+        var used = new List<Vector4>();
+        var opened = new Dictionary<string, Png?>();
+        var paints = (root["Connections"]?.All("C") ?? []).Where(c => c.Text(0) == "OP" && c.Text(3) == "DiffuseColor" && byId.TryGetValue(c.Id(1), out var t) && t.Name == "Texture").GroupBy(c => c.Id(2)).ToDictionary(g => g.Key, g => byId[g.First().Id(1)]["RelativeFilename"]?.Text(0) ?? "");
+        var beside = new Lazy<Dictionary<string, string>>(() => Beside(file));
         // A character has bones. Then the clothes are often shapes of their own, so their names say more than those of the materials
         bool bones = objects.All("Model").Any(m => m.Text(2) == "LimbNode");
         var children = links.ToLookup(l => l.Parent, l => l.Child);
@@ -59,6 +65,8 @@ public sealed class Model
                 int[] mine = [.. links.Where(l => l.Parent == id && byId.TryGetValue(l.Child, out var m) && m.Name == "Material").Select(l => Slot(byId[l.Child], id))];
                 double[] v = shape["Vertices"]?.Doubles ?? [];
                 int[] faces = shape["PolygonVertexIndex"]?.Ints ?? [], which = shape["LayerElementMaterial"]?["Materials"]?.Ints ?? [];
+                double[] uv = shape["LayerElementUV"]?["UV"]?.Doubles ?? [];
+                int[] uvOf = shape["LayerElementUV"]?["UVIndex"]?.Ints ?? [];
                 int first = points.Count, many = v.Length / 3, start = 0, face = 0;
                 for (int i = 0; i < many; i++)
                 {
@@ -74,11 +82,20 @@ public sealed class Model
                     if (around.Any(n => n < 0 || n >= many)) throw new InvalidDataException("This FBX file is damaged");
                     int slot = which.Length == 0 ? 0 : which[Math.Min(face, which.Length - 1)];
                     slot = mine.Length == 0 ? Slot(null, id) : mine[Math.Clamp(slot, 0, mine.Length - 1)];
+                    if (pictures[slot] is { } picture)
+                        for (int k = start; k <= i; k++)
+                        {
+                            int n = uvOf.Length > 0 ? k < uvOf.Length ? uvOf[k] : -1 : k;
+                            if (n < 0 || 2 * n + 1 >= uv.Length) continue;
+                            var c = picture.At(uv[2 * n], uv[2 * n + 1]);
+                            used[slot] += new Vector4(c.X * c.W, c.Y * c.W, c.Z * c.W, c.W);
+                        }
                     foreach (int n in Triangles(around, n => points[first + n])) corners.Add(first + n);
                     while (of.Count < corners.Count / 3) of.Add(slot);
                     (start, face) = (i + 1, face + 1);
                 }
             }
+        for (int n = 0; n < slots.Count; n++) if (used[n].W > 0) slots[n] = (slots[n].Name, new(used[n].X / used[n].W, used[n].Y / used[n].W, used[n].Z / used[n].W));
         if (corners.Count == 0) throw new InvalidDataException("There's no shape in this FBX file");
         if (corners.Count > 3 * 2_000_000) throw new InvalidDataException("This model has more than 2 million triangles. Make it simpler first");
 
@@ -93,6 +110,7 @@ public sealed class Model
             model.BoneOf = [.. Enumerable.Range(0, of.Count).Select(t => { int a = boneOfPoint[corners[3 * t]], b = boneOfPoint[corners[3 * t + 1]], c = boneOfPoint[corners[3 * t + 2]]; return b == c ? b : a; })];
         }
         Profile.Fill(model, slots, bones);
+        Rooms.Add(model);
         return model;
 
         // Which bone each point goes along with most. What doesn't bend by itself, like a finger, counts for the one it hangs on
@@ -126,10 +144,25 @@ public sealed class Model
             var c = has.TryGetValue("DiffuseColor", out var d) && d.Length > 2 ? new Vector3((float)d[0], (float)d[1], (float)d[2]) : new(0.5f);
             string name = material?.Text(1).Split('\0')[0] ?? "";
             var slot = (bones ? $"{byId[shape].Text(1).Split('\0')[0]} ({name})" : name, c);
-            if (!slots.Contains(slot)) slots.Add(slot);
-            return slots.IndexOf(slot);
+            if (slots.Contains(slot)) return slots.IndexOf(slot);
+            slots.Add(slot);
+            used.Add(default);
+            pictures.Add(material != null && paints.TryGetValue(material.Id(), out string? paint) ? Painted(paint) : null);
+            return slots.Count - 1;
+        }
+        // The path in the file is that of the PC that made it, so only the name counts
+        Png? Painted(string path)
+        {
+            string name = path.Replace('\\', '/').Split('/')[^1].ToLowerInvariant();
+            if (!opened.TryGetValue(name, out var picture)) opened[name] = picture = name.EndsWith(".png") && beside.Value.TryGetValue(name, out string? at) ? Png.Open(at) : null;
+            return picture;
         }
     }
+
+    /// <summary>The pictures in the folder of the model and in the folders in there.</summary>
+    static Dictionary<string, string> Beside(string file) =>
+        Directory.EnumerateFiles(Path.GetDirectoryName(Path.GetFullPath(file))!, "*.png", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 2, IgnoreInaccessible = true })
+            .Take(5000).GroupBy(f => Path.GetFileName(f).ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First());
 
     // By the usual names of a skeleton. The rest of it, like fingers, hair and bones that only help with the shape, goes along with what it hangs on
     static readonly string[] bending = ["hip", "hips", "pelvis", "spine", "chest", "neck", "head", "elbow", "wrist", "thigh", "knee", "shin", "calf", "ankle"], ends = ["arm", "leg", "hand", "foot"];

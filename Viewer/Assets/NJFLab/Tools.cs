@@ -68,6 +68,7 @@ namespace NJFLab.Viewer
                 Add(name, what, changes, takes, needs, (asked, result) => { result.text = run(asked); return null; });
 
             Now("get_project", "What's in the open project: the scene, the camera, the film settings, the settings that aren't standard, how far a calculation is, and if the explosion still belongs to the scene. Call this first.", false, none, null, _ => Json.Write(Project()));
+            Now("read_help", "Looks up one section of the guide of Porkshop. Use it when the user asks how something works, or why a building falls, stands or burns the way it does.", false, Json.Of(("section", Text("Its title, or a word from it. If there's no such section you get all titles"))), new[] { "section" }, a => app.HelpOn(Word(a, "section")));
             Now("list_projects", "The names of all projects.", false, none, null, _ => Json.Write(app.Projects));
             Now("open_project", "Opens a project that exists.", true, Json.Of(("name", Text("From list_projects"))), new[] { "name" }, a =>
             {

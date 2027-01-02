@@ -13,9 +13,11 @@ namespace NJFLab.Viewer
 
         /// <summary>The same list as in Profile.cs of the simulator.</summary>
         public const string Glass = "Glass", Open = "Left out";
-        public static readonly string[] Stuffs = { "Brick", "Concrete", "Stone", "Plaster", "Wood", "Roof tiles", "Metal", Glass, "Pork", "Hair", "Cloth", Open };
+        public static readonly string[] Stuffs = { "Brick", "Concrete", "Reinforced concrete", "Stone", "Plaster", "Wood", "Roof tiles", "Metal", Glass, "Pork", "Hair", "Cloth", Open };
         /// <summary>How much it shines, from 0 to 1.</summary>
         public static float Smooth(string stuff) => stuff switch { Glass => 0.9f, "Metal" => 0.6f, _ => 0.15f };
+        /// <summary>The color where it broke, if that isn't the color of the outside: paint is only a thin layer on wood, and behind plaster is more plaster. An assumption.</summary>
+        public static Color Inside(string stuff, Color outside) => stuff switch { "Wood" => new(0.69f, 0.52f, 0.34f), "Plaster" => new(0.74f, 0.7f, 0.64f), _ => outside };
 
         public Vector3 size;
         /// <summary>How high it probably is in reality (m), or 0 if nothing in it says so.</summary>

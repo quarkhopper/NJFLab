@@ -500,6 +500,7 @@ public sealed class Breaking
         return (normal * -(across > 0 ? across / 2 : wall ? thick : Math.Min(thick, 0.5f * MathF.Sqrt(Area([.. shape.Select(c => c.At)])))), wall, turned);
     }
 
+    const int Compared = 600; // shards of one piece
     /// <summary>
     /// A piece is stiff and solid, but it can have shards that don't touch, like a window frame and the wall behind it. Loose on the ground those would be two
     /// things that move as one, with air in between. So what's between them is filled, from each lump to the one that's closest.
@@ -515,10 +516,17 @@ public sealed class Breaking
                 if (!spots.TryAdd(Side.Spot(at), n)) lump[Of(n)] = Of(spots[Side.Spot(at)]);
         if (Enumerable.Range(1, mine.Count - 1).All(n => Of(n) == Of(0))) return;
 
-        Solid[] solids = [.. mine.Select(f => new Solid(f, Depth(f, p).Deep))];
+        // A character has thousands of small ones in one piece, and comparing them all would never end. The largest of each lump say enough
+        int[] some = [.. Enumerable.Range(0, mine.Count)];
+        if (some.Length > Compared)
+        {
+            float[] areas = [.. mine.Select(f => Area([.. f.Shape.Select(c => c.At)]))];
+            some = [.. some.GroupBy(Of).SelectMany(g => g.OrderByDescending(n => areas[n]).Select((n, rank) => (n, First: rank == 0))).OrderByDescending(x => x.First).ThenByDescending(x => areas[x.n]).Take(Compared).Select(x => x.n)];
+        }
+        var solids = some.ToDictionary(n => n, n => new Solid(mine[n], Depth(mine[n], p).Deep));
         var gaps = new List<(float Far, int A, int B)>();
-        for (int a = 0; a < mine.Count; a++)
-            for (int b = 0; b < a; b++)
+        foreach (int a in some)
+            foreach (int b in some.TakeWhile(b => b != a))
                 if (Of(a) != Of(b)) gaps.Add((solids[a].To(solids[b]), a, b));
         foreach (var (far, a, b) in gaps.OrderBy(g => g.Far))
         {

@@ -90,6 +90,9 @@ namespace NJFLab.Viewer
             Get<Button>("warndelete").clicked += () => app.Try(() => app.Run("delete"));
             Get<Button>("warnkeep").clicked += () => app.Try(() => app.Run("keep"));
             Get<Button>("warncancel").clicked += () => app.replaces = "";
+            var (tell, words) = (Get<VisualElement>("tell"), Get<TextField>("tellwords"));
+            Get<Button>("tellcancel").clicked += () => tell.RemoveFromClassList("open");
+            Get<Button>("tellsave").clicked += () => app.Try(() => { if (app.ExportReport(null, words.value)) { words.value = ""; tell.RemoveFromClassList("open"); } });
             Files(Get<VisualElement>("found"), Get<Label>("foundtext"), Get<ScrollView>("foundlist"), Get<Button>("foundadd"), Get<Button>("foundcancel"));
             exact.choices = Project.Levels.Select(l => l.Name).ToList();
             exact.RegisterValueChangedCallback(_ => { if (exact.index >= 0) app.Try(() => app.SetExact(exact.index)); });
@@ -435,6 +438,7 @@ namespace NJFLab.Viewer
             {
                 Item(m, "Guide\tF1", true, () => Over(guide));
                 Item(m, "How it makes an explosion", true, () => { Works(); Over(works); });
+                Item(m, "Report a problem...", true, () => { all.Q<VisualElement>("tell").AddToClassList("open"); all.Q<TextField>("tellwords").Focus(); });
                 Item(m, "Export crash report...", true, () => app.ExportReport());
             });
         }

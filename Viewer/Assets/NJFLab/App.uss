@@ -106,6 +106,8 @@ Foldout > .unity-foldout__content { margin-left: 0; }
 .asksbox { width: 400px; padding: 10px 14px; background-color: var(--panel); border-width: 1px; border-color: #55606e; border-radius: 5px; }
 #warntext, #foundtext { white-space: normal; margin: 2px 0 12px 0; padding: 0; }
 .asksbox Button { margin-right: 6px; }
+#tellwords { height: 150px; margin: 6px 0; white-space: normal; }
+#tellwords .unity-base-text-field__input { -unity-text-align: upper-left; white-space: normal; }
 #foundbox { width: 560px; }
 #foundlist { max-height: 380px; margin-bottom: 12px; background-color: var(--back); border-width: 1px; border-color: var(--line); border-radius: 3px; }
 #foundlist Toggle { margin: 0; padding: 0 6px; height: 17px; flex-shrink: 0; align-items: center; }

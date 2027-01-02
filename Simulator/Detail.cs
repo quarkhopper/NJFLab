@@ -2,7 +2,7 @@ namespace NJFLab.Simulator;
 
 /// <summary>How the second pass adds detail.</summary>
 /// <param name="Finer">How many small cells go in one of the first pass, along each side.</param>
-/// <param name="Strength">How hard the added swirls blow. 1 is as hard as the first pass says that the eddies are it couldn't calculate, and 0 adds none. Dan chose 10 for the look.</param>
+/// <param name="Strength">How hard the added swirls blow. 1 is as hard as the first pass says that the eddies are it couldn't calculate, and 0 adds none. The owner chose 10 for the look.</param>
 /// <param name="Billows">How wide the largest added swirls are, in m. 0 makes them 4 cells of the first pass, about the smallest it can do itself. Where that had cells twice as large, they're twice as wide.</param>
 /// <param name="Follows">In s, how fast detail fades back to what the first pass says.</param>
 /// <param name="Unmixed">How much flame and clean air stay apart within a cell of the first pass. That averages them, so fire gets a skin of cold soot, about 3 cells thick at any size of cells. It goes by how steep the heat changes there: an edge that's only a few cells wide can't have been mixed yet, and a wide one is. 2 takes away most of the skin, and 0 leaves it.</param>
