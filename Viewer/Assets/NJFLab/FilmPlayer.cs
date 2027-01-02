@@ -153,7 +153,11 @@ namespace NJFLab.Viewer
             if (glow != null) glow.intensity = 0;
             Array.Clear(hazeStrong, 0, Lights);
             ShowHaze();
-            if (frame.Wide == 0) return;
+            if (frame.Wide == 0)
+            {
+                if (shellAt == n - 1) shellAt = n; // nothing burns yet, and the shell goes on from the next one
+                return;
+            }
 
             Fill(frame);
             if (shell != null && frame.Flow != null && shellAt == n - 1) (drawn, shellAt) = (shell.Next(frame, cloud, walls, true), n);

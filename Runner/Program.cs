@@ -6,6 +6,7 @@ using NJFLab.Simulator;
 const string Help = """
     run <scene> [--dial value ...]      calculates a scene once, and saves the frames if it moves
         --out folder  puts the frames there, and what it says in run.txt. The app uses this
+        --things file what the scene `placed` has in it, as JSON
     ladder <scene> [--dial value ...]   calculates it finer and finer, and makes a page of that
         --rungs 3     how many resolutions, each half the size of the one before. The dials you give are the coarsest
         --keep        if it's good, keep these numbers in Baselines to compare the next ladder with
@@ -69,7 +70,11 @@ static int Run(string[] args)
         Console.SetError(said);
         Console.WriteLine(string.Join(' ', args));
     }
+    at = Array.IndexOf(args, "--things");
+    string? things = at > 0 && at + 1 < args.Length ? args[at + 1] : null;
+    if (things != null) args = [.. args[..at], .. args[(at + 2)..]];
     var (scene, dials, _, _) = Read(args, ladder: false);
+    if (things != null) scene = scene is PlacedScene ? PlacedScene.Load(things) : throw new ArgumentException($"--things only goes with the scene placed, and not {scene.Name}");
     var clock = System.Diagnostics.Stopwatch.StartNew();
     string frames = to ?? Path.Combine(Root(), "Runs", scene.Name, "run-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Environment.ProcessId);
     int saved = 0;

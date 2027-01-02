@@ -33,7 +33,7 @@ public interface IScene
 
 public static class Scenes
 {
-    public static readonly IScene[] All = [new BeamScene(), new KnockScene(), new PullScene(), new TubeScene(), new BounceScene(), new BlastScene(), new FireballScene(), new RoomScene(), new PushScene(), new WallScene()];
+    public static readonly IScene[] All = [new BeamScene(), new KnockScene(), new PullScene(), new TubeScene(), new BounceScene(), new BlastScene(), new FireballScene(), new RoomScene(), new PushScene(), new WallScene(), new PlacedScene()];
 
     public static IScene Find(string name) =>
         All.FirstOrDefault(s => s.Name == name)

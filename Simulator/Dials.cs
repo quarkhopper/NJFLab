@@ -30,7 +30,7 @@ public sealed class Dials
         new("duration", "s", 1, "how much time is calculated"),
         new("framesPerSecond", "1/s", 30, "how many frames of each second are saved"),
         new("slice", "m", 0, "thickness of a thin slice of the scene, 0 for all of it"),
-        new("space", "times", 1, "how much air there is around the building in `room`, in each direction, or to the sides of `fireball`. What gets to the edge of it leaves the scene, so give a long run more"),
+        new("space", "times", 1, "how much air there is around the building in `room`, in each direction, or to the sides of `fireball` and of placed bombs. What gets to the edge of it leaves the scene, so give a long run more"),
         new("seed", "", 1, "the same seed gives the same run"),
     ];
 
