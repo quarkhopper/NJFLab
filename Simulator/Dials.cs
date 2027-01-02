@@ -19,7 +19,7 @@ public sealed class Dials
         new("soot", "", 0.08, "part of the fuel that turns to soot where it burns without air to spare. More makes more smoke, and a fire that cools faster"),
         new("sootBurns", "", 0, "how fast hot soot burns away where it gets air: 1 is like measured soot, and at 0 it stays. Burning takes away the black smoke"),
         new("flight", "s", 0, "how long loose chunks fly on after duration, as stiff pieces that fall, tumble and bump in to each other. Only when frames are saved"),
-        new("humidity", "", 0, "how damp the air is. 1 is as much water as it can hold, and 0 is dry. Above about 0.8 white fog can show where the air gets cold, like behind the shock"),
+        new("humidity", "%", 0, "how damp the air is. 0 is dry, and 100 is as much water as it can hold. Above about 80 white fog can show where the air gets cold, like behind the shock. Above 100 is for the look: the air stays as damp as it can be, and 200 gives twice as much fog everywhere"),
         new("backscatter", "", 0, "how much of the energy that small eddies lose comes back as swirls. Those make smooth jets and flames break up. 0 is nothing, 1 is a start, and 4 tears them up"),
         new("slowSound", "", 0, "once the shock wave is gone, sound slows down until the wind goes at this part of its speed, so steps get longer. 0 is real sound, and 0.3 is a lot faster"),
         new("graphics", "", 0, "1 works it out on the graphics card, and 0 on the processor. The card is a lot faster, and gives nearly the same. It only does one size of cells for now, so with more sizes it's always the processor"),
@@ -57,7 +57,9 @@ public sealed class Dials
     public double Backscatter => values["backscatter"];
     public double Flight => values["flight"];
     /// <summary>Full air would turn to fog at the smallest breath of wind.</summary>
-    public double Humidity => Math.Min(values["humidity"], 0.99);
+    public double Humidity => Math.Min(values["humidity"] / 100, 0.99);
+    /// <summary>Above 100% there is more fog than in reality, by the same amount everywhere.</summary>
+    public double FogTimes => Math.Max(values["humidity"] / 100, 1);
     public bool OnGraphics => values["graphics"] > 0 && Coarser == 1;
     public double SlowSound => values["slowSound"];
     public double StepSafety => values["stepSafety"];

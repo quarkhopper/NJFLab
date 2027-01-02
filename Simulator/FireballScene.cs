@@ -25,7 +25,7 @@ public sealed class FireballScene : IScene
         int half = (int)Math.Round(Wide / 2 / dials.AirCell / dials.Coarser), wide = quarter ? half : 2 * half, copies = quarter ? 4 : 1;
         double cell = Wide / 2 / half;
         Edge low = quarter ? Edge.Mirror : Edge.Still;
-        var air = new Air(wide, (int)Math.Round(High / cell), wide, cell, [low, Edge.Wall, low], [Edge.Still, Edge.Still, Edge.Still], fuel: Fuel.Kerosene with { SootAfter = dials.Soot }) { SlowSound = dials.SlowSound, Coarser = dials.Coarser, SootBurns = dials.SootBurns, Backscatter = dials.Backscatter, Humidity = dials.Humidity, Seed = dials.Seed, OnGraphics = dials.OnGraphics };
+        var air = new Air(wide, (int)Math.Round(High / cell), wide, cell, [low, Edge.Wall, low], [Edge.Still, Edge.Still, Edge.Still], fuel: Fuel.Kerosene with { SootAfter = dials.Soot }) { SlowSound = dials.SlowSound, Coarser = dials.Coarser, SootBurns = dials.SootBurns, Backscatter = dials.Backscatter, Humidity = dials.Humidity, FogTimes = dials.FogTimes, Seed = dials.Seed, OnGraphics = dials.OnGraphics };
         Vec3 at = quarter ? new(0, Up, 0) : new(half * cell, Up, half * cell);
         var (moving0, heat0) = air.Energy();
         var rough = new WeakSpots(dials.Seed, 0.9, dials.Fingers); // it comes out in fingers

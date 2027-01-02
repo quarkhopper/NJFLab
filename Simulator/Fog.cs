@@ -41,6 +41,8 @@ public sealed partial class Air
 {
     /// <summary>How damp the still air is: 1 is as much water as it can hold, and 0 is dry. Only for the fog.</summary>
     public double Humidity { get; init; }
+    /// <summary>1 is as much fog as in reality. More is for the look, and counts the same everywhere.</summary>
+    public double FogTimes { get; init; } = 1;
 
     /// <summary>Drops of water in a cell, in kg/m3.</summary>
     double FogIn(int i)
@@ -49,7 +51,7 @@ public sealed partial class Air
         double pressure = slow * (G - 1) * (now[4][i] - moving), temperature = Temperature(i);
         if (pressure <= 0 || temperature > 373) return 0;
         double water = Humidity * Fog.Holds(288.15, Gas.Still.Pressure) * (1 - now[5][i] / d) + Fog.FromFuel * Math.Max(0, now[5][i] - now[6][i] - now[8][i]) / d;
-        return d * Fog.Of(water, temperature, pressure);
+        return FogTimes * d * Fog.Of(water, temperature, pressure);
     }
     double FineFogAt(int x, int y, int z)
     {

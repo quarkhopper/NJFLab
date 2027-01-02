@@ -21,6 +21,16 @@ public class FogTests
         Assert.InRange(Fog.Of(water, cold, 0.9 * 101325), 0.0009, 0.0021);
     }
 
+    [Theory]
+    [InlineData(95, 0.95, 1)]
+    [InlineData(100, 0.99, 1)]
+    [InlineData(300, 0.99, 3)]
+    public void AboveAHundredPercentOnlyTheFogGrows(double percent, double damp, double times)
+    {
+        var dials = new Dials().With("humidity", percent);
+        Assert.Equal((damp, times), (dials.Humidity, dials.FogTimes));
+    }
+
     [Fact]
     public void AirAtRestStaysClear()
     {
