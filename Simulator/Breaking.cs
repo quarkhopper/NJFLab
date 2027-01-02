@@ -40,6 +40,8 @@ public sealed class Breaking
     readonly int[] size, stride;
     readonly SortedDictionary<int, Wall> walls = [];
     readonly List<(Model Model, Func<Vector3, Vec3> Place, Func<int, string> StuffOf)> models = [];
+    // How much stronger a panel is inside than where it's fixed to the next one, and how much more energy it takes to crack. Assumptions
+    const double Inside = 4, Tougher = 10;
     Pieces pieces = null!;
     int[] cells = [];               // of each piece
     bool[] open = [];               // it's out of the way, and its cell is open
@@ -126,7 +128,22 @@ public sealed class Breaking
         open = new bool[pieces.Count];
 
         Wall? Of(int n) => n >= 0 && walls.TryGetValue(n, out var w) ? w : null;
-        void Join(Wall a, Wall b) => pieces.Join(a.Piece, b.Piece, strength((pieces.Place(a.Piece) + pieces.Place(b.Piece)) * 0.5));
+        void Join(Wall a, Wall b)
+        {
+            bool one = a.Of == b.Of && a.Of.Panel > 0 && a.Model == b.Model && Math.Abs(Vec3.Dot(pieces.Normal(a.Piece), pieces.Normal(b.Piece))) > 0.7 && Panel(a) == Panel(b);
+            pieces.Join(a.Piece, b.Piece, strength((pieces.Place(a.Piece) + pieces.Place(b.Piece)) * 0.5) * (one ? Inside : 1), one ? Tougher : 1);
+        }
+    }
+
+    /// <summary>Which panel of a wall, a roof or a floor it's in. They're laid like bricks, along the building itself.</summary>
+    (int, int, int) Panel(Wall w)
+    {
+        var place = models[w.Model].Place;
+        Vec3 from = place(default), x = place(Vector3.UnitX) - from, z = place(Vector3.UnitZ) - from, at = pieces.Place(w.Piece) + zero - from, across = pieces.Normal(w.Piece);
+        (x, z) = (x * (1 / Math.Sqrt(Vec3.Dot(x, x))), z * (1 / Math.Sqrt(Vec3.Dot(z, z))));
+        bool flat = Math.Abs(across.Y) > 0.9, alongX = flat || Math.Abs(Vec3.Dot(across, z)) > Math.Abs(Vec3.Dot(across, x));
+        int row = (int)Math.Floor((flat ? Vec3.Dot(at, z) : at.Y) / w.Of.Panel);
+        return (flat ? 2 : alongX ? 1 : 0, row, (int)Math.Floor(Vec3.Dot(at, alongX ? x : z) / w.Of.Panel + 0.5 * (row & 1)));
     }
 
     Vec3 Middle(int n) => new((n % size[0] + 0.5) * cell, (n / stride[1] % size[1] + 0.5) * cell, (n / stride[2] + 0.5) * cell);

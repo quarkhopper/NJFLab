@@ -4,14 +4,17 @@ namespace NJFLab.Simulator;
 
 /// <summary>What a wall is made of, for walls that break. Strength is for pulling (Pa), and the crack energy is in J for each m2 of crack.</summary>
 /// <param name="Thick">How thick a wall of it usually is (m). Imported models are hollow, so nothing in them says it.</param>
-public sealed record Stuff(string Name, double Stiffness, double Density, double Strength, double CrackEnergy, double Thick)
+/// <param name="Panel">What's built from panels or frames holds together in parts about this large (m), and lets go where those are fixed to each other. 0 for what isn't.</param>
+public sealed record Stuff(string Name, double Stiffness, double Density, double Strength, double CrackEnergy, double Thick, double Panel = 0)
 {
     // From memory, in round numbers, for ordinary walls and not for the pure material. So brick is as weak as its mortar, a roof weighs as
-    // much as its tiles and beams together, and wood is a frame with boards, that lets go at the nails
+    // much as its tiles and beams together, and wood is a frame with boards, that lets go at the nails. Brick, concrete and glass are set so that a
+    // wall of 4 x 2.5 m and a pane of 1 x 1.25 m give way at the pressures in table 5.145 of Glasstone and Dolan (1977). Glass itself is far stronger,
+    // but a real pane starts to crack at a scratch on its edge
     static readonly Stuff[] all =
     [
-        new("Brick", 6e9, 1800, 0.4e6, 40, 0.25), new("Concrete", 30e9, 2400, 3e6, 100, 0.2), new("Stone", 10e9, 2200, 0.6e6, 60, 0.35), new("Plaster", 6e9, 1700, 0.4e6, 40, 0.22),
-        new("Wood", 3e9, 450, 1.5e6, 2000, 0.1), new("Roof tiles", 2e9, 900, 0.5e6, 200, 0.1), new("Metal", 200e9, 7800, 200e6, 1e5, 0.005), new("Glass", 70e9, 2500, 40e6, 8, 0.006),
+        new("Brick", 6e9, 1800, 0.6e6, 40, 0.25), new("Concrete", 30e9, 2400, 1e6, 100, 0.2), new("Stone", 10e9, 2200, 0.6e6, 60, 0.35), new("Plaster", 6e9, 1700, 0.4e6, 40, 0.22),
+        new("Wood", 3e9, 450, 1.5e6, 2000, 0.1, 2.5), new("Roof tiles", 2e9, 900, 0.5e6, 200, 0.1, 2.5), new("Metal", 200e9, 7800, 200e6, 1e5, 0.005, 3), new("Glass", 70e9, 2500, 3e6, 8, 0.006),
     ];
     public static Stuff Of(string name) => all.FirstOrDefault(s => s.Name == name) ?? all[0];
 }
@@ -49,7 +52,7 @@ public sealed class Pieces(Graphics g, double size)
     [StructLayout(LayoutKind.Sequential)] struct Joint { public int A, B; public Three Way, Arm, Up, Side; public float Area, Stiff, Slips, First, Last, Apart, Damp; }
     [StructLayout(LayoutKind.Sequential)] struct Crack { public Four Opened, Later; public float Energy, Faded, Holds; public int Gone; }
     [StructLayout(LayoutKind.Sequential)] struct Pulls { public Three Push, TurnA, TurnB; }
-    [StructLayout(LayoutKind.Sequential)] struct Hits { public Three Push, Turn; public float Faded; }
+    [StructLayout(LayoutKind.Sequential)] struct Hits { public Three Push, Turn; }
     [StructLayout(LayoutKind.Sequential)] struct Spot { public int X, Y, Z; }
 
     readonly List<Vec3> at = [], normal = [];
@@ -71,6 +74,7 @@ public sealed class Pieces(Graphics g, double size)
     public double Time { get; private set; }
     /// <summary>Where it was put, before it sank in to its own weight.</summary>
     public Vec3 Place(int n) => at[n];
+    public Vec3 Normal(int n) => normal[n];
     public double Mass(int n) => mass[n];
     public double Thick(int n) => stuff[n].Thick;
     public bool Held(int n) => held[n];
@@ -118,7 +122,8 @@ public sealed class Pieces(Graphics g, double size)
     }
 
     /// <summary>Two pieces next to each other.</summary>
-    public void Join(int a, int b, double strength = 1)
+    /// <param name="strength">How strong it is there, compared with the material, and the same for the energy that a crack takes.</param>
+    public void Join(int a, int b, double strength = 1, double energy = 1)
     {
         Vec3 way = at[b] - at[a];
         double far = Length(way);
@@ -132,7 +137,7 @@ public sealed class Pieces(Graphics g, double size)
         if (Length(through) < 0.3) through = Math.Abs(way.Y) < 0.9 ? new(0, 1, 0) : new(1, 0, 0);
         through -= way * Vec3.Dot(through, way);
         through *= 1 / Length(through);
-        double opening = 2 * weak.CrackEnergy / (weak.Strength * strength), stiff = stiffness / far, first = weak.Strength * strength / stiff;
+        double opening = 2 * weak.CrackEnergy * energy / (weak.Strength * strength), stiff = stiffness / far, first = weak.Strength * strength / stiff;
         if (opening < first) TooLarge.Add(weak.Name);
         joints.Add(new()
         {

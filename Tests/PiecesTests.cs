@@ -116,4 +116,30 @@ public class PiecesTests
         double coarse = Breaks(0.5), fine = Breaks(0.25);
         Assert.InRange(coarse / fine, 0.6, 1.7);
     }
+
+    /// <summary>
+    /// A wall of 4 x 2.5 m or a pane of 1 x 1.25 m, held all around, gives way at the pressure of table 5.145 in Glasstone and Dolan (1977): 0.5 to 1 psi
+    /// for windows, 3 to 10 for brick and 1.5 to 5.5 for concrete without steel. That's the pressure beside the blast, and a wall that faces it gets twice as much.
+    /// </summary>
+    [Theory, InlineData("Glass", 1, 1.25, 0.5, 1.1), InlineData("Brick", 4, 2.5, 3, 10), InlineData("Concrete", 4, 2.5, 1.5, 5.5)]
+    public void GivesWayAtMeasuredPressures(string name, double wide, double high, double least, double most)
+    {
+        bool Gone(double psi)
+        {
+            var p = new Pieces(Card, 0.25);
+            int w = (int)(wide / 0.25) + 1, h = (int)(high / 0.25) + 1;
+            for (int n = 0; n < w * h; n++) p.Add(new(n % w * 0.25, 1 + n / w * 0.25, 0), new(0, 0, 1), Stuff.Of(name), 0.0625, n % w == 0 || n % w == w - 1 || n < w || n >= w * h - w);
+            for (int n = 0; n < w * h; n++)
+            {
+                if (n % w < w - 1) p.Join(n, n + 1);
+                if (n + w < w * h) p.Join(n, n + w);
+            }
+            p.Stand();
+            for (int n = 0; n < w * h; n++) p.AddLoad(n, new(0, 0, 2 * psi * 6895 * 0.0625));
+            Go(p, 0.12);
+            return Enumerable.Range(0, w * h).Count(n => p.Away(n) > 0.1) > w * h / 4;
+        }
+        Assert.False(Gone(least));
+        Assert.True(Gone(most));
+    }
 }

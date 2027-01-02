@@ -28,6 +28,7 @@ public static class Profile
         public float Area, Steep, Sloped;
         public Vector3 Low = new(float.MaxValue), High = new(float.MinValue);
         public string Stuff = "";
+        public bool Boarded;
         public Vector3 Size => High - Low;
     }
 
@@ -56,6 +57,7 @@ public static class Profile
             foreach (var p in new[] { a, b, c }) (piece.Low, piece.High) = (Vector3.Min(piece.Low, p), Vector3.Max(piece.High, p));
         }
         foreach (var piece in pieces.Values) piece.Stuff = Guess(piece, slots[piece.Slot], model.Size);
+        Boards([.. pieces.Values], model.Size);
 
         var groups = pieces.Values.GroupBy(p => (p.Slot, p.Stuff)).OrderByDescending(g => g.Sum(p => p.Area)).ToList();
         model.Parts = [.. groups.Select(g => new Model.Part(slots[g.Key.Slot].Name, slots[g.Key.Slot].Color.X, slots[g.Key.Slot].Color.Y, slots[g.Key.Slot].Color.Z, g.Key.Stuff, g.Sum(p => p.Area), g.Count()))];
@@ -80,6 +82,27 @@ public static class Profile
     }
 
     /// <summary>
+    /// Long, low strips of wall on top of each other, all about as high, are boards. So that wall is wood, and what's right behind them too.
+    /// </summary>
+    static void Boards(List<Piece> pieces, Vector3 all)
+    {
+        static float Long(Piece p) => MathF.Max(p.Size.X, p.Size.Z);
+        foreach (var strips in pieces.Where(p => p.Stuff != Glass && p.Steep > 0.5f * p.Area && p.Size.Y > 0.01f * all.Y && p.Size.Y < 0.1f * all.Y && Long(p) > 4 * p.Size.Y).GroupBy(p => p.Slot))
+        {
+            float high = strips.Select(p => p.Size.Y).Order().ElementAt(strips.Count() / 2);
+            var boards = strips.Where(p => MathF.Abs(p.Size.Y - high) < 0.2f * high).ToList();
+            if (boards.Select(p => (int)MathF.Round(p.Low.Y / high)).Distinct().Count() < 6) continue;
+            Vector3 low = boards.Aggregate(new Vector3(float.MaxValue), (a, p) => Vector3.Min(a, p.Low)), top = boards.Aggregate(new Vector3(float.MinValue), (a, p) => Vector3.Max(a, p.High)), size = top - low;
+            foreach (var p in pieces)
+            {
+                Vector3 shared = Vector3.Min(p.High, top) - Vector3.Max(p.Low, low);
+                bool behind = p.Steep > 0.5f * p.Area && shared.X > 0.6f * size.X && shared.Y > 0.5f * size.Y && shared.Z > 0.6f * size.Z;
+                if (p.Stuff != Glass && p.Stuff != "Roof tiles" && (p.Slot == strips.Key || behind)) (p.Stuff, p.Boarded) = ("Wood", true);
+            }
+        }
+    }
+
+    /// <summary>
     /// Doors are about the same everywhere. They're what stands on the ground, is made of wood, and is higher than it's wide. Flat pieces that touch
     /// are one door, because they often come in panels.
     /// </summary>
@@ -87,7 +110,7 @@ public static class Profile
     {
         float near = 0.01f * all.Y;
         var doors = new List<(Vector3 Low, Vector3 High)>();
-        foreach (var p in pieces.Where(p => p.Stuff == "Wood" && p.Steep > 0.5f * p.Area && p.High.Y < 0.5f * all.Y))
+        foreach (var p in pieces.Where(p => p.Stuff == "Wood" && !p.Boarded && p.Steep > 0.5f * p.Area && p.High.Y < 0.5f * all.Y))
         {
             var (low, high) = (p.Low, p.High);
             for (int n = doors.Count - 1; n >= 0; n--)

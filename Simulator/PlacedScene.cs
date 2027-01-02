@@ -103,7 +103,7 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>
         }
         foreach (int n in breaking?.Cells ?? []) walls[n] = true;
         if (boxes.Length + shapes.Length > 0) air.Block(at => walls[CellOf(at)]);
-        breaking?.Stand(new WeakSpots(dials.Seed).Strength);
+        breaking?.Stand(new WeakSpots(dials.Seed, 0.9, 2).Strength);
         var shards = save == null ? null : breaking?.Cut(dials.Seed);
 
         var (points, tets) = boxes.Length > 0 ? air.Blocks(zero, drawn) : ([], []);

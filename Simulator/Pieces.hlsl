@@ -21,7 +21,7 @@ struct About { float3 Place, Sunk, Normal; float Mass, Inertia, Thick; int Held,
 struct Joint { int A, B; float3 Way, Arm, Up, Side; float Area, Stiff, Slips, First, Last, Apart, Damp; }; // m2 for each place, Pa/m, Pa/m, and then in m: how far it opens when it starts to let go, when it's through, and when it's gone for good
 struct Crack { float4 Opened, Later; float Energy, Faded, Holds; int Gone; }; // Later: how much later each place starts to let go, as a factor
 struct Pulls { float3 Push, TurnA, TurnB; };
-struct Hits { float3 Push, Turn; float Faded; };
+struct Hits { float3 Push, Turn; };
 
 StructuredBuffer<Piece> Now : register(t0);
 StructuredBuffer<About> Info : register(t1);
@@ -140,14 +140,12 @@ void Sort(uint id : SV_DispatchThreadID)
 }
 
 // Like a spring that gives back less than it took, and rubbing
-float3 Touch(float3 way, float3 speed, float deep, float heavy, inout float faded)
+float3 Touch(float3 way, float3 speed, float deep, float heavy)
 {
     float slow = 20 * Tick, apart = dot(speed, way), push = max(0, heavy / (slow * slow) * deep * (apart < 0 ? 1 : GivesBack * GivesBack));
     float3 slides = speed - way * apart;
     float fast = length(slides);
     float3 rubs = fast < 1e-9 ? 0 : slides * (-min(Rubs * push, heavy * fast / slow) / fast);
-    if (apart > 0) faded += push / (GivesBack * GivesBack) * (1 - GivesBack * GivesBack) * apart;
-    faded -= dot(rubs, speed);
     return way * push + rubs;
 }
 
@@ -181,11 +179,10 @@ void Hit(uint id : SV_DispatchThreadID)
                 if (deep <= 0) continue;
                 way /= far;
                 Piece q = Now[o];
-                float heavy = other.Held != 0 ? me.Mass : me.Mass * other.Mass / (me.Mass + other.Mass), faded = 0;
-                float3 arm = way * (far / 2), push1 = Touch(-way, p.Speed + cross(p.Spin, arm) - q.Speed - cross(q.Spin, -arm), deep, heavy, faded);
+                float heavy = other.Held != 0 ? me.Mass : me.Mass * other.Mass / (me.Mass + other.Mass);
+                float3 arm = way * (far / 2), push1 = Touch(-way, p.Speed + cross(p.Spin, arm) - q.Speed - cross(q.Spin, -arm), deep, heavy);
                 push += (int3)round(clamp(push1 / units, -1e8, 1e8));
                 turn += (int3)round(clamp(cross(arm, push1) / turns, -1e8, 1e8));
-                h.Faded += other.Held != 0 ? faded : faded / 2; // the other one counts its own half
             }
         }
         h.Push = push * units;
@@ -201,7 +198,7 @@ void Hit(uint id : SV_DispatchThreadID)
                 float3 arm = along * ((k & 1) * 2 - 1) + over * ((k & 2) - 1) + through * (through.y > 0 ? -me.Thick / 2 : me.Thick / 2);
                 float deep = -at.y - arm.y;
                 if (deep <= 0) continue;
-                float3 push1 = Touch(float3(0, 1, 0), p.Speed + cross(p.Spin, arm), deep, me.Mass / 4, h.Faded);
+                float3 push1 = Touch(float3(0, 1, 0), p.Speed + cross(p.Spin, arm), deep, me.Mass / 4);
                 h.Push += push1;
                 h.Turn += cross(arm, push1);
             }
@@ -233,11 +230,12 @@ void Move(uint id : SV_DispatchThreadID)
         if (j > 0) { force += PullList[j - 1].Push; turn += PullList[j - 1].TurnA; }
         else { force -= PullList[-j - 1].Push; turn += PullList[-j - 1].TurnB; }
     }
-    float3 was = p.Speed, outside = Outside[id].xyz;
+    float3 was = p.Speed, spun = p.Spin, outside = Outside[id].xyz;
     p.Speed += (force + outside) * (Tick / me.Mass) - float3(0, 9.81 * Tick, 0);
     p.Spin += turn * (Tick / me.Inertia);
     float3 mid = (was + p.Speed) * (Tick / 2);
-    Totals[id] += float3(-me.Mass * 9.81 * mid.y, dot(outside, mid), HitList[id].Faded * Tick);
+    // Bumping takes what its pushes do against the motion. Counted from the speed before each push, it came out up to 6% too high
+    Totals[id] += float3(-me.Mass * 9.81 * mid.y, dot(outside, mid), -dot(HitList[id].Push, mid) - dot(HitList[id].Turn, (spun + p.Spin) * (Tick / 2)));
     // What gets rounded off is kept for the next time
     precise float3 goes = p.Speed * Tick + p.Rest, far = p.Far + goes, rest = goes - (far - p.Far);
     p.Far = far;
