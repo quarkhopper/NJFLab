@@ -1,5 +1,6 @@
 // How much light gets to each place in the smoke, from the fire, the sky and the ground. It looks around from there in many directions,
 // and smoke and walls in between take light away. So folds get dark, and smoke next to fire lights up. Fire.shader shows that light on the soot.
+#pragma kernel Far
 #pragma kernel Gather
 #include "Smoke.hlsl"
 
@@ -8,6 +9,9 @@ Texture3D<float> _Walls; // 1 in a wall
 Texture3D<float> _Fog;   // drops of water (g/m3)
 SamplerState sampler_linear_clamp;
 RWTexture3D<float4> _Light;
+RWTexture3D<float4> _Wide;     // the same light in clear fog, in cells that are 4 times as wide
+Texture3D<float4> _WideLight;
+int3 _WideCount;
 int3 _Count;
 int _From; // the layer where this part starts
 float _Meters, _WhiteHot; // how large a cell is, and the temperature that fills the picture
@@ -15,33 +19,16 @@ float3 _Up, _Level, _Ground; // light from the sky above, from the horizon and f
 
 static const int Ways = 48;
 
-[numthreads(4, 4, 4)]
-void Gather(int3 id : SV_DispatchThreadID)
+// The light that gets to one place (in cells) from this many directions, evenly spread over a ball
+float3 Around(float3 place, int ways)
 {
-    id.z += _From;
-    if (any(id >= _Count)) return;
-    _Light[id] = 0;
-    if (_Walls[id] > 0) return;
-    float3 uv = (id + 0.5) / _Count;
-    // Only where there's soot or fog, or right next to it
-    float any_ = 0;
-    for (int k = 0; k < 8; k++)
-    {
-        float3 next = uv + (float3(k & 1, k >> 1 & 1, k >> 2) * 2 - 1) / _Count;
-        any_ += _Fire.SampleLevel(sampler_linear_clamp, next, 0).g + _Fog.SampleLevel(sampler_linear_clamp, next, 0);
-    }
-    if (any_ < 1e-3) return;
-    // In clear fog the fire can be far away, so it only fills a few of 48 directions. Then one place sees it and the next one just misses
-    // it, and that draws lines through the fog that all point away from the fire
-    int ways = _Fire.SampleLevel(sampler_linear_clamp, uv, 0).g > 1e-3 ? Ways : 16 * Ways;
-
     float3 sum = 0;
     for (int n = 0; n < ways; n++)
     {
-        // Evenly spread over a ball. It starts past the cell itself and the smooth edge around it: one cell of dense soot blocks nearly
-        // all light, and what you see of it is the outside
+        // It starts past the cell itself and the smooth edge around it: one cell of dense soot blocks nearly all light, and what you
+        // see of it is the outside
         float up = 1 - (2 * n + 1.0) / ways, flat_ = sqrt(1 - up * up), turn = 2.39996323 * n;
-        float3 way = float3(flat_ * cos(turn), up, flat_ * sin(turn)), at = id + 0.5 + 1.5 * way, through = 1;
+        float3 way = float3(flat_ * cos(turn), up, flat_ * sin(turn)), at = place + 1.5 * way, through = 1;
         [loop] for (int s = 0; s < 1024; s++, at += way)
         {
             if (any(at < 0) || any(at >= _Count))
@@ -60,5 +47,42 @@ void Gather(int3 id : SV_DispatchThreadID)
             if (through.r < 0.01) break;
         }
     }
-    _Light[id] = float4(sum / ways, 1);
+    return sum / ways;
+}
+
+// In clear fog the fire can be far away, so it only fills a few of 48 directions. Then one place sees it and the next one just misses it,
+// and that draws lines through the fog that all point away from the fire. So fog looks in far more directions. Its light is smooth, so wide
+// cells are enough. In all cells it's so much work that Windows stops the graphics card
+[numthreads(4, 4, 4)]
+void Far(int3 id : SV_DispatchThreadID)
+{
+    id.z += _From;
+    if (any(id >= _WideCount)) return;
+    _Wide[id] = 0;
+    float3 place = min((id + 0.5) * 4, _Count - 0.5);
+    if (_Walls[int3(place)] > 0 || _Fire.SampleLevel(sampler_linear_clamp, place / _Count, 0).g > 1e-3) return;
+    float fog = 0;
+    for (int k = 0; k < 27; k++) fog += _Fog.SampleLevel(sampler_linear_clamp, (place + 3 * (float3(k % 3, k / 3 % 3, k / 9) - 1)) / _Count, 0);
+    if (fog > 0) _Wide[id] = float4(Around(place, 16 * Ways), 1);
+}
+
+[numthreads(4, 4, 4)]
+void Gather(int3 id : SV_DispatchThreadID)
+{
+    id.z += _From;
+    if (any(id >= _Count)) return;
+    _Light[id] = 0;
+    if (_Walls[id] > 0) return;
+    float3 uv = (id + 0.5) / _Count;
+    // Only where there's soot or fog, or right next to it
+    float any_ = 0;
+    for (int k = 0; k < 8; k++)
+    {
+        float3 next = uv + (float3(k & 1, k >> 1 & 1, k >> 2) * 2 - 1) / _Count;
+        any_ += _Fire.SampleLevel(sampler_linear_clamp, next, 0).g + _Fog.SampleLevel(sampler_linear_clamp, next, 0);
+    }
+    if (any_ < 1e-3) return;
+    float4 wide = _WideLight.SampleLevel(sampler_linear_clamp, (id + 0.5) / 4 / _WideCount, 0);
+    bool clear_ = _Fire.SampleLevel(sampler_linear_clamp, uv, 0).g <= 1e-3;
+    _Light[id] = float4(clear_ && wide.a > 0.1 ? wide.rgb / wide.a : Around(id + 0.5, Ways), 1);
 }

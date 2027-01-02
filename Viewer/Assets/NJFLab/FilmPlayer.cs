@@ -30,7 +30,7 @@ namespace NJFLab.Viewer
         Transform box;
         Texture3D cloud, walls;
         Texture3D fog;
-        RenderTexture lit;
+        RenderTexture lit, wide;
         Texture drawn; // the fire with its shell
         int shown = -1;
         double[] times = Array.Empty<double>();
@@ -340,10 +340,26 @@ namespace NJFLab.Viewer
             }
             var sky = RenderSettings.skybox;
             Vector4 level = sky.GetColor("_Horizon").linear, up = (sky.GetColor("_Clouds").linear + sky.GetColor("_Gaps").linear) / 2;
-            smoke.SetTexture(0, "_Fire", drawn);
-            smoke.SetTexture(0, "_Walls", walls);
-            smoke.SetTexture(0, "_Fog", fog);
-            smoke.SetTexture(0, "_Light", lit);
+            // Clear fog gets its light in cells that are 4 times as wide
+            bool foggy = frame.Fog != null;
+            var far = foggy ? new Vector3Int((frame.Wide + 3) / 4, (frame.High + 3) / 4, (frame.Deep + 3) / 4) : Vector3Int.one;
+            if (wide == null || wide.width != far.x || wide.height != far.y || wide.volumeDepth != far.z)
+            {
+                if (wide != null) DestroyImmediate(wide);
+                wide = new RenderTexture(far.x, far.y, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear)
+                    { dimension = UnityEngine.Rendering.TextureDimension.Tex3D, volumeDepth = far.z, enableRandomWrite = true, filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+                wide.Create();
+            }
+            for (int kernel = 0; kernel < 2; kernel++)
+            {
+                smoke.SetTexture(kernel, "_Fire", drawn);
+                smoke.SetTexture(kernel, "_Walls", walls);
+                smoke.SetTexture(kernel, "_Fog", fog);
+            }
+            smoke.SetTexture(0, "_Wide", wide);
+            smoke.SetTexture(1, "_WideLight", wide);
+            smoke.SetTexture(1, "_Light", lit);
+            smoke.SetInts("_WideCount", far.x, far.y, far.z);
             smoke.SetInts("_Count", frame.Wide, frame.High, frame.Deep);
             smoke.SetFloat("_Meters", frame.Cell);
             smoke.SetFloat("_WhiteHot", fire.GetFloat("_WhiteHot"));
@@ -351,10 +367,16 @@ namespace NJFLab.Viewer
             smoke.SetVector("_Level", level);
             smoke.SetVector("_Ground", 0.15f * (up + (Vector4)fromFire / 2)); // soil gives back 15%, and the fire only shines on it from above
             // In layers, because Windows stops a graphics card that's busy with one thing for two seconds
+            for (int z = 0; z < far.z; z += 4)
+            {
+                smoke.SetInt("_From", z);
+                smoke.Dispatch(0, (far.x + 3) / 4, (far.y + 3) / 4, 1);
+                if (foggy) GL.Flush();
+            }
             for (int z = 0; z < frame.Deep; z += 16)
             {
                 smoke.SetInt("_From", z);
-                smoke.Dispatch(0, (frame.Wide + 3) / 4, (frame.High + 3) / 4, 4);
+                smoke.Dispatch(1, (frame.Wide + 3) / 4, (frame.High + 3) / 4, 4);
             }
             fire.SetTexture("_Light", lit);
             if (bits == null) return;
@@ -497,7 +519,7 @@ namespace NJFLab.Viewer
         {
             RenderPipelineManager.beginCameraRendering -= AddBits;
             shell?.Dispose();
-            foreach (UnityEngine.Object made in new UnityEngine.Object[] { cloud, walls, fog, lit, fire, bits, solids != null ? solids.sharedMesh : null, box != null ? box.GetComponent<MeshFilter>().sharedMesh : null })
+            foreach (UnityEngine.Object made in new UnityEngine.Object[] { cloud, walls, fog, lit, wide, fire, bits, solids != null ? solids.sharedMesh : null, box != null ? box.GetComponent<MeshFilter>().sharedMesh : null })
                 if (made != null) DestroyImmediate(made);
         }
     }
