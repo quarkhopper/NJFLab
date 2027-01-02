@@ -474,8 +474,8 @@ namespace NJFLab.Viewer
             if (cinema == null || !cinema.isPrepared) return;
             if (redrew) { cinema.Pause(); Seek((int)Math.Max(cinema.frame, 0)); } else if (state.tab == 2) cinema.frame = state.frame;
         }
-        // Films from before the layer for fire don't have that word in there
-        string FilmOf() => string.Join("\n", state.run, project.size, project.speed, JsonUtility.ToJson(Baked()).Replace(",\"fire\":true", ""), JsonUtility.ToJson(view), JsonUtility.ToJson(new Recipe { things = project.things.Where(t => t.IsLight).ToList() }));
+        // Films from before the layer for fire, the sun that moves and the photo don't have those words in there
+        string FilmOf() => string.Join("\n", state.run + project.photo, project.size, project.speed, JsonUtility.ToJson(Baked()).Replace(",\"fire\":true", "").Replace(",\"sunTurn\":-75.0,\"sunHigh\":35.0", ""), JsonUtility.ToJson(view), JsonUtility.ToJson(new Recipe { things = project.things.Where(t => t.IsLight).ToList() }));
 
         /// <summary>Stops the calculation and the film.</summary>
         public void Stop()
@@ -590,6 +590,11 @@ namespace NJFLab.Viewer
                 Directory.CreateDirectory(Path.Combine(Folder(name), "models"));
                 foreach (string file in Directory.GetFiles(ModelsFolder)) File.Copy(file, Path.Combine(Folder(name), "models", Path.GetFileName(file)));
             }
+            if (project.photo != "" && File.Exists(Path.Combine(Home, "pictures", project.photo)))
+            {
+                Directory.CreateDirectory(Path.Combine(Folder(name), "pictures"));
+                File.Copy(Path.Combine(Home, "pictures", project.photo), Path.Combine(Folder(name), "pictures", project.photo));
+            }
             File.WriteAllText(FileOf(Folder(name)), JsonUtility.ToJson(made, true));
             OpenProject(name, false);
             status = exported = $"This is {name}. The other one stays as it is";
@@ -646,6 +651,8 @@ namespace NJFLab.Viewer
             else
             {
                 if (Frames == 0 || !stage.player.ShellReady || stage.player.Shown != state.frame) throw new InvalidOperationException("This frame is still being drawn. Try again in a moment");
+                stage.Behind(photo, Shape, true);
+                lookChanged = true;
                 made = Render(project != null ? new Vector2Int(project.Size.Wide, project.Size.High) : new Vector2Int(1920, 1080));
             }
             string folder = Path.Combine(project != null ? Home : OpenFolder, "stills");
@@ -875,11 +882,12 @@ namespace NJFLab.Viewer
             if (UnityEngine.Time.unscaledTime - looked > 1) LookForFrames();
             if (film == null)
             {
+                Try(KeepPhoto);
                 Try(KeepExact);
                 Try(Preview);
                 Stand();
                 SwapFilm();
-                if (state.tab is 1 or 3 || Redrawn || state.tab == 0 && standing != "")
+                if (state.tab is 1 or 3 || Redrawn || state.tab == 0 && (standing != "" || photo != null))
                 {
                     Go();
                     Draw();
@@ -949,7 +957,7 @@ namespace NJFLab.Viewer
         {
             fresh = false;
             var now = screen.ViewSize;
-            if (Frames == 0 || now.x < 16 || now.y < 16) return;
+            if (Frames == 0 && photo == null || now.x < 16 || now.y < 16) return;
             if (Redrawn)
             {
                 // The same picture as the film, so what's at its edges is too
@@ -957,11 +965,21 @@ namespace NJFLab.Viewer
                 now = new Vector2Int((int)(project.Size.Wide * scale) / 2 * 2, (int)(project.Size.High * scale) / 2 * 2);
             }
             if (now != size) { size = now; Forget(); }
+            if (lookChanged || viewChanged) stage.Behind(photo, Shape, Seen == view);
             if (lookChanged) { stage.Set(standsPreview ? look.Plain() : look, state.tab == 3); Forget(); }
             if (viewChanged) { stage.Set(Seen); Forget(); moved = UnityEngine.Time.unscaledTime; }
             if (SetLamps() | SetModels()) Forget();
             lookChanged = viewChanged = false;
             var player = stage.player;
+            if (Frames == 0)
+            {
+                // Only the photo and the models, until something is calculated
+                if (!stale) return;
+                stale = false;
+                if (rough != null) RenderTexture.ReleaseTemporary(rough);
+                screen.Show(rough = Render(size));
+                return;
+            }
             if (pictures.TryGetValue(state.frame, out var done)) { screen.Show(done); fresh = true; return; }
 
             if (player.Shown != state.frame)
@@ -1088,6 +1106,54 @@ namespace NJFLab.Viewer
             return true;
         }
 
+        // ---------------------------------------------------------------- the photo behind it
+
+        public Photo photo;
+        (string File, int Size) photoNow = ("", 0);
+        string PhotoFile => project == null || project.photo == "" ? "" : Path.Combine(Home, "pictures", project.photo);
+        /// <summary>Opens the photo of the project when it has another one, also after Undo.</summary>
+        void KeepPhoto()
+        {
+            var now = (PhotoFile, project?.size ?? 0);
+            if (now == photoNow) return;
+            string file = photoNow.File;
+            photoNow = now;
+            if (photo != null || now.PhotoFile != "") (lookChanged, viewChanged) = (true, true);
+            if (file == now.PhotoFile) return;
+            photo?.Dispose();
+            photo = null;
+            if (now.PhotoFile == "") { Forget(); return; }
+            if (!File.Exists(now.PhotoFile)) { wrong = $"The photo {project.photo} isn't in the project anymore"; return; }
+            photo = new Photo(now.PhotoFile, PhotoShader);
+        }
+        Shader PhotoShader => (Shader)assets.LoadAsset("assets/njflab/photo.shader");
+        /// <summary>Asks for a photo and puts it behind the explosion. The file is copied to the project.</summary>
+        public void AddPhoto(string file = null)
+        {
+            if (project == null) throw new InvalidOperationException("Open or make a project first");
+            file ??= SaveDialog.Ask("Choose a photo (JPG or PNG)", "", "", Photo.Kinds, open: true);
+            if (file == null) return;
+            if (!(Path.GetExtension(file).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png")) throw new ArgumentException("The photo has to be a JPG or PNG");
+            using var tried = new Photo(file, PhotoShader);
+            string folder = Path.Combine(Home, "pictures"), name = Path.GetFileName(file);
+            Directory.CreateDirectory(folder);
+            for (int n = 2; File.Exists(Path.Combine(folder, name)); n++) name = $"{Path.GetFileNameWithoutExtension(file)} {n}{Path.GetExtension(file)}";
+            File.Copy(file, Path.Combine(folder, name));
+            Edit(() =>
+            {
+                (project.photo, project.photoWide, project.photoHigh, project.size) = (name, tried.picture.width, tried.picture.height, Array.FindIndex(Project.Sizes, s => s.Wide == 0));
+                // As bright as in the photo. The horizon is a first guess: most photos are taken about level
+                look.sky = 1;
+                if (tried.lens > 0) view.lens = Mathf.Clamp(tried.lens, 10, 110);
+                view.Horizon = 0.5f;
+            });
+            ViewChanged();
+            LookThrough(true);
+            ShowTab(0);
+            status = (tried.lens > 0 ? $"The photo says that its lens saw {view.lens:0} degrees. " : "The photo doesn't say which lens it had. ") + "Now move the horizon and the camera height on the right, until the grid lies on the ground";
+        }
+        public void RemovePhoto() => Edit(() => project.photo = "");
+
         Task<string> importing;
         /// <summary>Asks for a file, and puts what's in it in the scene.</summary>
         public void ImportModel(string file = null)
@@ -1176,6 +1242,7 @@ namespace NJFLab.Viewer
         {
             string file = Path.Combine(OpenFolder, "film-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".mp4");
             beingMade = file;
+            stage.Behind(photo, Shape, true);
             stage.Set(Baked());
             lookChanged = true; // the window can have other layers
             stage.Set(view);
@@ -1299,6 +1366,7 @@ namespace NJFLab.Viewer
                     case "POST /details": if (asked.name != null) Rename(asked.name); if (asked.notes != null && project != null) Edit(() => project.notes = asked.notes); break;
                     case "POST /free": if (project != null) { JsonUtility.FromJsonOverwrite(body, project.free); LookThrough(false); SeenChanged(); } break;
                     case "POST /through": LookThrough(asked.on); break;
+                    case "POST /photo": if (asked.file == "") RemovePhoto(); else AddPhoto(asked.file ?? throw new ArgumentException("Which file?")); break;
                     case "POST /film": Film(asked.width, asked.height, asked.speed > 0 ? asked.speed : 1); break;
                     case "POST /refresh": Refresh(); break;
                     case "POST /quit": request.Answer("{}"); Application.Quit(); return;

@@ -195,6 +195,8 @@ namespace NJFLab.Viewer
             Shade("Glare", "How much very bright light scatters in the lens and spills over the picture, like in a real camera. It shows most in the flash at the start", 0, 10, false, () => L().glare, v => L().glare = v);
             Shade("Sky brightness", "How bright the sky is. It also lights the smoke and the ground", 0.1f, 20, true, () => L().sky, v => L().sky = v);
             Shade("Sun brightness", "How bright the sun is. Fire brings its own light, so it's 0 there", 0, 10, false, () => L().sun, v => L().sun = v);
+            Shade("Sun direction (deg)", "From which side the sun shines. With a photo, turn it until the shadows lie like those in the photo", -180, 180, false, () => L().sunTurn, v => L().sunTurn = v);
+            Shade("Sun height (deg)", "How high the sun stands. Low makes long shadows", 2, 90, false, () => L().sunHigh, v => L().sunHigh = v);
             Shade("Ground brightness", "Part of the light that the ground gives back. Soil is 0.15, and pale dry ground 0.4", 0.02f, 0.9f, false, () => L().ground, v => L().ground = v);
             Shade("Smoke brightness", "Part of the light that smoke gives back. More shows more of its folds, and makes it grayer", 0, 0.9f, false, () => L().gives, v => L().gives = v);
             Shade("Haze distance (m)", "How far you can see through the haze. Less makes the air around the fire light up", 200, 50000, true, () => L().sees, v => L().sees = v);
@@ -343,10 +345,16 @@ namespace NJFLab.Viewer
         {
             View V() => app.view;
             void Camera(string label, string what, float low, float high, bool log, Func<float> get, Action<float> set) => Slide(to, label, what, low, high, log, get, v => { set(v); app.ViewChanged(); });
-            Camera("Distance (m)", "How far away the camera is. You can also scroll in the picture", 1, 1000, true, () => V().distance, v => V().distance = v);
-            Camera("Lens angle (deg)", "How much the lens sees from top to bottom. Small zooms in. Wide, from close by, makes the fire tower over you", 10, 110, false, () => V().lens, v => V().lens = v);
+            // With a photo the horizon stays where it is in the photo, so then these only change what they say
+            Action<float> Level(Action<float> set) => v => { float at = V().Horizon; set(v); if (app.photo != null) V().Horizon = at; };
+            void Horizon(float v) { V().Horizon = v / 100; app.ViewChanged(); }
+            const string Where = "How high the horizon is in the picture, from the bottom (0) to the top (100). It tilts the camera. Put it on the horizon of your photo";
+            Slide(to, "Horizon (%)", Where, 0, 100, false, () => V().Horizon * 100, Horizon);
+            app.tools.knobs.Add(new Tools.Knob { name = "Horizon (%)", what = Where, low = 0, high = 100, get = () => V().Horizon * 100, set = Horizon });
+            Camera("Distance (m)", "How far away the camera is. You can also scroll in the picture", 1, 1000, true, () => V().distance, Level(v => V().distance = v));
+            Camera("Lens angle (deg)", "How much the lens sees from top to bottom. Small zooms in. Wide, from close by, makes the fire tower over you", 10, 110, false, () => V().lens, Level(v => V().lens = v));
             Camera("Direction (deg)", "From which side the camera looks. You can also drag the picture", -180, 180, false, () => Mathf.DeltaAngle(0, V().turn * Mathf.Rad2Deg), v => V().turn = v * Mathf.Deg2Rad);
-            Camera("Camera height (m)", "How high the camera is. You can also drag the picture up and down", 0.2f, 500, true, () => V().from, v => V().from = v);
+            Camera("Camera height (m)", "How high the camera is. You can also drag the picture up and down", 0.2f, 500, true, () => V().from, Level(v => V().from = v));
             Camera("Aim height (m)", "How high up the camera looks. You can also drag with the right button", 0, 200, false, () => V().aim, v => V().aim = v);
             Camera("Aim left/right (m)", "Where the camera looks, along the red line of the ground", -200, 200, false, () => V().x, v => V().x = v);
             Camera("Aim front/back (m)", "Where the camera looks, along the other line of the ground", -200, 200, false, () => V().z, v => V().z = v);
@@ -391,6 +399,8 @@ namespace NJFLab.Viewer
                 Item(m, "Light", app.project != null, () => app.Add("light"));
                 m.AddSeparator("");
                 Item(m, "Import model (FBX)...", app.project != null, () => app.ImportModel());
+                Item(m, "Photo behind the explosion...", app.project != null, () => app.AddPhoto());
+                Item(m, "Remove the photo", app.photo != null, app.RemovePhoto);
             });
             Menu("steps", "Which steps Run does, and what goes in to the film", m =>
             {
@@ -917,6 +927,7 @@ namespace NJFLab.Viewer
             schematic.show = tab == 0 ? project != null ? Schematic.Parts.Grid | Schematic.Parts.Things | Schematic.Parts.Air : 0 : tab == 1 ? (Schematic.Parts)app.state.overlays : tab == 3 ? (Schematic.Parts)app.state.overlays | Schematic.Parts.Grid : 0;
             schematic.air = project?.Air(cell, (float)app.DialOf("space")) ?? default;
             schematic.faint = view.image != null;
+            schematic.horizon = app.photo != null && app.Seen == app.view;
             schematic.model = app.ModelOf;
             schematic.MarkDirtyRepaint();
             empty.text = tab == 0 && project == null ? "This older explosion has no scene to change. Make a project with File > New or open project"

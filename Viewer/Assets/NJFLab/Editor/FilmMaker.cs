@@ -31,13 +31,19 @@ namespace NJFLab.Viewer
             int width = (int)Number("width", 1280), height = (int)Number("height", 720), every = (int)Number("every", 1);
             string to = Argument("out") ?? throw new ArgumentException("Where do the pictures go? -out [folder]");
             string frames = Argument("frames") ?? throw new ArgumentException("Which frames? -frames [folder]");
+
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             using var stage = new Stage(name => AssetDatabase.LoadMainAssetAtPath(Home + name));
             var (player, normal) = (stage.player, new Look());
-            stage.Set(new View { distance = Number("distance", 25), aim = Number("aim", 5), from = Number("from", 1.7f), turn = Number("turn", 0.5f), x = Number("x", 0), z = Number("z", 0), lens = Number("lens", 40) });
+            // -photo is a picture behind it, -horizon where its horizon is (0 to 1, from the bottom), and -sunTurn and -sunHigh where its sun is
+            using var photo = Argument("photo") is { } behind ? new Photo(behind, AssetDatabase.LoadAssetAtPath<Shader>(Home + "Photo.shader")) : null;
+            stage.Behind(photo, (float)width / height, true);
+            var view = new View { distance = Number("distance", 25), aim = Number("aim", 5), from = Number("from", 1.7f), turn = Number("turn", 0.5f), x = Number("x", 0), z = Number("z", 0), lens = Number("lens", photo?.lens > 0 ? photo.lens : 40) };
+            if (Argument("horizon") != null) view.Horizon = Number("horizon", 0.5f);
+            stage.Set(view);
             stage.Set(new Look
             {
-                white = Number("white", normal.white), sky = Number("sky", normal.sky), sun = Number("sun", normal.sun), ground = Number("ground", normal.ground), gives = Number("gives", normal.gives),
+                white = Number("white", normal.white), sky = Number("sky", normal.sky), sun = Number("sun", normal.sun), sunTurn = Number("sunTurn", normal.sunTurn), sunHigh = Number("sunHigh", normal.sunHigh), ground = Number("ground", normal.ground), gives = Number("gives", normal.gives),
                 sees = Number("sees", normal.sees), exposure = Number("exposure", normal.exposure), glare = Number("glare", normal.glare), breading = Number("breading", normal.breading), crisp = Number("crisp", normal.crisp),
                 crumbs = Number("crumbs", normal.crumbs), loose = Number("loose", normal.loose), uneven = Number("uneven", normal.uneven), finer = (int)Number("finer", normal.finer),
                 bits = Number("bits", normal.bits), fleck = Number("fleck", normal.fleck), shutter = Number("shutter", normal.shutter), gritFire = Gritty("Fire", normal.gritFire), gritSmoke = Gritty("Smoke", normal.gritSmoke), gritDust = Gritty("Dust", normal.gritDust), gritFog = Gritty("Fog", normal.gritFog),
@@ -59,6 +65,7 @@ namespace NJFLab.Viewer
                 {
                     if (only != null ? Array.IndexOf(only, n.ToString()) < 0 : n % every > 0) { player.Skip(n); continue; }
                     player.Show(n);
+                    if (all.Count == 0) stage.camera.Render(); // new materials only get their colors after the first time
                     stage.camera.Render();
                     RenderTexture.active = target;
                     picture.ReadPixels(new Rect(0, 0, width, height), 0, 0);

@@ -65,6 +65,9 @@ namespace NJFLab.Viewer
         public float seconds = 3;
         public int speed, size;
         public Look look = new() { breading = 1 };
+        /// <summary>The photo behind the explosion, in the folder pictures of the project, and how large a film of its shape is.</summary>
+        public string photo = "";
+        public int photoWide, photoHigh;
         /// <summary>The camera of the film.</summary>
         public View view = new() { distance = 45, aim = 8, from = 3 };
         /// <summary>From where you look around in the scene. Without a distance it wasn't chosen yet.</summary>
@@ -80,14 +83,21 @@ namespace NJFLab.Viewer
         /// <summary>The newest explosion and film, in the folder Runs.</summary>
         public string run = "", film = "";
 
-        public static readonly (string Name, int Wide, int High)[] Sizes = { ("Full HD, 1920 x 1080", 1920, 1080), ("4K, 3840 x 2160", 3840, 2160), ("Square, 1080 x 1080", 1080, 1080), ("Phone, 1080 x 1920", 1080, 1920), ("Small, 1280 x 720", 1280, 720) };
+        public static readonly (string Name, int Wide, int High)[] Sizes = { ("Full HD, 1920 x 1080", 1920, 1080), ("4K, 3840 x 2160", 3840, 2160), ("Square, 1080 x 1080", 1080, 1080), ("Phone, 1080 x 1920", 1080, 1920), ("Small, 1280 x 720", 1280, 720), ("The shape of the photo", 0, 0) };
         public static readonly (string Name, float Speed)[] Speeds = { ("Real speed", 1), ("Half speed", 0.5f), ("Quarter speed", 0.25f), ("Tenth speed", 0.1f) };
         public const int FilmRate = 30; // frames per second of a finished film
 
         public static Project New() => new() { made = DateTime.Now.ToString("yyyy-MM-dd"), exact = 2, things = { new Thing { kind = "bomb", name = "Bomb", y = 4 } } };
 
         public float Slow => Speeds[Mathf.Clamp(speed, 0, Speeds.Length - 1)].Speed;
-        public (string Name, int Wide, int High) Size => Sizes[Mathf.Clamp(size, 0, Sizes.Length - 1)];
+        public (string Name, int Wide, int High) Size
+        {
+            get
+            {
+                var chosen = Sizes[Mathf.Clamp(size, 0, Sizes.Length - 1)];
+                return chosen.Wide > 0 ? chosen : photo != "" && photoWide > 0 ? (chosen.Name, photoWide, photoHigh) : Sizes[0];
+            }
+        }
 
         /// <summary>The dials that the simulator gets. Slow motion needs more frames of less time.</summary>
         public IEnumerable<Turned> Dials() => dials.Where(d => d.name is not ("duration" or "framesPerSecond"))

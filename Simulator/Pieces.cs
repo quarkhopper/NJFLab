@@ -46,7 +46,7 @@ public sealed partial class Pieces(Graphics g, double size)
         public int Pieces, Joints, Buckets, AirWide, AirHigh, AirDeep;
         public float Large, Tick, AirSlow, AirCell, ZeroX, ZeroY, ZeroZ;
         public int Carries;
-        public float Lasts, Burning, Lamp;
+        public float Lasts, Burning, Lamp, FuelHeat, FuelNeeds;
         public int Every;
     }
     [StructLayout(LayoutKind.Sequential)]

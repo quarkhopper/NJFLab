@@ -270,7 +270,10 @@ The dial `breaks`, 1 in `placed` and only on the graphics card. `Breaking.cs` co
 The dials `burning` and `wallDust`, 100 in `placed`, for what can break. `Burning.cs` and `Burning.hlsl`.
 - **Each side of a piece has four layers** that heat goes through. The light of the fire heats them (`ToLit` in `Air.hlsl` keeps what shines in to each cell), and so does the hot wind. They glow too. No rule says what burns or when.
 - **Wood that gets to 320 C turns to gas and char.** The gas goes to the air next to it, counted as the fuel that gives the same heat, and burns there by the same laws as the rest of the fire. 5% of it is smoke right away. Char keeps the heat out, so wood stops burning soon after the fire next to it is gone.
-- **Against measured wood** (Tran and White, see [Sources](#sources)): it catches fire after about as long, and with 54 kW/m2 it gives 137 kW/m2 of fire at first and 100 after two minutes. Red oak gave about 200 and 110. Only heat up to 54 kW/m2 was measured there, and a fireball gives far more.
+- **Its own flame heats it** (Dan, 2027-01-02, wanted to see flames and there were none). A flame along a wall is a few cm thick, and our cells don't see that. So 15% of the heat of the gas goes right back in to the surface, at most 25 kW/m2, and only if there's oxygen (`Lick`). Without that, wood went dark as soon as the bomb's fire was gone.
+- **Overdrive:** a flash of one second doesn't set real thick wood on fire, and ours doesn't either at 100%. Above that, wood also gets hot sooner. Dan approved the flames at **800%**: a house held together by strong seams, 1.5 kg in front of it, cells of 20 cm. Flames lick up its front for seconds after the bomb is out. With 60 kg at 800% the whole scene burns up (212 kg of gas), so use a small bomb.
+- **Soot:** wood gave off several times too much and hid its own flames. Now only what burning it as our fuel makes.
+- **Against measured wood** (Tran and White, see [Sources](#sources)): it catches fire after about as long, and with 54 kW/m2 it gives 150 to 260 kW/m2 of fire at first and 80 to 150 after two minutes (the limits of `CharKeepsTheHeatOut`). Red oak gave about 200 and 110. Only heat up to 54 kW/m2 was measured there, and a fireball gives far more.
 - **Against a nuclear flash it's too easy:** ours starts to char at about 3 cal/cm2, and Glasstone and Dolan say 10 to 15. Part of that is that wood reflects light from something that hot, and a fire of soot glows in infrared.
 - **The books:** in a closed room the air loses exactly the heat that the walls take, and gets exactly the gas that they give (`NothingGetsLostBetweenWallsAndAir`).
 - **Dust** comes from each crack, by its area, and goes up once the piece has air next to it. It's carried like the dust of the ground.
@@ -511,6 +514,15 @@ Don't solve something like this with a rule for the first moments (Dan): rules g
 **The pass in between** (Dan's idea). `--between 7` first adds swirls of 7 m, in the cells of the first pass, and the small detail comes on top of that. It breaks up smooth balls that are left from the first pass, also in their outline. 5 m keeps more of the large shape, and 10 m less. The first pass already made swirls that wide, so these are extra, for the look. It's off at 0, the standard. In the first 0.02 to 0.08 s it makes the flash brighter. One ton in `room`, 1.6 s at 120 frames per second with `--finer 3`: 300 s for the first pass and 236 s for these two. Still wrong: in the first 0.05 s the fire outside is a flat tan cloud that you can partly see through.
 
 `-exposure` of `FilmMaker` makes a film darker or lighter: -1 is half as bright. Very bright fire is fine, because that can be set afterwards.
+### A photo behind it
+`Photo.cs` and `Photo.shader` (Dan's "perfect still"). **Add > Photo behind the explosion**, or `POST photo` with `file`. It's copied to `pictures` in the project.
+- The photo fills the picture as the camera of the film sees it. From anywhere else only its light is left.
+- The tone curve of the camera goes over everything, so it's first taken out of the photo (`Undo`).
+- The ground shows the photo too, and gets lighter and darker by as much as the light there changes. So fire lights up the street in the photo, and things throw shadows on it.
+- The light of the sky and the horizon comes from the photo. `sunTurn` and `sunHigh` put the sun where it is in the photo.
+- The lens comes from the file if the camera wrote it down. The horizon starts in the middle, and the user or the agent moves it ("Horizon (%)") until the grid lies on the ground.
+- **Not in it yet:** things in the photo that stand in front of the explosion, photos that aren't level, finding the horizon, and HEIC files of iPhones.
+
 ## Effects in the renderer
 For later, once the strict simulation is as good as we can practically get it. Then the renderer may get rules of its own, that add what the simulation can't give. Nothing of this is built.
 - Dan's split: the 'bones' are simulated, and do everything that touches the world: pressure, heat, wind, breaking things. The 'fluff' on top may be made up. Consider it when the large shape of a film is right and only the small detail is missing. Until then it stays pure, and Dan decides when that is.

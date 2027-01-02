@@ -5,18 +5,23 @@ struct Burns { float Carries, Holds, First, Boils, Takes, Fuels, Smokes, Chars; 
 // Front is the side that Normal points to. Four layers, each 4 times thicker than the one before, in K above cold. Gone: gas that came off (kg/m2).
 // Edge is all around it, where it broke off, and Bare how much of that is open to the air (m2)
 // Took: heat from the wind (J), and that again as the air counts it when sound is slowed down. Fuel and smoke (kg) that it gave. Dust (kg) is still on it
-struct Warm { float4 Front, Back, Edge; float2 Skin, Gone, Took; float Gas, Smoke, Fine, Coarse, SkinE, GoneE, Bare, Unused; };
+struct Warm { float4 Front, Back, Edge; float2 Skin, Gone, Took; float Gas, Smoke, Fine, Coarse, SkinE, GoneE, Bare, Unused; float4 Near; }; // Near: heat of the thin flame that's still on its way to the front, the back and the edge (J/m2), and gas that burned in it (kg)
 
 StructuredBuffer<uint> Lit : register(t6);      // three for each cell: how much light comes in along x, y and z, from both ways
 StructuredBuffer<Burns> BurnList : register(t7);
 RWStructuredBuffer<Warm> Warms3 : register(u0);
-// Seven whole numbers for each cell, because pieces come in any order: heat that it loses, fuel, smoke, fine dust and coarse dust that it gets, and if there's anything
+// Seven whole numbers for each cell, because pieces come in any order: heat that it loses, fuel, smoke, fine dust and coarse dust that it gets, if there's anything, and gas that burned already
 RWStructuredBuffer<int> Meals : register(u1);
+// A flame next to a wall is a few cm thick, far less than a cell, and it heats the wall that feeds it. So a part of the gas burns right there, as long
+// as there's oxygen, and its heat goes back in to the wall. Burning.cs says where these numbers come from
+static const float FlameBack = 0.15, FlameMost = 25e3; // the part, and W/m2
 static const float Joule = 0.01, Gram = 1e-9, Soots = 0.88, Hundred = 100; // J/m3, kg/m3, the part of the light that it takes and gives, and W/m2
 
 // One side during one step. Gives the heat from the wind and the gas that comes off, for each m2
-float2 Side(inout float4 t, inout float skin, inout float gone, Burns b, float light, float blows, float gas, float step)
+float2 Side(inout float4 t, inout float skin, inout float gone, inout float near, Burns b, float light, float blows, float gas, float step)
 {
+    float flame = near / step;
+    near = 0;
     // The layers all at once, so thin ones don't need small steps. From the deepest up, each one follows from the one above it
     float4 thick = b.First * float4(1, 4, 16, 64), holds = b.Holds * thick / step;
     // Four layers can't follow how steep it is inside them, and made the surface 12 to 19% too hot. 1.35 fits the exact answer best (BurningTests)
@@ -27,7 +32,7 @@ float2 Side(inout float4 t, inout float skin, inout float gone, Burns b, float l
     mid.y -= through.y * through.y / mid.z; right.y += right.z * through.y / mid.z;
     mid.x -= through.x * through.x / mid.y; right.x += right.y * through.x / mid.y;
     // The surface itself holds nothing: what comes in goes through the char to the first layer. Newton's way, and it can't overshoot for long
-    float passes = (1 - 1 / (resists * mid.x)) / resists, comes = Soots * light + blows * gas + right.x / (mid.x * resists);
+    float passes = (1 - 1 / (resists * mid.x)) / resists, comes = Soots * light + blows * gas + flame + right.x / (mid.x * resists);
     [unroll] for (int n = 0; n < 6; n++)
     {
         float hot = skin + 288.15, rays = Soots * 5.670e-8 * hot * hot * hot;
@@ -65,7 +70,25 @@ float2 Breath(int i, float3 speed)
     return float2(heat < 0 ? heat / 1005 : (sqrt(1005.0 * 1005 + 4 * 0.065 * heat) - 1005) / (2 * 0.065), 5 + 0.003 * 1005 * a.x * sqrt(dot(wind, wind) + 2 * max(0, b.w) / a.x));
 }
 
-void Feed(int i, float heat, float fuel, float smoke, float2 dust)
+// Takes what burns right at the wall out of the gas (kg/m2), and keeps its heat for the next step. Gives how much that was
+float Lick(inout float gas, inout float near, float air, float step)
+{
+    float heat = min(FlameBack * gas * FuelHeat, FlameMost * step) * air, burned = heat / FuelHeat;
+    gas -= burned;
+    near = heat;
+    return burned;
+}
+
+// How much oxygen there is, against fresh air
+float Fresh(int i)
+{
+    if (Lamp > 0) return 1;
+    if (i < 0) return 0;
+    float4 b = AirB[i];
+    return saturate((0.232 * (AirA[i].x - b.y) - FuelNeeds * (b.y - b.z)) / (0.232 * max(AirA[i].x, 1e-6)));
+}
+
+void Feed(int i, float heat, float fuel, float smoke, float ash, float2 dust)
 {
     if (i < 0) return;
     float each = 1 / (AirCell * AirCell * AirCell);
@@ -75,6 +98,7 @@ void Feed(int i, float heat, float fuel, float smoke, float2 dust)
     InterlockedAdd(Meals[6 * i + 3], (int)round(min(1e8, dust.x * each / Gram)));
     InterlockedAdd(Meals[6 * i + 4], (int)round(min(1e8, dust.y * each / Gram)));
     InterlockedAdd(Meals[6 * i + 5], 1);
+    InterlockedAdd(Meals[AirWide * AirHigh * AirDeep * 6 + i], (int)round(min(1e8, ash * each / Gram)));
 }
 
 [numthreads(64, 1, 1)]
@@ -109,27 +133,34 @@ void Cook(uint id : SV_DispatchThreadID)
     Warm w = Warms3[id];
     float area = me.Size * me.Size;
     float2 a = Breath(front, speed), c = Breath(back, speed);
-    float2 one = Side(w.Front, w.Skin.x, w.Gone.x, b, light.x, a.y, a.x, Lasts) * area, two = Side(w.Back, w.Skin.y, w.Gone.y, b, light.y, c.y, c.x, Lasts) * area;
+    float2 one = Side(w.Front, w.Skin.x, w.Gone.x, w.Near.x, b, light.x, a.y, a.x, Lasts) * area, two = Side(w.Back, w.Skin.y, w.Gone.y, w.Near.y, b, light.y, c.y, c.x, Lasts) * area;
     int beside = front >= 0 ? front : back;
     float2 three = 0;
     if (w.Bare > 0)
     {
         float2 e = Breath(beside, speed);
-        three = Side(w.Edge, w.SkinE, w.GoneE, b, around, e.y, e.x, Lasts) * w.Bare;
+        three = Side(w.Edge, w.SkinE, w.GoneE, w.Near.z, b, around, e.y, e.x, Lasts) * w.Bare;
     }
     w.Took += (one.x + two.x + three.x) * float2(1, 1 / AirSlow);
     float part = Burning * (1 - b.Smokes) * b.Fuels, smokes = Burning * b.Smokes;
-    w.Gas += (one.y + two.y + three.y) * part;
+    float3 gas = float3(one.y, two.y, three.y) * part, over = float3(area, area, max(w.Bare, 1e-9)), each = gas / over, ash;
+    ash.x = Lick(each.x, w.Near.x, Fresh(front), Lasts);
+    ash.y = Lick(each.y, w.Near.y, Fresh(back), Lasts);
+    ash.z = Lick(each.z, w.Near.z, Fresh(beside), Lasts);
+    ash *= over;
+    gas -= ash;
+    w.Near.w += ash.x + ash.y + ash.z;
+    w.Gas += gas.x + gas.y + gas.z;
     w.Smoke += (one.y + two.y + three.y) * smokes;
     float2 dust = float2(w.Fine, w.Coarse);
     if (front >= 0 || back >= 0)
     {
         w.Fine = w.Coarse = 0;
-        Feed(front >= 0 ? front : back, 0, 0, 0, dust);
+        Feed(front >= 0 ? front : back, 0, 0, 0, 0, dust);
     }
-    Feed(front, one.x, one.y * part, one.y * smokes, 0);
-    Feed(back, two.x, two.y * part, two.y * smokes, 0);
-    Feed(beside, three.x, three.y * part, three.y * smokes, 0);
+    Feed(front, one.x, gas.x, one.y * smokes, ash.x, 0);
+    Feed(back, two.x, gas.y, two.y * smokes, ash.y, 0);
+    Feed(beside, three.x, gas.z, three.y * smokes, ash.z, 0);
     Warms3[id] = w;
 }
 
@@ -149,9 +180,11 @@ void Bring(int i)
     InterlockedExchange(Meals[6 * i + 2], 0, gets.y);
     InterlockedExchange(Meals[6 * i + 3], 0, gets.z);
     InterlockedExchange(Meals[6 * i + 4], 0, gets.w);
-    float fuel = gets.x * Gram, smoke = gets.y * Gram;
-    ToAirA[i].x += fuel + smoke;
-    ToAirB[i] += float4(-heat * Joule / AirSlow, fuel + smoke, fuel, 0);
+    int burned;
+    InterlockedExchange(Meals[AirWide * AirHigh * AirDeep * 6 + i], 0, burned);
+    float fuel = gets.x * Gram, smoke = gets.y * Gram, ash = burned * Gram;
+    ToAirA[i].x += fuel + smoke + ash;
+    ToAirB[i] += float4(-heat * Joule / AirSlow, fuel + smoke + ash, fuel, 0);
     ToAirC[i] += smoke;
     ToAirDust[i].xy += gets.zw * Gram;
 }

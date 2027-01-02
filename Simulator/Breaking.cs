@@ -196,7 +196,7 @@ public sealed class Breaking
     /// <summary>After Stand: from now on the walls get hot, and can burn and give dust.</summary>
     public void Kindle(double burning, double dust)
     {
-        pieces.Kindle(burning, dust, air.Fuel!.Heat);
+        pieces.Kindle(burning, dust, air.Fuel!.Heat, air.Fuel.Oxygen);
         air.KeepLight();
     }
 

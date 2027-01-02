@@ -55,7 +55,7 @@ public class BurningTests
             most = Math.Max(most, last);
             all += $"\n{s} s: {last:0} kW/m2, {p.Front(0).Hot - 273:0} C";
         }
-        Assert.True(most is > 90 and < 350 && last < 0.8 * most, all);
+        Assert.True(most is > 150 and < 260 && last is > 80 and < 150, all);
     }
 
     /// <summary>A board in a closed room full of hot air. What it takes is what the air loses, and the air gets what it gives.</summary>

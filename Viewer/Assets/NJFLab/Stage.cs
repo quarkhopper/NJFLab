@@ -24,6 +24,8 @@ namespace NJFLab.Viewer
         public float sky = 1;
         /// <summary>How bright the sun is. 0 for fires, that bring their own light.</summary>
         public float sun = 0;
+        /// <summary>Where the sun is, in degrees: from which side it shines, and how high it stands.</summary>
+        public float sunTurn = -75, sunHigh = 35;
         /// <summary>Part of the light that the ground gives back. Soil is 0.15, and pale dry ground about 0.4.</summary>
         public float ground = 0.15f;
         /// <summary>Part of the light that soot gives back. More shows more folds in dark smoke, and makes it grayer.</summary>
@@ -69,6 +71,12 @@ namespace NJFLab.Viewer
 
         public Vector3 Eye => new(x + Mathf.Sin(turn) * distance, from, z - Mathf.Cos(turn) * distance);
         public Vector3 Target => new(x, aim, z);
+        /// <summary>How high the horizon is in the picture, from 0 at the bottom to 1 at the top. Changing it only tilts the camera.</summary>
+        public float Horizon
+        {
+            get => 0.5f - (aim - from) / distance / Mathf.Tan(lens / 2 * Mathf.Deg2Rad) / 2;
+            set => aim = from + distance * Mathf.Tan(lens / 2 * Mathf.Deg2Rad) * (1 - 2 * value);
+        }
         public void Put(Vector3 eye, Vector3 target)
         {
             (x, aim, z, from) = (target.x, target.y, target.z, Mathf.Max(0.2f, eye.y));
@@ -99,7 +107,9 @@ namespace NJFLab.Viewer
         public readonly Camera camera;
         public readonly FilmPlayer player;
         readonly GameObject root;
-        readonly Material sky, ground, haze;
+        readonly Material sky, ground, haze, photoGround;
+        readonly Vignette corners;
+        Photo photo;
         readonly Color paleness;
         readonly Color[] skyColors;
         static readonly string[] SkyColors = { "_Clouds", "_Gaps", "_Horizon" };
@@ -138,6 +148,7 @@ namespace NJFLab.Viewer
             }
             Material Copy(string name) => new((Material)asset(name)); // what's changed here stays here
             (sky, ground, haze) = (Copy("Sky.mat"), Copy("Ground.mat"), Copy("Haze.mat"));
+            photoGround = new Material((Shader)asset("Photo.shader"));
             skyColors = Array.ConvertAll(SkyColors, n => sky.GetColor(n).linear);
             paleness = ground.color.linear;
             RenderSettings.ambientMode = AmbientMode.Flat;
@@ -168,7 +179,7 @@ namespace NJFLab.Viewer
             sun = Part<Light>("Sun");
             sun.type = LightType.Directional;
             sun.shadows = LightShadows.Soft;
-            sun.transform.rotation = Quaternion.Euler(35, -75, 0);
+
             player = Part<FilmPlayer>("Film");
             (player.glow, player.haze, player.fire, player.solid, player.smoke) = (glow, air, Copy("Fire.mat"), (Material)asset("Concrete.mat"), (ComputeShader)asset("Smoke.compute"));
             shell = (ComputeShader)asset("Shell.compute");
@@ -184,6 +195,21 @@ namespace NJFLab.Viewer
             above.sharedProfile = adjusts = ScriptableObject.CreateInstance<VolumeProfile>();
             exposure = adjusts.Add<ColorAdjustments>();
             glare = adjusts.Add<Bloom>();
+            corners = adjusts.Add<Vignette>();
+        }
+
+        /// <summary>Puts a photo behind everything, or takes it away. Set the look after this, because its light comes from the photo too.</summary>
+        /// <param name="shape">How wide the film is, compared to how high.</param>
+        /// <param name="shows">False while you look from somewhere else than the camera of the film. Then only its light is left.</param>
+        public void Behind(Photo to, float shape, bool shows)
+        {
+            photo = to;
+            shows &= to != null;
+            Shader.SetGlobalVector("_PhotoShape", new Vector4(to?.Shape ?? 1, shape, shows ? 1 : 0));
+            if (to != null) Shader.SetGlobalTexture("_Photo", to.picture);
+            floor.GetComponent<MeshRenderer>().sharedMaterial = shows ? photoGround : ground;
+            // A photo has dark corners of its own
+            if (shows) corners.intensity.Override(0); else corners.intensity.overrideState = false;
         }
 
         public void Set(View v)
@@ -207,9 +233,12 @@ namespace NJFLab.Viewer
             player.fire.SetFloat("_WhiteHot", to.white);
             player.fire.SetFloat("_Gives", to.gives);
             haze.SetFloat("_Sees", to.sees);
-            for (int n = 0; n < SkyColors.Length; n++) sky.SetColor(SkyColors[n], (skyColors[n] * to.sky).gamma);
-            RenderSettings.ambientLight = pure ? Color.white : (FromSky.linear * to.sky).gamma;
+            for (int n = 0; n < SkyColors.Length; n++) sky.SetColor(SkyColors[n], ((photo == null ? skyColors[n] : n == 2 ? photo.level : photo.above) * to.sky).gamma);
+            Color around = (photo?.around ?? FromSky.linear) * to.sky;
+            RenderSettings.ambientLight = pure ? Color.white : around.gamma;
+            photoGround.SetVector("_PhotoLight", around);
             (sun.enabled, sun.intensity) = (to.sun > 0, to.sun);
+            sun.transform.rotation = Quaternion.Euler(to.sunHigh, to.sunTurn, 0);
             ground.color = (paleness * (to.ground / 0.15f)).gamma;
             exposure.postExposure.Override(to.exposure);
             // At 0 it's the glow of Look.asset. More also spreads it further, up to all of the picture
@@ -230,7 +259,7 @@ namespace NJFLab.Viewer
         {
             player.SetShell(null);
             Object.DestroyImmediate(root);
-            foreach (Object made in new Object[] { sky, ground, haze, adjusts, dice }) Object.DestroyImmediate(made);
+            foreach (Object made in new Object[] { sky, ground, haze, photoGround, adjusts, dice }) Object.DestroyImmediate(made);
         }
     }
 }

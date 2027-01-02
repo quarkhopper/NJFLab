@@ -262,7 +262,7 @@ namespace NJFLab.Viewer
         {
             var p = app.project;
             var work = app.Doing();
-            return Json.Of(("name", app.state.project), ("notes", p.notes), ("scene", p.things.Select(Of).ToList()), ("camera", Camera()),
+            return Json.Of(("name", app.state.project), ("notes", p.notes), ("scene", p.things.Select(Of).ToList()), ("camera", Camera()), ("photo_behind_it", p.photo != ""),
                 ("film", Json.Of(("seconds", p.seconds), ("speed", NJFLab.Viewer.Project.Speeds[p.speed].Name), ("size", p.Size.Name), ("seconds_of_explosion", p.seconds * p.Slow), ("finished", app.filmFile != ""))),
                 ("changed_settings", p.dials.Select(d => Json.Of(("name", d.name), ("value", d.value))).ToList()), ("million_cells", Million()),
                 ("explosion", app.state.run == "" ? "Nothing was calculated yet" : app.UpToDate ? "Calculated, and it belongs to this scene" : app.simulation.Running ? "It's being calculated" : "Calculated, but the scene has changed since then"),

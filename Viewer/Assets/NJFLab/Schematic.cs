@@ -27,6 +27,8 @@ namespace NJFLab.Viewer
         public Func<Thing, ModelFile> model = _ => null;
         /// <summary>There's a picture behind the lines, so the ground stays in the background.</summary>
         public bool faint;
+        /// <summary>That picture is a photo, so the ground has to be clear enough to lay it on the one in the photo.</summary>
+        public bool horizon;
 
         static readonly Color Line = new(0.25f, 0.27f, 0.31f), Axis = new(0.42f, 0.45f, 0.5f), Box = new(0.62f, 0.7f, 0.8f), Bomb = new(1, 0.45f, 0.2f), Chosen = new(1, 0.72f, 0.25f), Edge = new(0.3f, 0.55f, 0.75f, 0.7f), Film = new(0.45f, 0.85f, 0.6f);
 
@@ -127,7 +129,13 @@ namespace NJFLab.Viewer
                 float rough = view.distance / 10, ten = Mathf.Pow(10, Mathf.Floor(Mathf.Log10(rough))), step = ten * (rough / ten < 2 ? 1 : rough / ten < 5 ? 2 : 5);
                 const int Many = 20;
                 float x0 = Mathf.Round(view.x / step) * step, z0 = Mathf.Round(view.z / step) * step, half = Many * step;
-                Stroke(faint ? new Color(1, 1, 1, 0.07f) : Line, 1, () =>
+                if (horizon && Mathf.Abs(ahead.y) < 0.95f)
+                {
+                    float level = middle.y + ahead.y / Mathf.Sqrt(1 - ahead.y * ahead.y) * scale;
+                    Stroke(Film, 1.5f, () => { pen.MoveTo(new Vector2(0, level)); pen.LineTo(new Vector2(contentRect.width, level)); });
+                    to.DrawText("Horizon", new Vector2(10, level - 16), 11, Film);
+                }
+                Stroke(horizon ? new Color(1, 1, 1, 0.3f) : faint ? new Color(1, 1, 1, 0.07f) : Line, 1, () =>
                 {
                     for (int n = -Many; n <= Many; n++)
                     {

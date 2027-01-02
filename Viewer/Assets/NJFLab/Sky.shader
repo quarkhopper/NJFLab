@@ -21,6 +21,7 @@ Shader "NJFLab/Sky"
             CBUFFER_START(UnityPerMaterial)
                 float4 _Clouds, _Gaps, _Horizon;
             CBUFFER_END
+            #include "Photo.hlsl"
 
             struct Varyings { float4 clip : SV_POSITION; float3 way : TEXCOORD0; };
 
@@ -43,6 +44,7 @@ Shader "NJFLab/Sky"
 
             float4 Frag(Varyings i) : SV_Target
             {
+                if (_PhotoShape.z > 0) return float4(PhotoAt(GetNormalizedScreenSpaceUV(i.clip)), 1);
                 float3 way = normalize(i.way);
                 float up = max(way.y, 0);
                 // Clouds are a flat layer, so they get smaller towards the horizon

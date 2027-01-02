@@ -20,6 +20,13 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs,
 - A **light** lights up the ground, walls, smoke, dust and haze. **Reach** is how bright it is, and it can have a color. You can change lights after the explosion is calculated. A scene can have 8 of them.
 - **Ctrl+Z** undoes, **Ctrl+D** duplicates, and **Delete** deletes.
 
+# A photo behind it
+- **Add > Photo behind the explosion** puts your own photo (JPG or PNG) behind everything. The fire lights up the ground in it, and what you place throws shadows on it.
+- First set **Camera height** to how high the camera was. Usually that's about 1.6 m. Then move **Horizon** until the green line lies on the horizon of the photo. The grid should lie flat on the ground now.
+- If the photo doesn't say which lens it had, try **Lens angle**. A phone sees about 50 degrees from top to bottom when you hold it sideways.
+- **Sun direction** and **Sun height** make your shadows fall like those in the photo. Keep **Sky brightness** at 1, and your things get the same light.
+- For one perfect picture, run it, stop at the moment you like in the Explosion tab, and press **Save still**. It gets the shape of the photo.
+
 # Import a building
 - **Add > Import model (FBX)** puts a model from another program in the scene, like a house. Programs like Blender can save those. It has to be a binary FBX, and pictures on its surface don't come along.
 - It looks for a door to guess how high the building is in reality. Check **Height** in the Inspector, because many models are made small.

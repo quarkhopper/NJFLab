@@ -31,7 +31,7 @@ namespace NJFLab.Viewer
                 var asked = new Asked
                 {
                     size = Marshal.SizeOf<Asked>(), owner = GetActiveWindow(), filter = $"*.{extension}\0*.{extension}\0\0", filterIndex = 1, file = file, fileLength = Length,
-                    folder = folder, caption = caption, extension = extension, flags = (open ? FileExists : Overwrite) | KeepFolder | PathExists | Modern,
+                    folder = folder, caption = caption, extension = extension.Split(';')[0], flags = (open ? FileExists : Overwrite) | KeepFolder | PathExists | Modern,
                 };
                 return (open ? GetOpenFileNameW(ref asked) : GetSaveFileNameW(ref asked)) ? Marshal.PtrToStringUni(file) : null;
             }
