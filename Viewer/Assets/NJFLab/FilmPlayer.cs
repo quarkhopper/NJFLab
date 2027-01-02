@@ -212,6 +212,37 @@ namespace NJFLab.Viewer
             mesh.RecalculateBounds();
         }
 
+        const int Half1 = 0x3C00; // 1 as a half float. Halves above zero sort like whole numbers, and colder than 1 K is a wall
+
+        static (int T, int Soot) Bits(byte[] fire, int i) => (fire[4 * i] | fire[4 * i + 1] << 8, fire[4 * i + 2] | fire[4 * i + 3] << 8);
+
+        /// <summary>Works out rows on all cores, and gives them back in order, so sums are the same each time.</summary>
+        static T[] Rows<T>(int count, int skip, Func<int, T> of)
+        {
+            var all = new T[(count + skip - 1) / skip];
+            System.Threading.Tasks.Parallel.For(0, all.Length, n => all[n] = of(n * skip));
+            return all;
+        }
+
+        Vector3[] glowTable, shadeTable;
+        float tableCell, tableFull;
+        /// <summary>The glow of each temperature and the shade of each amount of soot. As half floats there are only so many of them.</summary>
+        (Vector3[] Glow, Vector3[] Shade) Tables(float cell, float full)
+        {
+            if (glowTable != null && (tableCell, tableFull) == (cell, full)) return (glowTable, shadeTable);
+            (tableCell, tableFull) = (cell, full);
+            var waves = new Vector3(0.61f, 0.55f, 0.465f);
+            (glowTable, shadeTable) = (new Vector3[1 << 16], new Vector3[1 << 16]);
+            for (int bits = 0; bits < 0x7C00; bits++)
+                for (int c = 0; c < 3; c++)
+                {
+                    float value = Mathf.HalfToFloat((ushort)bits);
+                    shadeTable[bits][c] = 1 - Mathf.Exp(-5e6f / waves[c] * value / 1.8e6f * cell);
+                    if (value > 700) glowTable[bits][c] = Mathf.Exp(14388 / (waves[0] * full) - 14388 / (waves[c] * value)) * Mathf.Pow(waves[0] / waves[c], 5);
+                }
+            return (glowTable, shadeTable);
+        }
+
         /// <summary>
         /// One light in the middle of the glow, as strong as what gets out of the fire. That's followed along lines in
         /// six directions, so what's hidden behind other soot doesn't count. Same glow and shade as in Fire.shader.
@@ -220,40 +251,40 @@ namespace NJFLab.Viewer
         {
             int[] size = { frame.Wide, frame.High, frame.Deep }, stride = { 1, frame.Wide, frame.Wide * frame.High };
             int count = frame.Wide * frame.High * frame.Deep;
-            float full = fire.GetFloat("_WhiteHot");
-            var waves = new Vector3(0.61f, 0.55f, 0.465f);
-            var glows = new Vector3[count];
-            var shade = new Vector3[count];
-            System.Threading.Tasks.Parallel.For(0, count, i =>
-            {
-                float t = Mathf.HalfToFloat(BitConverter.ToUInt16(frame.Fire, 4 * i)), soot = Mathf.HalfToFloat(BitConverter.ToUInt16(frame.Fire, 4 * i + 2));
-                if (t < 1) { shade[i] = Vector3.one; return; } // a wall
-                if (soot <= 0) return;
-                for (int c = 0; c < 3; c++)
-                {
-                    shade[i][c] = 1 - Mathf.Exp(-5e6f / waves[c] * soot / 1.8e6f * frame.Cell);
-                    if (t > 700) glows[i][c] = Mathf.Exp(14388 / (waves[0] * full) - 14388 / (waves[c] * t)) * Mathf.Pow(waves[0] / waves[c], 5);
-                }
-            });
+            var (glows, shade) = Tables(frame.Cell, fire.GetFloat("_WhiteHot"));
             // In a large fire not every line is needed to know how much light gets out
             int skip = count > 15000000 ? 4 : count > 3000000 ? 2 : 1;
             Vector3 sum = default, middle = default, seen = default;
             for (int axis = 0; axis < 3; axis++)
             {
-                int a = (axis + 1) % 3, b = (axis + 2) % 3;
-                for (int line = 0; line < size[a] * size[b]; line++)
-                    for (int way = -1; way <= 1; way += 2)
-                    {
-                        if (line % size[a] % skip > 0 || line / size[a] % skip > 0) break;
-                        int i = line % size[a] * stride[a] + line / size[a] * stride[b] + (way < 0 ? (size[axis] - 1) * stride[axis] : 0);
-                        Vector3 ray = default;
-                        for (int n = 0; n < size[axis]; n++, i += way * stride[axis]) ray += Vector3.Scale(glows[i] - ray, shade[i]);
-                        sum += ray;
-                        seen[a] += ray.x;
-                        seen[b] += ray.x;
-                        middle[a] += ray.x * (line % size[a] + 0.5f);
-                        middle[b] += ray.x * (line / size[a] + 0.5f);
-                    }
+                int a = (axis + 1) % 3, b = (axis + 2) % 3, along = axis;
+                foreach (var (light, atA, atB) in Rows(size[b], skip, row =>
+                {
+                    Vector3 light = default, atA = default, atB = default;
+                    for (int column = 0; column < size[a]; column += skip)
+                        for (int way = -1; way <= 1; way += 2)
+                        {
+                            int i = column * stride[a] + row * stride[b] + (way < 0 ? (size[along] - 1) * stride[along] : 0);
+                            Vector3 ray = default;
+                            for (int n = 0; n < size[along]; n++, i += way * stride[along])
+                            {
+                                var (t, soot) = Bits(frame.Fire, i);
+                                if (t < Half1) ray = default; // a wall
+                                else if (soot != 0) ray += Vector3.Scale(glows[t] - ray, shade[soot]);
+                            }
+                            light += ray;
+                            atA.x += ray.x * (column + 0.5f);
+                            atB.x += ray.x * (row + 0.5f);
+                        }
+                    return (light, atA, atB);
+                }))
+                {
+                    sum += light;
+                    seen[a] += light.x;
+                    seen[b] += light.x;
+                    middle[a] += atA.x;
+                    middle[b] += atB.x;
+                }
             }
             sum *= skip * skip;
             seen *= skip * skip;
@@ -268,8 +299,16 @@ namespace NJFLab.Viewer
             Vector3 strong = sum / 6 * frame.Cell * frame.Cell / Mathf.PI * fire.GetFloat("_Exposure");
             if (glow == null) return;
             glow.transform.position = box.TransformPoint(middle);
-            brightest = 0;
-            foreach (var g in glows) brightest = Mathf.Max(brightest, g.x);
+            brightest = glows[Rows(frame.Deep, 1, layer =>
+            {
+                int hottest = 0;
+                for (int i = layer * stride[2]; i < (layer + 1) * stride[2]; i++)
+                {
+                    var (t, soot) = Bits(frame.Fire, i);
+                    if (soot != 0 && t > hottest) hottest = t;
+                }
+                return hottest;
+            }).Max()].x;
             Haze(0, glow.transform.position, strong, frame.Cell);
             glow.color = new Color(1, strong.y / strong.x, strong.z / strong.x).gamma; // Unity turns it back
             glow.intensity = strong.x;
@@ -342,28 +381,39 @@ namespace NJFLab.Viewer
             var total = Vector3.zero;
             for (int axis = 0; axis < 3; axis++)
             {
-                int a = (axis + 1) % 3, b = (axis + 2) % 3;
-                for (int line = 0; line < size[a] * size[b]; line++)
-                    for (int way = -1; way <= 1; way += 2)
-                    {
-                        if (line % size[a] % skip > 0 || line / size[a] % skip > 0) break;
-                        int i = line % size[a] * stride[a] + line / size[a] * stride[b] + (way < 0 ? (size[axis] - 1) * stride[axis] : 0);
-                        bool wall = false;
-                        Vector3 through = Vector3.one; // from here back to where it gets out
-                        for (int n = 0; n < size[axis]; n++, i += way * stride[axis])
+                int a = (axis + 1) % 3, b = (axis + 2) % 3, along = axis;
+                foreach (var row in Rows(size[b], skip, line =>
+                {
+                    var mine = new (Vector3 Strong, Vector3 Outside, Vector3 Middle)[strong.Length];
+                    for (int column = 0; column < size[a]; column += skip)
+                        for (int way = -1; way <= 1; way += 2)
                         {
-                            if (shade[i].x >= 1) { (through, wall) = (Vector3.one, true); continue; } // what's behind a wall shines on that wall
-                            if (shade[i] == Vector3.zero) continue;
-                            Vector3 light = Vector3.Scale(through, Vector3.Scale(shade[i], glows[i]));
-                            through = Vector3.Scale(through, Vector3.one - shade[i]);
-                            if (light.x <= 0) continue;
-                            int x = i % size[0], y = i / size[0] % size[1], z = i / stride[2];
-                            int part = x * Parts / size[0] + Parts * (y * Parts / size[1] + Parts * (z * Parts / size[2]));
-                            strong[part] += light;
-                            if (!wall) outside[part] += light;
-                            middle[part] += light.x * new Vector3((x + 0.5f) / size[0], (y + 0.5f) / size[1], (z + 0.5f) / size[2]);
-                            total += light;
+                            int i = column * stride[a] + line * stride[b] + (way < 0 ? (size[along] - 1) * stride[along] : 0);
+                            bool wall = false;
+                            Vector3 through = Vector3.one; // from here back to where it gets out
+                            for (int n = 0; n < size[along]; n++, i += way * stride[along])
+                            {
+                                var (t, soot) = Bits(frame.Fire, i);
+                                if (t < Half1) { (through, wall) = (Vector3.one, true); continue; } // what's behind a wall shines on that wall
+                                if (soot == 0) continue;
+                                Vector3 light = Vector3.Scale(through, Vector3.Scale(shade[soot], glows[t]));
+                                through = Vector3.Scale(through, Vector3.one - shade[soot]);
+                                if (light.x <= 0) continue;
+                                int x = i % size[0], y = i / size[0] % size[1], z = i / stride[2];
+                                ref var part = ref mine[x * Parts / size[0] + Parts * (y * Parts / size[1] + Parts * (z * Parts / size[2]))];
+                                part.Strong += light;
+                                if (!wall) part.Outside += light;
+                                part.Middle += light.x * new Vector3((x + 0.5f) / size[0], (y + 0.5f) / size[1], (z + 0.5f) / size[2]);
+                            }
                         }
+                    return mine;
+                }))
+                    for (int n = 0; n < strong.Length; n++)
+                    {
+                        strong[n] += row[n].Strong;
+                        outside[n] += row[n].Outside;
+                        middle[n] += row[n].Middle;
+                        total += row[n].Strong;
                     }
             }
             if (lights == null)

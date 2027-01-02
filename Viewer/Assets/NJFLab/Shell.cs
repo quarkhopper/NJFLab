@@ -19,7 +19,7 @@ namespace NJFLab.Viewer
         const float Lives = 0.2f;       // s, how long a pattern of swirls goes along before a new one takes over
         readonly ComputeShader sums;
         readonly Texture3D swirls;
-        readonly System.Random random = new(1);
+        System.Random random;
         readonly float level, strength, wide, holds;
         readonly int finer;
         Texture3D flow;
@@ -39,7 +39,7 @@ namespace NJFLab.Viewer
         {
             (this.sums, this.level, this.strength, this.wide, this.holds, this.finer) = (sums, level, strength, wide, holds, finer);
             swirls = Pattern();
-            (moveA, moveB) = (Anywhere(), Anywhere());
+            Reset();
         }
 
         Vector4 Anywhere() => new((float)random.NextDouble() * 64, (float)random.NextDouble() * 64, (float)random.NextDouble() * 64);
@@ -212,11 +212,13 @@ namespace NJFLab.Viewer
             what = null;
         }
 
-        /// <summary>The next frame is the first one again.</summary>
+        /// <summary>The next frame is the first one again. It gets the same swirls as before, or frames from before and after a jump don't fit together.</summary>
         public void Reset()
         {
             Drop(ref a); Drop(ref b); Drop(ref off);
             age = 0;
+            random = new System.Random(1);
+            (moveA, moveB) = (Anywhere(), Anywhere());
         }
 
         public void Dispose()
