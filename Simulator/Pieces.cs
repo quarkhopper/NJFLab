@@ -44,6 +44,7 @@ public sealed class Pieces(Graphics g, double size)
         public int Pieces, Joints, Buckets, AirWide, AirHigh, AirDeep;
         public float Large, Tick, AirSlow, AirCell, ZeroX, ZeroY, ZeroZ;
         public int Carries;
+        public float Lasts;
     }
     [StructLayout(LayoutKind.Sequential)]
     struct Three(Vec3 a) { public float X = (float)a.X, Y = (float)a.Y, Z = (float)a.Z; public readonly Vec3 Vec => new(X, Y, Z); }
@@ -67,6 +68,7 @@ public sealed class Pieces(Graphics g, double size)
     int room;                       // for how many pieces there's room on the card
     double splitting;               // what the cracks of splitting took (J)
     readonly Random dice = new(1);
+    Graphics.List? meets;           // what loose pieces give to each cell of air
     Piece[] pieces = [];
     Crack[] cracks = [];
     Values values;
@@ -90,6 +92,7 @@ public sealed class Pieces(Graphics g, double size)
     public Vec3 At(int n) => Was(n) + Moved(n);
     /// <summary>Where it stood before anything hit it.</summary>
     public Vec3 Was(int n) => at[n] + sunk[n];
+    public Vec3 Speed(int n) => pieces[n].Speed.Vec;
     public Vec3 Moved(int n) => pieces[n].Far.Vec + pieces[n].Rest.Vec - sunk[n];
     /// <summary>How far a piece is from where it stood.</summary>
     public double Away(int n) => Length(Moved(n));
@@ -277,7 +280,7 @@ public sealed class Pieces(Graphics g, double size)
     public void AddLoad(int n, Vec3 push) => outside[n] += push;
 
     /// <param name="open">Six for each piece: the open cell on that side, or -1. The first is -2 if the piece is out of its place.</param>
-    internal void SendSides(int[] open)
+    public void SendSides(int[] open)
     {
         if (Count == 0) return;
         var all = new int[6 * room];
@@ -285,15 +288,19 @@ public sealed class Pieces(Graphics g, double size)
         g.Send<int>(sides, all);
     }
 
-    /// <summary>The air pushes on it, as it is now on the card.</summary>
+    /// <summary>The air pushes on it, as it is now on the card, and loose pieces push back.</summary>
     /// <param name="zero">Where the middle of the scene is, from the corner of the air.</param>
-    internal void Blow(Graphics.List a, Graphics.List b, double slow, double cell, int wide, int high, int deep, Vec3 zero)
+    internal void Blow(Graphics.List a, Graphics.List b, Graphics.List blocked, double slow, double cell, int wide, int high, int deep, Vec3 zero, double until)
     {
         if (Count == 0) return;
+        values.Lasts = (float)(Math.Max(0, Math.Ceiling((until - Time - 1e-12) / Step)) * Step); // whole steps, like in Advance
+        if (meets == null) g.Clear(meets = g.Make<int>(6 * wide * high * deep));
         (values.AirWide, values.AirHigh, values.AirDeep, values.AirSlow, values.AirCell) = (wide, high, deep, (float)slow, (float)cell);
         (values.ZeroX, values.ZeroY, values.ZeroZ) = ((float)zero.X, (float)zero.Y, (float)zero.Z);
         g.Set(values);
-        g.Run("Blow", [now, info, a, b, sides], [blows], Groups(Count));
+        g.Run("Crowd", [now, info, a, b, sides, blocked], [null, meets], Groups(Count));
+        g.Run("Blow", [now, info, a, b, sides, blocked], [blows, meets], Groups(Count));
+        g.Run("GiveBack", [now, info, null!, null!, sides, blocked], [null, meets, a, b], Groups(Count));
     }
 
     /// <summary>Goes on until this time.</summary>

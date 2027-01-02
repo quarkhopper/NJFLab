@@ -129,7 +129,7 @@ public sealed unsafe class Graphics : IDisposable
     {
         if (!programs.TryGetValue(program, out nint code)) programs[program] = code = Compile(program);
         nint* reads = stackalloc nint[8], writes = stackalloc nint[8], none = stackalloc nint[8];
-        for (int n = 0; n < 8; n++) (reads[n], writes[n], none[n]) = (n < read.Length ? read[n].Read : 0, n < write.Length ? write[n]?.Write ?? 0 : 0, 0);
+        for (int n = 0; n < 8; n++) (reads[n], writes[n], none[n]) = (n < read.Length ? read[n]?.Read ?? 0 : 0, n < write.Length ? write[n]?.Write ?? 0 : 0, 0);
         var setReads = (delegate* unmanaged<nint, uint, uint, nint*, void>)Method(context, 67);
         var setWrites = (delegate* unmanaged<nint, uint, uint, nint*, uint*, void>)Method(context, 68);
         nint values = constants;

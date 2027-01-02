@@ -11,6 +11,7 @@ cbuffer WallValues : register(b0)
     float AirSlow, AirCell, ZeroX, ZeroY;
     float ZeroZ;
     int Carries;                    // while it finds out how it carries itself, nothing breaks
+    float Lasts;                    // how long the push of the air goes on (s)
 };
 // How hard it rubs, and how fast it comes back after bumping. Then how much harder it is to slide two pieces apart than to pull them apart. All assumptions.
 // And what stands has to carry itself with some room to spare
@@ -286,6 +287,38 @@ StructuredBuffer<float4> AirB : register(t3);
 StructuredBuffer<int> Sides : register(t4); // six for each piece: the open cell on that side, or -1. The first is -2 if the piece is out of its place
 RWStructuredBuffer<float4> ToOutside : register(u0);
 
+// Loose pieces push the air as hard as it pushes them, so a roof that falls takes air along and blows the rest out from under it. In six whole numbers
+// for each cell, because pieces come in any order: how much of its air they'd take along in this step, then the momentum and the energy that it gets,
+// and how much of the cell they close off
+StructuredBuffer<uint> ShutCells : register(t5);
+RWStructuredBuffer<int> Meets : register(u1);
+static const float Share = 1e5, Nudge = 1e-4, Warms = 0.01; // what 1 stands for: 1 / Share of the air, kg/m2/s and J/m3
+int AirAt(uint id)
+{
+    int3 c = (int3)floor((Where(id) + float3(ZeroX, ZeroY, ZeroZ)) / AirCell);
+    if (Sides[6 * id] != -2 || Info[id].Held != 0 || any(c < 0) || any(c >= int3(AirWide, AirHigh, AirDeep))) return -1;
+    int i = c.x + AirWide * (c.y + AirHigh * c.z);
+    return ShutCells[i] != 0 ? -1 : i;
+}
+// How much of it faces the wind (m2): a board that lies along it hardly catches any
+float Faces(uint id, float3 wind)
+{
+    About me = Info[id];
+    return me.Size * (me.Size * abs(dot(Turned3(Now[id].Turn, me.Normal), wind)) / max(length(wind), 1e-6) + me.Thick);
+}
+
+[numthreads(64, 1, 1)]
+void Crowd(uint id : SV_DispatchThreadID)
+{
+    if (id >= (uint)Pieces) return;
+    int i = AirAt(id);
+    if (i < 0) return;
+    float3 wind = AirA[i].yzw / AirA[i].x - Now[id].Speed;
+    float area = Faces(id, wind);
+    InterlockedAdd(Meets[6 * i], (int)min(1e7, length(wind) * area * Lasts / (2 * AirCell * AirCell * AirCell) * Share) + 1);
+    InterlockedAdd(Meets[6 * i + 5], (int)min(1e7, area / (AirCell * AirCell) * Share));
+}
+
 [numthreads(64, 1, 1)]
 void Blow(uint id : SV_DispatchThreadID)
 {
@@ -296,7 +329,20 @@ void Blow(uint id : SV_DispatchThreadID)
         int3 c = clamp((int3)floor((Where(id) + float3(ZeroX, ZeroY, ZeroZ)) / AirCell), 0, int3(AirWide, AirHigh, AirDeep) - 1);
         float4 a = AirA[c.x + AirWide * (c.y + AirHigh * c.z)];
         float3 wind = a.yzw / a.x - Now[id].Speed;
-        push = wind * min(a.x * length(wind) * Info[id].Size * Info[id].Size / 2, Info[id].Mass / (20 * Tick));
+        int i = AirAt(id);
+        // What closes off most of a cell leaves only gaps, and the wind has to go through those faster. So it pushes harder, like on a screen or a whole roof.
+        // All of them in one cell can't take more than half of the difference away in one step
+        float open = i < 0 ? 1 : 1 - min(0.9, Meets[6 * i + 5] / Share), part = i < 0 ? 1 : min(1 / (open * open), 0.5 * Share / max(1, Meets[6 * i]));
+        push = wind * min(a.x * length(wind) * Faces(id, wind) / 2 * part, Info[id].Mass / (20 * Tick));
+        if (i >= 0)
+        {
+            float3 gets = -push * (Lasts / (AirCell * AirCell * AirCell));
+            int3 moves = (int3)round(clamp(gets / Nudge, -1e7, 1e7));
+            InterlockedAdd(Meets[6 * i + 1], moves.x);
+            InterlockedAdd(Meets[6 * i + 2], moves.y);
+            InterlockedAdd(Meets[6 * i + 3], moves.z);
+            InterlockedAdd(Meets[6 * i + 4], (int)round(clamp(dot(gets, Now[id].Speed + push * (Lasts / (2 * Info[id].Mass))) / Warms, -1e7, 1e7)));
+        }
     }
     else
         for (int n = 0; n < 6; n++)
@@ -308,6 +354,27 @@ void Blow(uint id : SV_DispatchThreadID)
             push += over * float3((n == 0) - (n == 1), (n == 2) - (n == 3), (n == 4) - (n == 5));
         }
     ToOutside[id] = float4(push, 0);
+}
+
+// The first piece in a cell brings what all of them gave to the air
+RWStructuredBuffer<float4> ToAirA : register(u2);
+RWStructuredBuffer<float4> ToAirB : register(u3);
+[numthreads(64, 1, 1)]
+void GiveBack(uint id : SV_DispatchThreadID)
+{
+    if (id >= (uint)Pieces) return;
+    int i = AirAt(id), had;
+    if (i < 0) return;
+    InterlockedExchange(Meets[6 * i], 0, had);
+    if (had == 0) return;
+    int4 gets;
+    InterlockedExchange(Meets[6 * i + 5], 0, had);
+    InterlockedExchange(Meets[6 * i + 1], 0, gets.x);
+    InterlockedExchange(Meets[6 * i + 2], 0, gets.y);
+    InterlockedExchange(Meets[6 * i + 3], 0, gets.z);
+    InterlockedExchange(Meets[6 * i + 4], 0, gets.w);
+    ToAirA[i].yzw += gets.xyz * Nudge;
+    ToAirB[i].x += gets.w * Warms;
 }
 
 // How many pieces have left their place since the last time

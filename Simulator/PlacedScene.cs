@@ -195,7 +195,7 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>
             [],
             [
                 breaking == null ? "The boxes and models never move, never break and take no heat from the air. What's thinner than a cell is made as thick as one."
-                    : "Walls break between pieces as large as a cell, and loose ones split in bits down to 4 cm. The air pushes them, but what they take from it stays in the air, and pieces that fly don't stop any air.",
+                    : "Walls break between pieces as large as a cell, and loose ones split in bits down to 4 cm. What walls that still stand take from the air stays in the air.",
                 .. breaking?.Pieces.Full == true ? ["There were too many bits to split any further."] : Array.Empty<string>(),
                 .. breaking?.Pieces.TooLarge.Count > 0 ? [$"The pieces are too large to follow the cracks in: {string.Join(", ", breaking.Pieces.TooLarge)}. Those take more energy to break than they really do."] : Array.Empty<string>(),
                 .. late && dials.SlowSound > 0 ? ["Sound wasn't slowed down, because there are bombs that go off later."] : Array.Empty<string>(),

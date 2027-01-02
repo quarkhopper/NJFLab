@@ -181,4 +181,92 @@ public class PiecesTests
         Assert.True(wood < slow, $"{wood} and {slow}");
         foreach (double off in new[] { a, b, c }) Assert.InRange(off, -0.02, 0.02);
     }
+
+    /// <summary>What loose pieces lose to the air, the air gets: as much momentum and as much energy. Also with many of them in one cell.</summary>
+    [Theory, InlineData(1), InlineData(20)]
+    public void LoosePiecesPushTheAir(int layers)
+    {
+        const int N = 24;
+        const double Fast = 60;
+        Edge[] shut = [Edge.Wall, Edge.Wall, Edge.Wall];
+        var air = new Air(N, N, N, 1, shut, shut, fuel: Fuel.Kerosene) { OnGraphics = true };
+        air.Fill((_, _, _) => Gas.Still);
+        var p = new Pieces(air.OwnCard(), 1);
+        for (int n = 0; n < 9 * layers; n++) p.Add(new(10.5 + n % 3, 12.5, 10.5 + n / 3 % 3 + 1e-3 * (n / 9)), new(0, 0, 1), Stuff.Of("Glass"), 1, false);
+        // They hang on a post that's held, and get torn off
+        int count = p.Count, post = p.Add(new(9.5, 11.5, 11.5), new(0, 0, 1), Stuff.Of("Glass"), 1, true);
+        for (int n = 0; n < count; n++) p.Join(n, post);
+        p.Stand();
+        for (int n = 0; n < count; n++) p.AddLoad(n, new(0, 0, Fast * p.Mass(n) / 1e-3));
+        Go(p, 1e-3);
+        p.ClearLoad();
+        p.SendLoad();
+        var sides = new int[6 * count + 6];
+        sides[6 * count] = -1;
+        for (int n = 0; n < count; n++) sides[6 * n] = -2;
+        p.SendSides(sides);
+
+        double had = Speeds(), energy = air.Energy().Moving + air.Energy().Heat, pushed = p.Pushed;
+        while (air.Time < 0.02)
+        {
+            air.Advance(0.5, 0.02);
+            air.Push(p, default);
+            p.Advance(air.Time);
+        }
+        p.Fetch();
+        double lost = had - Speeds(), got = 0, more = air.Energy().Moving + air.Energy().Heat - energy, gave = pushed - p.Pushed;
+        for (int z = 0; z < N; z++)
+            for (int y = 0; y < N; y++)
+                for (int x = 0; x < N; x++) { var a = air[x, y, z]; got += a.Density * a.Speed.Z; }
+        string all = $"{layers} layers: momentum {lost} and {got}, energy {gave} and {more}";
+        Assert.True(lost > 0.001 * had, all);
+        Assert.True(Math.Abs(got / lost - 1) < 1e-3, all);
+        Assert.True(Math.Abs(more / gave - 1) < 3e-3, all);
+
+        double Speeds() => Enumerable.Range(0, count).Sum(n => p.Mass(n) * p.Speed(n).Z);
+    }
+
+    /// <summary>A roof that falls flat squeezes the air out from under it: out of the sides has to come what it sweeps, less what leaks through.</summary>
+    [Theory, InlineData(0.5), InlineData(0.25)]
+    public void AFallingRoofBlowsTheAirOut(double cell)
+    {
+        const double Wide = 6, Fast = 8, From = 3;
+        int n = (int)(14 / cell), m = (int)(Wide / cell), low = (n - m) / 2;
+        Edge[] ground = [Edge.Still, Edge.Wall, Edge.Still], still = [Edge.Still, Edge.Still, Edge.Still];
+        var air = new Air(n, n / 2, n, cell, ground, still, fuel: Fuel.Kerosene) { OnGraphics = true };
+        air.Fill((_, _, _) => Gas.Still);
+        var p = new Pieces(air.OwnCard(), cell);
+        Vec3 zero = new(0, 0, 0);
+        for (int i = 0; i < m * m; i++) p.Add(new((low + i % m + 0.5) * cell, From, (low + i / m + 0.5) * cell), new(0, 1, 0), Stuff.Of("Roof tiles"), cell * cell, false);
+        int post = p.Add(new((low - 0.5) * cell, From, (low + 0.5) * cell), new(0, 1, 0), Stuff.Of("Roof tiles"), cell * cell, true);
+        for (int i = 0; i < m * m; i++) p.Join(i, post);
+        p.Stand();
+        for (int i = 0; i < post; i++) p.AddLoad(i, new(0, -Fast * p.Mass(i) / 1e-3, 0));
+        Go(p, 1e-3);
+        p.ClearLoad();
+        p.SendLoad();
+        var sides = new int[6 * p.Count];
+        for (int i = 0; i < post; i++) sides[6 * i] = -2;
+        sides[6 * post] = -1;
+        p.SendSides(sides);
+        string all = "";
+        double part = 0;
+        foreach (double until in new[] { 0.05, 0.1, 0.15, 0.2, 0.25 })
+        {
+            while (air.Time < until)
+            {
+                air.Advance(0.5, until);
+                air.Push(p, zero);
+                p.Advance(air.Time);
+            }
+            p.Fetch();
+            double high = p.At(m * m / 2 + m / 2).Y, falls = -p.Speed(m * m / 2 + m / 2).Y, comes = 0;
+            for (int y = 0; (y + 0.5) * cell < high; y++)
+                for (int k = low; k < low + m; k++)
+                    comes += (air[low + m, y, k].Speed.X - air[low - 1, y, k].Speed.X + air[k, y, low + m].Speed.Z - air[k, y, low - 1].Speed.Z) * cell * cell;
+            part = comes / (falls * Wide * Wide);
+            all += $"\n{until} s: {high:0.00} m high, falls {falls:0.0} m/s, out of the sides comes {100 * part:0}%, and the wind at the ground is {air[low + m, 0, n / 2].Speed.X:0.0} m/s";
+        }
+        Assert.True(part is > 0.4 and < 1.1, all);
+    }
 }

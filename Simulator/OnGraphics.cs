@@ -42,15 +42,16 @@ public sealed partial class Air
     public static string Programs() => string.Concat(new[] { "Air.hlsl", "Pieces.hlsl" }.Select(name => { using var file = typeof(Air).Assembly.GetManifestResourceStream(name)!; return new StreamReader(file).ReadToEnd(); }));
 
     /// <summary>For walls that break, next to the air.</summary>
-    internal Graphics OwnCard()
+    public Graphics OwnCard()
     {
         if (changed) SendAir();
         return card!.Graphics;
     }
-    internal void Push(Pieces walls, Vec3 zero)
+    public void Push(Pieces walls, Vec3 zero)
     {
         if (changed) SendAir();
-        walls.Blow(card!.Now[0], card.Now[1], slow, Cell, Wide, High, Deep, zero);
+        walls.Blow(card!.Now[0], card.Now[1], card.Covered, slow, Cell, Wide, High, Deep, zero, Time);
+        ahead = true;
     }
 
     Graphics.List? asked, answers;
