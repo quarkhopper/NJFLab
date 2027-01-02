@@ -282,13 +282,13 @@ namespace NJFLab.Viewer
         }
 
         /// <summary>For other programs: a copy of the film in the folder of this project, and nowhere else.</summary>
-        void ExportHere(string name)
+        string Here(string name, string kind)
         {
             string home = Path.GetFullPath(project != null ? Home : OpenFolder), to = Path.GetFullPath(Path.Combine(home, name));
-            if (!to.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) to += ".mp4";
-            if (!to.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Other programs can only export to the folder of the project. For another place, use File > Export mp4");
+            if (!to.EndsWith(kind, StringComparison.OrdinalIgnoreCase)) to += kind;
+            if (!to.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Other programs can only export to the folder of the project. For another place, use the menus");
             if (File.Exists(to)) throw new ArgumentException($"{Path.GetFileName(to)} already exists. Choose another name");
-            Export(to);
+            return to;
         }
 
         /// <summary>Saves the finished film somewhere else. Without a place it asks for one.</summary>

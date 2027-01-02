@@ -36,6 +36,8 @@ namespace NJFLab.Viewer
             public bool filmNext, watching, twoSteps;
             public int frame, process, expected;
             public bool playing = true, sized;
+            /// <summary>The last crash that was mentioned.</summary>
+            public string crash = "";
             public float speed = 1;
             public List<Turned> dials = new();
         }
@@ -111,6 +113,7 @@ namespace NJFLab.Viewer
             }
             if (state.calculating != "") simulation.Watch(state.calculating, state.process, state.expected);
             Refresh();
+            LookForCrash();
         }
 
         /// <summary>Loads the shaders, the layout and the list of scenes again. What's open stays open.</summary>

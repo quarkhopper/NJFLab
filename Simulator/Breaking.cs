@@ -336,9 +336,15 @@ public sealed class Breaking
                 skins[t] = new();
                 foreach (var (piece, face) in done[t]) Thicken(face, piece, skins[t], piece < 0 ? null : shared[piece]);
             });
+            var between = new List<(int Part, Skin Skin)>[pieces.Count];
+            Parallel.For(0, pieces.Count, p =>
+            {
+                between[p] = [];
+                if (faces[p].Count > 0 && faces[p][0].Model == m0) Fill(p, f => { var skin = new Skin(); between[p].Add((f.Part, skin)); return skin; });
+            });
             for (int part = 0; part < model.Parts.Length; part++)
             {
-                var mine = skins.Where((_, t) => model.Of[t] == part).ToList();
+                List<Skin> mine = [.. skins.Where((_, t) => model.Of[t] == part), .. between.SelectMany(b => b).Where(b => b.Part == part).Select(b => b.Skin)];
                 if (mine.Any(s => s.Surface.Count > 0)) lists.Add(Skin.Join(m, part, mine));
             }
         }
@@ -404,6 +410,7 @@ public sealed class Breaking
                 if (!made.TryGetValue((f.Model, f.Part), out var to)) made[(f.Model, f.Part)] = to = new();
                 Thicken(f, p, to, shared);
             }
+            Fill(p, f => made[(f.Model, f.Part)]);
         }
         return new(first, Places(first), [.. made.Select(m => Skin.Join(m.Key.Item1, m.Key.Item2, [m.Value]))]);
     }
@@ -458,7 +465,7 @@ public sealed class Breaking
     // Two places on a surface, in either order, to half a millimeter
     readonly record struct Side((int, int, int) A, (int, int, int) B)
     {
-        static (int, int, int) Spot(Vector3 p) => ((int)MathF.Round(p.X * 2000), (int)MathF.Round(p.Y * 2000), (int)MathF.Round(p.Z * 2000));
+        public static (int, int, int) Spot(Vector3 p) => ((int)MathF.Round(p.X * 2000), (int)MathF.Round(p.Y * 2000), (int)MathF.Round(p.Z * 2000));
         public static Side Of(Vector3 a, Vector3 b) { var (p, q) = (Spot(a), Spot(b)); return p.CompareTo(q) < 0 ? new(p, q) : new(q, p); }
     }
 
@@ -475,11 +482,111 @@ public sealed class Breaking
         return twice;
     }
 
+    /// <summary>How far in a shard goes, if it's a wall, and if its inside is on the other side than the model says.</summary>
+    (Vector3 Deep, bool Wall, bool Turned) Depth(Face face, int p)
+    {
+        var (shape, normal) = (face.Shape, face.Normal);
+        float thick = (float)pieces.Thick(p), one = (float)cell;
+        Vector3 middle = default;
+        foreach (var c in shape) middle += c.At / shape.Count;
+        bool front = Open(middle + normal * (1.2f * one)), behind = Open(middle - normal * (1.2f * one));
+        // The inside is where there's no open air. For what has air on both sides, like a cornice, and for small things on a wall, the model says which side it is
+        // What's narrower than a wall is thick isn't a wall, but something like a windowsill
+        bool wall = front != behind && shape.Any(c => c.Cut) && face.Wide > 1.5f * thick, turned = wall && behind;
+        if (turned) normal = -normal;
+        // What has its own thickness in the model, like a window frame, is filled up to halfway to the next face in there, or it would stick out. Otherwise a wall is as thick as its
+        // material, and the rest as thick as fits its size
+        float across = Across(normal, faces!.GetValueOrDefault(p) ?? [], middle, 1.5f * one);
+        return (normal * -(across > 0 ? across / 2 : wall ? thick : Math.Min(thick, 0.5f * MathF.Sqrt(Area([.. shape.Select(c => c.At)])))), wall, turned);
+    }
+
+    /// <summary>
+    /// A piece is stiff and solid, but it can have shards that don't touch, like a window frame and the wall behind it. Loose on the ground those would be two
+    /// things that move as one, with air in between. So what's between them is filled, from each lump to the one that's closest.
+    /// </summary>
+    void Fill(int p, Func<Face, Skin> to)
+    {
+        if (faces!.GetValueOrDefault(p) is not { Count: > 1 } mine || pieces.Thick(p) == 0) return;
+        int[] lump = [.. Enumerable.Range(0, mine.Count)];
+        int Of(int n) { while (lump[n] != n) n = lump[n] = lump[lump[n]]; return n; }
+        var spots = new Dictionary<(int, int, int), int>();
+        for (int n = 0; n < mine.Count; n++)
+            foreach (var (at, _) in mine[n].Shape)
+                if (!spots.TryAdd(Side.Spot(at), n)) lump[Of(n)] = Of(spots[Side.Spot(at)]);
+        if (Enumerable.Range(1, mine.Count - 1).All(n => Of(n) == Of(0))) return;
+
+        Solid[] solids = [.. mine.Select(f => new Solid(f, Depth(f, p).Deep))];
+        var gaps = new List<(float Far, int A, int B)>();
+        for (int a = 0; a < mine.Count; a++)
+            for (int b = 0; b < a; b++)
+                if (Of(a) != Of(b)) gaps.Add((solids[a].To(solids[b]), a, b));
+        foreach (var (far, a, b) in gaps.OrderBy(g => g.Far))
+        {
+            if (Of(a) == Of(b)) continue;
+            lump[Of(a)] = Of(b);
+            if (far < 0.005f) continue; // they touch
+            var skin = to(mine[a]);
+            foreach (var corner in Hull([.. solids[a].Corners, .. solids[b].Corners])) { skin.Inside.Add(corner - back); skin.InsideOf.Add(p < whole ? p | Shards.Late : p); }
+        }
+    }
+
+    // A shard with its thickness
+    sealed class Solid
+    {
+        public readonly Vector3[] Corners;
+        readonly (Vector3 On, Vector3 Out)[] sides;
+
+        public Solid(Face face, Vector3 deep)
+        {
+            Vector3[] top = [.. face.Shape.Select(c => c.At)];
+            Corners = [.. top, .. top.Select(c => c + deep)];
+            Vector3 middle = Corners.Aggregate((a, b) => a + b) / Corners.Length, up = Vector3.Normalize(-deep);
+            var all = new List<(Vector3, Vector3)> { (top[0], up), (top[0] + deep, -up) };
+            for (int n = 0; n < top.Length; n++)
+            {
+                Vector3 way = Vector3.Cross(top[(n + 1) % top.Length] - top[n], up);
+                if (way.LengthSquared() < 1e-12f) continue;
+                way = Vector3.Normalize(way);
+                all.Add((top[n], Vector3.Dot(way, top[n] - middle) < 0 ? -way : way));
+            }
+            sides = [.. all];
+        }
+
+        float To(Vector3 at) { float most = 0; foreach (var (on, way) in sides) most = Math.Max(most, Vector3.Dot(at - on, way)); return most; }
+
+        /// <summary>About how far it is to another one (m), and 0 if they touch.</summary>
+        public float To(Solid other)
+        {
+            float least = float.MaxValue;
+            foreach (var c in other.Corners) least = Math.Min(least, To(c));
+            foreach (var c in Corners) least = Math.Min(least, other.To(c));
+            return least;
+        }
+    }
+
+    /// <summary>The tightest shape without dents around some points, three corners for each triangle.</summary>
+    static List<Vector3> Hull(Vector3[] points)
+    {
+        var made = new List<Vector3>();
+        for (int a = 0; a < points.Length; a++)
+            for (int b = a + 1; b < points.Length; b++)
+                for (int c = b + 1; c < points.Length; c++)
+                {
+                    Vector3 way = Vector3.Cross(points[b] - points[a], points[c] - points[a]);
+                    if (way.LengthSquared() < 1e-12f) continue;
+                    way = Vector3.Normalize(way);
+                    float low = 0, high = 0;
+                    foreach (var p in points) { float far = Vector3.Dot(p - points[a], way); (low, high) = (Math.Min(low, far), Math.Max(high, far)); }
+                    if (high < 1e-4f) made.AddRange([points[a], points[b], points[c]]);
+                    else if (low > -1e-4f) made.AddRange([points[a], points[c], points[b]]);
+                }
+        return made;
+    }
+
     // The model is only a surface. A broken wall shows how thick it is, to the inside
     void Thicken(Face face, int p, Skin to, HashSet<Side>? shared)
     {
-        var (shape, normal) = (face.Shape, face.Normal);
-        float thick = p < 0 ? 0 : (float)pieces.Thick(p), one = (float)cell;
+        var shape = face.Shape;
         List<Vector3> shard = [.. shape.Select(c => c.At)];
         int inside = p;
         void Triangle(List<Vector3> points, List<int> piece, Vector3 a, Vector3 b, Vector3 c)
@@ -489,19 +596,10 @@ public sealed class Breaking
         }
         // From both sides, because not every model has its outside on the outside
         for (int n = 2; n < shard.Count; n++) { Triangle(to.Surface, to.SurfaceOf, shard[0], shard[n - 1], shard[n]); Triangle(to.Surface, to.SurfaceOf, shard[0], shard[n], shard[n - 1]); }
-        Vector3 middle = default;
-        foreach (var c in shard) middle += c / shard.Count;
-        bool front = Open(middle + normal * (1.2f * one)), behind = Open(middle - normal * (1.2f * one));
-        if (thick == 0) return;
-        // The inside is where there's no open air. For what has air on both sides, like a cornice, and for small things on a wall, the model says which side it is
-        // What's narrower than a wall is thick isn't a wall, but something like a windowsill
-        bool wall = front != behind && shape.Any(c => c.Cut) && face.Wide > 1.5f * thick;
-        if (wall && behind) { shard.Reverse(); normal = -normal; }
+        if (p < 0 || pieces.Thick(p) == 0) return;
+        var (deep, wall, turned) = Depth(face, p);
+        if (turned) shard.Reverse();
         if (!wall && p < whole) inside |= Shards.Late;
-        // What has its own thickness in the model, like a window frame, is filled up to halfway to the next face in there, or it would stick out. Otherwise a wall is as thick as its
-        // material, and the rest as thick as fits its size
-        float across = Across(normal, faces!.GetValueOrDefault(p) ?? [], middle, 1.5f * one);
-        Vector3 deep = normal * -(across > 0 ? across / 2 : wall ? thick : Math.Min(thick, 0.5f * MathF.Sqrt(Area(shard))));
         for (int n = 2; n < shard.Count; n++) Triangle(to.Inside, to.InsideOf, shard[0] + deep, shard[n] + deep, shard[n - 1] + deep);
         for (int n = 0; n < shard.Count; n++)
         {

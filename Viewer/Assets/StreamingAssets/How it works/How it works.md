@@ -207,6 +207,42 @@ Porkshop is made for films and not for engineers. The large shape and the motion
 | Grit | Only how it moves | The grains themselves |
 | Glare | Which parts are bright | How strongly the lens scatters |
 
+## How it’s all stored
+
+The simulator and the app never talk to each other directly. The simulator writes files, like a camera that puts one photo after another in a folder, and the app looks in that folder and draws what’s there. So you can watch the first moments while the rest is still being calculated, and change the light or the camera later without calculating anything again.
+
+### The project
+
+A project is a folder. Everything you choose is in `project.json`, which is plain text: what’s in the scene, the dials, the look, the camera and the length of the film. Next to it are:
+
+- **models:** each imported model as an `.njm` file, with its triangles, the material of each part, and the bones of a character. The original FBX isn’t needed anymore.
+- **pictures and files:** the photo behind the scene, and what you dropped on the window.
+- **run-…:** one folder for each simulation, with the date and time in its name. It also keeps a copy of the scene and the dials it was made with.
+
+### One moment of an explosion
+
+A run has up to five files for each saved moment, numbered from `00000`:
+
+| File | What’s in it |
+|---|---|
+| `.njf` | The air: for each cell its temperature, soot, wind in three directions, small eddies, fog and dust |
+| `.njp` | Where each piece of a building is, and how it’s turned |
+| `.njl` | How hard the air pushes on each piece, and how close its joints are to cracking |
+| `.njh` | How hot each piece is, and how far it burned |
+| `.njs` | The shape of new bits, only when something split |
+
+The shape of a whole building is saved once, in `shards.njs`. After that only the places of its pieces change. It’s like a puppet: you describe the puppet once, and then only how it moves.
+
+These files are binary, which means that they hold the bare numbers and not text. A number in the air takes 2 bytes, which is exact to about 3 digits, and that’s plenty for a picture. With 8 numbers, a cell takes 16 bytes. Only the box around what’s happening is saved, and the still air outside of it isn’t.
+
+### How large it gets
+
+The street on these pages, with cells of 15 cm, takes about 20 GB for 3 seconds of explosion at 60 frames per second. About 90% of that is air. The files aren’t compressed yet. You can delete the folder of a run once you have your film, and as long as you keep the project, the same seed calculates the same explosion again.
+
+### When you close the app
+
+A simulation is a program of its own, so it goes on when you close Porkshop, and the app finds it again the next time. A film that’s being rendered stops, and has to be rendered again from the saved files. A frame only gets its name once it’s complete, so the app never reads half of one.
+
 ## How we know it’s right
 
 140 automatic tests compare the simulation with known answers: a beam that bends, a shock in a tube, a block that breaks, heat that may not get lost. In the explosion of a ton of fuel on these pages, the energy that went in and came out differs by less than 0.01%.

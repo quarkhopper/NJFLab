@@ -58,6 +58,7 @@ namespace NJFLab.Viewer
         static Label Words(string text, string kind)
         {
             text = Regex.Replace(text, @"\[([^\[\]]+)\]\((https://[^\s()]+)\)", "<link=\"$2\"><color=#2563b0><u>$1</u></color></link>");
+            text = Regex.Replace(text, @"`([^`]+)`", "<color=#8a4b12>$1</color>"); // names of files
             var words = new Label(Regex.Replace(text, @"\*\*(.+?)\*\*", "<b>$1</b>"));
             words.AddToClassList(kind);
             words.RegisterCallback<PointerUpLinkTagEvent>(e => { if (e.linkID.StartsWith("https://", StringComparison.Ordinal)) Application.OpenURL(e.linkID); });

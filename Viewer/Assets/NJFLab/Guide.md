@@ -92,3 +92,9 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs,
 - Only one Porkshop can be open. If you start it again, you get the window that's already there.
 - Your project saves automatically, and so does each finished film. Export only puts a copy somewhere else.
 - **File > Save still** saves the moment you're looking at as a picture, as large as the film. **File > Show in folder** opens the folder where it is.
+
+# When something goes wrong
+- **Help > Export crash report** makes one zip file that you can send however you like. Porkshop never sends anything by itself.
+- In it are the logs, your PC's processor and graphics card, the settings of the open scene, and what Windows saved of the last crash. Your models, photos, films, notes and the key of the agent stay out of it.
+- Your user folder and the name of your PC are taken out of all the text. What Windows saved of a crash (`crash.dmp`) is a bit of memory and can't be cleaned like that, so only send it to somebody you trust.
+- Did it crash? Start Porkshop again and open the same project before you export, so its settings go along.

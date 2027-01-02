@@ -435,6 +435,7 @@ namespace NJFLab.Viewer
             {
                 Item(m, "Guide\tF1", true, () => Over(guide));
                 Item(m, "How it makes an explosion", true, () => { Works(); Over(works); });
+                Item(m, "Export crash report...", true, () => app.ExportReport());
             });
         }
 
