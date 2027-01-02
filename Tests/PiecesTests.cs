@@ -243,6 +243,36 @@ public class PiecesTests
         Assert.Equal(goes, p.Away(0) > 0.01);
     }
 
+    /// <summary>An arm that hangs on its elbow swings down like a pendulum, stays on, and loses no energy that isn't counted.</summary>
+    [Fact]
+    public void ALimbSwingsOnItsJoint()
+    {
+        var p = new Pieces(Card, 0.1);
+        Vec3 elbow = new(0.05, 3, 0);
+        p.Add(new(0, 3, 0), new(0, 0, 1), Stuff.Of("Pork"), 0.01, true);
+        for (int n = 1; n < 4; n++) p.Add(new(0.1 * n, 3, 0), new(0, 0, 1), Stuff.Of("Pork"), 0.01, false);
+        for (int n = 0; n < 4; n++) p.Limb(n, n == 0 ? 1 : 2, n == 0 ? 0 : 1);
+        p.Hang(0, 1, elbow, 1, 0.1);
+        p.Join(1, 2);
+        p.Join(2, 3);
+        p.Stand();
+        p.AddLoad(3, new(0, -300, 0));
+        p.SendLoad();
+        p.Advance(0.1);
+        p.ClearLoad();
+        p.SendLoad();
+        double lowest = 3, longest = 0;
+        for (double t = 0.11; t < 0.6; t += 0.01)
+        {
+            p.Advance(t);
+            p.Fetch();
+            Vec3 at = p.Place(3) + p.Moved(3) - elbow;
+            (lowest, longest) = (Math.Min(lowest, at.Y), Math.Max(longest, Math.Abs(Math.Sqrt(Vec3.Dot(at, at)) - 0.25)));
+        }
+        double went = p.Pushed + p.Fell, has = p.Moving + p.StretchedMore + p.Cracked + p.Faded;
+        Assert.True(lowest < -0.24 && longest < 0.01 && Math.Abs(went - has) < 0.03 * went, $"lowest {lowest:0.000} m, {longest:0.0000} m longer, went {went:0.000} J, has {has:0.000} J");
+    }
+
     /// <summary>A roof that falls flat squeezes the air out from under it: out of the sides has to come what it sweeps, less what leaks through.</summary>
     [Theory, InlineData(0.5), InlineData(0.25)]
     public void AFallingRoofBlowsTheAirOut(double cell)

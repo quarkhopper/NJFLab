@@ -26,11 +26,11 @@ public sealed record Hot(double Carries, double Holds, double Dust = 0, double B
 }
 
 /// <summary>
-/// Pieces that get hot. Each side of a piece has four layers, and the thinnest is as thick as heat gets in 10 ms. The light of the fire and the wind heat
+/// Pieces that get hot. Each side of a piece has four layers, and so do the edges where it broke off, and the thinnest is as thick as heat gets in 10 ms. The light of the fire and the wind heat
 /// it, and it glows itself. What can burn stays at the temperature where it turns to gas, and the rest of the heat makes gas. That gas goes to the air next to it, as
 /// much of our fuel as gives the same heat, and burns there by the same laws as the rest of the fire. What's left is char, and that keeps heat out. So a
 /// wall only goes on burning as long as the fire next to it is hot enough, and nothing says when that is.
-/// Given up: a piece doesn't get lighter or weaker when it burns, edges where it broke don't burn, and pieces don't shade or warm each other.
+/// Given up: a piece doesn't get lighter or weaker when it burns, all of its edges are equally hot, and pieces don't shade or warm each other.
 /// </summary>
 public sealed partial class Pieces
 {
@@ -38,7 +38,7 @@ public sealed partial class Pieces
 
     [StructLayout(LayoutKind.Sequential)] struct Burns { public float Carries, Holds, First, Boils, Takes, Fuels, Smokes, Chars; }
     [StructLayout(LayoutKind.Sequential)]
-    struct Warm { public Four Front, Back; public float SkinA, SkinB, GoneA, GoneB, Took, TookAir, Gas, Smoke, Fine, Coarse; }
+    struct Warm { public Four Front, Back, Edge; public float SkinA, SkinB, GoneA, GoneB, Took, TookAir, Gas, Smoke, Fine, Coarse, SkinE, GoneE, Bare, Unused; }
 
     Graphics.List? warmList, burnList, meals;
     Warm[] warm = [];
@@ -104,6 +104,35 @@ public sealed partial class Pieces
         g.Fetch<Warm>(warmList!, warm);
     }
 
+    /// <summary>More of the edge of a piece is open to the air (m2). The new part is still cold.</summary>
+    static void Bare(ref Warm w, double area)
+    {
+        if (area <= w.Bare) return;
+        float had = w.Bare / (float)area;
+        w.Edge = new() { X = w.Edge.X * had, Y = w.Edge.Y * had, Z = w.Edge.Z * had, W = w.Edge.W * had };
+        (w.SkinE, w.GoneE, w.Bare) = (w.SkinE * had, w.GoneE * had, (float)area);
+    }
+    /// <summary>For tests: opens this much edge (m2) of each piece.</summary>
+    public void Bare(double area) { for (int n = 0; n < Count; n++) Bare(ref warm[n], area); g.Send<Warm>(warmList!, warm); }
+
+    /// <summary>Fire gets to an edge once what was there is half a thickness out of the way. Says if anything changed.</summary>
+    bool Bare()
+    {
+        if (warmList == null) return false;
+        var areas = new Dictionary<int, double>();
+        for (int j = 0; j < joints.Count; j++)
+        {
+            var (a, b) = (joints[j].A, joints[j].B);
+            if (cracks[j].Gone == 0) continue;
+            bool Open(int p, int other) => !split[p] && (split[other] || Length(pieces[p].Far.Vec - pieces[other].Far.Vec) > Thick(p) / 2);
+            if (Open(a, b)) areas[a] = areas.GetValueOrDefault(a) + 4 * joints[j].Area;
+            if (Open(b, a)) areas[b] = areas.GetValueOrDefault(b) + 4 * joints[j].Area;
+        }
+        bool any = false;
+        foreach (var (n, area) in areas) if (area > 1.001 * warm[n].Bare) { Bare(ref warm[n], area); any = true; }
+        return any;
+    }
+
     public void FetchHeat() { if (warmList != null && Count > 0) g.Fetch<Warm>(warmList, warm); }
 
     // What follows is as it was at the last FetchHeat
@@ -116,16 +145,17 @@ public sealed partial class Pieces
     /// <summary>What came off, in kg: as fuel that gives the same heat, and as smoke.</summary>
     public (double Fuel, double Smoke) GaveOff => (warm.Sum(w => (double)w.Gas), warm.Sum(w => (double)w.Smoke));
     /// <summary>The part of all pieces that gave off gas.</summary>
-    public double CaughtFire => Count == 0 || warm.Length == 0 ? 0 : (double)Enumerable.Range(0, Count).Count(n => !split[n] && warm[n].GoneA + warm[n].GoneB > 0) / split.Count(s => !s);
-    public double Hottest => warm.Length == 0 ? 288.15 : 288.15 + warm.Max(w => Math.Max(w.SkinA, w.SkinB));
+    public double CaughtFire => Count == 0 || warm.Length == 0 ? 0 : (double)Enumerable.Range(0, Count).Count(n => !split[n] && warm[n].GoneA + warm[n].GoneB + warm[n].GoneE > 0) / split.Count(s => !s);
+    public double Hottest => warm.Length == 0 ? 288.15 : 288.15 + warm.Max(w => Math.Max(w.SkinE, Math.Max(w.SkinA, w.SkinB)));
 
-    /// <summary>For the picture: how hot each piece is (K) and how much gas came off (kg/m2), at its hottest side.</summary>
+    /// <summary>For the picture: how hot each piece is (K) and how much gas came off (kg/m2), at its hottest side, and then the same for its broken edges.</summary>
     public float[]? Burnt()
     {
         if (warmList == null) return null;
         FetchHeat();
-        var all = new float[2 * Count];
-        for (int n = 0; n < Count; n++) (all[2 * n], all[2 * n + 1]) = (288.15f + Math.Max(warm[n].SkinA, warm[n].SkinB), Math.Max(warm[n].GoneA, warm[n].GoneB));
+        var all = new float[4 * Count];
+        for (int n = 0; n < Count; n++)
+            (all[4 * n], all[4 * n + 1], all[4 * n + 2], all[4 * n + 3]) = (288.15f + Math.Max(warm[n].SkinA, warm[n].SkinB), Math.Max(warm[n].GoneA, warm[n].GoneB), 288.15f + warm[n].SkinE, warm[n].GoneE);
         return all;
     }
 

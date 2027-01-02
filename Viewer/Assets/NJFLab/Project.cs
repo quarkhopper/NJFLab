@@ -5,6 +5,10 @@ using UnityEngine;
 
 namespace NJFLab.Viewer
 {
+    /// <summary>How strong it is where two parts of a model meet, in % of what's normal. The parts count from 0.</summary>
+    [Serializable]
+    public sealed class Seam { public int a, b; public float strength = 100; }
+
     /// <summary>Something in the scene. PlacedScene.cs in the simulator says what the numbers mean.</summary>
     [Serializable]
     public sealed class Thing
@@ -15,6 +19,14 @@ namespace NJFLab.Viewer
         public float delay;
         /// <summary>For a model: how well it's fixed to the ground in %. Below 0 it goes by what it is: 1 for characters, and 100 for the rest.</summary>
         public float grip = -1;
+        /// <summary>For a model: how strong it is where its panels, walls and materials meet, in % of what's normal, and the seams between two parts that have a strength of their own.</summary>
+        public float seams = 100;
+        public List<Seam> links = new();
+        public void SetSeam(int a, int b, float? strength)
+        {
+            links.RemoveAll(l => l.a == a && l.b == b || l.a == b && l.b == a);
+            if (strength is { } to) links.Add(new Seam { a = a, b = b, strength = to });
+        }
         /// <summary>For a light: how far away it can be (m) and still light up something white completely, and its color. A tint of 0 is white.</summary>
         public float reach = 10, hue = 30, tint = 0.3f;
         /// <summary>For a model: its file in the folder models of the project, and what each part is made of if that isn't what was guessed.</summary>
@@ -34,7 +46,7 @@ namespace NJFLab.Viewer
         public Vector3 Shines { get { var c = Color.HSVToRGB(Mathf.Repeat(hue / 360, 1), Mathf.Clamp01(tint), 1).linear; return new Vector3(c.r, c.g, c.b) * (reach * reach); } }
         /// <summary>How large the ball of fuel is before it's thrown out (m).</summary>
         public float Radius => 0.3f * Mathf.Pow(Mathf.Max(fuel, 0) / 10, 1 / 3f);
-        public Thing Copy() { var made = (Thing)MemberwiseClone(); made.stuffs = (string[])stuffs.Clone(); return made; }
+        public Thing Copy() { var made = (Thing)MemberwiseClone(); made.stuffs = (string[])stuffs.Clone(); made.links = links.Select(l => new Seam { a = l.a, b = l.b, strength = l.strength }).ToList(); return made; }
     }
 
     /// <summary>Everything that's needed to make a film: what's in the scene, how it's calculated, how it looks and how long it is.</summary>

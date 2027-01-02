@@ -3,8 +3,9 @@
 
 struct Burns { float Carries, Holds, First, Boils, Takes, Fuels, Smokes, Chars; }; // W/mK, J/m3K, m, K above cold, J for each kg of gas, kg of our fuel for each kg of gas, the part that's smoke, and how well char insulates (m2K/W for each kg/m2 of gas that's gone)
 // Front is the side that Normal points to. Four layers, each 4 times thicker than the one before, in K above cold. Gone: gas that came off (kg/m2).
+// Edge is all around it, where it broke off, and Bare how much of that is open to the air (m2)
 // Took: heat from the wind (J), and that again as the air counts it when sound is slowed down. Fuel and smoke (kg) that it gave. Dust (kg) is still on it
-struct Warm { float4 Front, Back; float2 Skin, Gone, Took; float Gas, Smoke, Fine, Coarse; };
+struct Warm { float4 Front, Back, Edge; float2 Skin, Gone, Took; float Gas, Smoke, Fine, Coarse, SkinE, GoneE, Bare, Unused; };
 
 StructuredBuffer<uint> Lit : register(t6);      // three for each cell: how much light comes in along x, y and z, from both ways
 StructuredBuffer<Burns> BurnList : register(t7);
@@ -97,20 +98,29 @@ void Cook(uint id : SV_DispatchThreadID)
         }
     }
     float2 light = float2(Lamp, 0);
+    float around = 0; // on an edge that can point any way along the wall, on average
     if (mine >= 0) [unroll] for (int axis = 0; axis < 3; axis++)
     {
         uint both = Lit[3 * mine + axis];
         float down = f16tof32(both) * Hundred, up = f16tof32(both >> 16) * Hundred, n = normal[axis];
         light += abs(n) * (n > 0 ? float2(down, up) : float2(up, down));
+        around += sqrt(max(0, 1 - n * n)) * (down + up) / 3.14159265;
     }
     Warm w = Warms3[id];
     float area = me.Size * me.Size;
     float2 a = Breath(front, speed), c = Breath(back, speed);
     float2 one = Side(w.Front, w.Skin.x, w.Gone.x, b, light.x, a.y, a.x, Lasts) * area, two = Side(w.Back, w.Skin.y, w.Gone.y, b, light.y, c.y, c.x, Lasts) * area;
-    w.Took += (one.x + two.x) * float2(1, 1 / AirSlow);
+    int beside = front >= 0 ? front : back;
+    float2 three = 0;
+    if (w.Bare > 0)
+    {
+        float2 e = Breath(beside, speed);
+        three = Side(w.Edge, w.SkinE, w.GoneE, b, around, e.y, e.x, Lasts) * w.Bare;
+    }
+    w.Took += (one.x + two.x + three.x) * float2(1, 1 / AirSlow);
     float part = Burning * (1 - b.Smokes) * b.Fuels, smokes = Burning * b.Smokes;
-    w.Gas += (one.y + two.y) * part;
-    w.Smoke += (one.y + two.y) * smokes;
+    w.Gas += (one.y + two.y + three.y) * part;
+    w.Smoke += (one.y + two.y + three.y) * smokes;
     float2 dust = float2(w.Fine, w.Coarse);
     if (front >= 0 || back >= 0)
     {
@@ -119,6 +129,7 @@ void Cook(uint id : SV_DispatchThreadID)
     }
     Feed(front, one.x, one.y * part, one.y * smokes, 0);
     Feed(back, two.x, two.y * part, two.y * smokes, 0);
+    Feed(beside, three.x, three.y * part, three.y * smokes, 0);
     Warms3[id] = w;
 }
 

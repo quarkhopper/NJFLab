@@ -53,7 +53,7 @@ namespace NJFLab.Viewer
         /// <param name="frame">Which frame it is, because what split before it has shards of its own.</param>
         /// <param name="paint">The material of a part of a model.</param>
         /// <param name="colors">A color for each piece, if the material shows them.</param>
-        /// <param name="burnt">FrameFile.Burnt. Charring goes in u and heat in v, and the strips of Scorch say what that looks like.</param>
+        /// <param name="burnt">FrameFile.Burnt: two numbers for the sides of each piece, and two for its broken edges, that older runs don't have. Charring goes in u and heat in v, and the strips of Scorch say what that looks like.</param>
         public void Show(Transform under, int frame, float[] moved, System.Func<int, int, Material> paint, Color[] colors = null, float[] burnt = null)
         {
             for (; read <= frame; read++)
@@ -122,10 +122,15 @@ namespace NJFLab.Viewer
                 if (burnt != null)
                 {
                     l.scorch ??= new Vector2[l.points.Length];
+                    int each = count > 0 && burnt.Length >= 4 * count ? 4 : 2;
                     System.Threading.Tasks.Parallel.For(0, l.points.Length, i =>
                     {
                         int p = l.piece[i];
-                        l.scorch[i] = p < 0 || 2 * p + 1 >= burnt.Length ? Vector2.zero : Scorch.At(l.points[i], burnt[2 * p], burnt[2 * p + 1]);
+                        if (p < 0 || each * (p + 1) > burnt.Length) { l.scorch[i] = Vector2.zero; return; }
+                        float hot = burnt[each * p], gone = burnt[each * p + 1];
+                        // What only shows once it broke is the back and the edges
+                        if (each == 4 && i >= l.surface) (hot, gone) = (Mathf.Max(hot, burnt[4 * p + 2]), Mathf.Max(gone, burnt[4 * p + 3]));
+                        l.scorch[i] = Scorch.At(l.points[i], hot, gone);
                     });
                     l.mesh.SetUVs(0, l.scorch);
                 }

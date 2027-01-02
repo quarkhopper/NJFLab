@@ -18,6 +18,11 @@ public sealed class Model
     /// <summary>Which part each triangle belongs to.</summary>
     public int[] Of = [];
     public Part[] Parts = [];
+    /// <summary>A bone that can bend at its start, from the skeleton of a character. Up is the one that it hangs on, or -1.</summary>
+    public sealed record Bone(string Name, int Up, Vector3 At);
+    public Bone[] Bones = [];
+    /// <summary>Which bone each triangle goes along with, or -1. Empty without bones.</summary>
+    public int[] BoneOf = [];
     public Vector3 Size;
     /// <summary>How high it probably is in reality (m), or 0 if nothing in it says so.</summary>
     public float RealHeight;
@@ -41,6 +46,11 @@ public sealed class Model
         var slots = new List<(string Name, Vector3 Color)>();
         // A character has bones. Then the clothes are often shapes of their own, so their names say more than those of the materials
         bool bones = objects.All("Model").Any(m => m.Text(2) == "LimbNode");
+        var children = links.ToLookup(l => l.Parent, l => l.Child);
+        var ups = links.Where(l => byId.TryGetValue(l.Child, out var c) && c.Name == "Model" && byId.TryGetValue(l.Parent, out var p) && p.Name == "Model").GroupBy(l => l.Child).ToDictionary(g => g.Key, g => g.First().Parent);
+        long[] bends = [.. objects.All("Model").Where(m => m.Text(2) == "LimbNode" && Bends(m.Text(1).Split('\0')[0])).Select(m => m.Id())];
+        int BoneAt(long id) { for (int n = 0; n < 1000; n++) { int b = Array.IndexOf(bends, id); if (b >= 0 || !ups.TryGetValue(id, out id)) return b; } return -1; }
+        var boneOfPoint = new List<int>();
         foreach (var shape in objects.All("Geometry").Where(g => g.Text(2) == "Mesh"))
             foreach (long id in links.Where(l => l.Child == shape.Id() && byId.TryGetValue(l.Parent, out var p) && p.Name == "Model").Select(l => l.Parent))
             {
@@ -56,6 +66,7 @@ public sealed class Model
                     // Unity counts z the other way around, and without this the model would be a mirror image
                     points.Add(zUp ? new(p.X, p.Z, p.Y) : new(p.X, p.Y, -p.Z));
                 }
+                boneOfPoint.AddRange(Skinned(shape.Id(), many));
                 for (int i = 0; i < faces.Length; i++)
                 {
                     if (faces[i] >= 0) continue;
@@ -76,9 +87,39 @@ public sealed class Model
         if (!float.IsFinite((high - low).LengthSquared()) || (high - low).Length() == 0) throw new InvalidDataException("This model has no size");
         Vector3 zero = new((low.X + high.X) / 2, low.Y, (low.Z + high.Z) / 2);
         var model = new Model { Points = [.. points.Select(p => p - zero)], Corners = [.. corners], Of = [.. of], Size = high - low };
+        if (bends.Length > 0 && boneOfPoint.Any(b => b >= 0))
+        {
+            model.Bones = [.. bends.Select(b => new Bone(byId[b].Text(1).Split('\0')[0], ups.TryGetValue(b, out long over) ? BoneAt(over) : -1, Start(b) - zero))];
+            model.BoneOf = [.. Enumerable.Range(0, of.Count).Select(t => { int a = boneOfPoint[corners[3 * t]], b = boneOfPoint[corners[3 * t + 1]], c = boneOfPoint[corners[3 * t + 2]]; return b == c ? b : a; })];
+        }
         Profile.Fill(model, slots, bones);
         return model;
 
+        // Which bone each point goes along with most. What doesn't bend by itself, like a finger, counts for the one it hangs on
+        int[] Skinned(long shape, int many)
+        {
+            var best = new int[many];
+            Array.Fill(best, -1);
+            if (bends.Length == 0) return best;
+            var all = new Dictionary<(int Point, int Bone), double>();
+            foreach (long cluster in children[shape].Where(c => byId.TryGetValue(c, out var s) && s.Name == "Deformer").SelectMany(c => children[c]).Where(c => byId.TryGetValue(c, out var s) && s.Name == "Deformer"))
+            {
+                int bone = children[cluster].Where(c => byId.TryGetValue(c, out var b) && b.Name == "Model").Select(BoneAt).DefaultIfEmpty(-1).First();
+                int[] which = byId[cluster]["Indexes"]?.Ints ?? [];
+                double[] weights = byId[cluster]["Weights"]?.Doubles ?? [];
+                if (bone >= 0) for (int n = 0; n < Math.Min(which.Length, weights.Length); n++) all[(which[n], bone)] = all.GetValueOrDefault((which[n], bone)) + weights[n];
+            }
+            var most = new double[many];
+            foreach (var ((point, bone), weight) in all) if (point >= 0 && point < many && weight > most[point]) (most[point], best[point]) = (weight, bone);
+            return best;
+        }
+        Vector3 Start(long bone)
+        {
+            Matrix4x4 place = Place(byId[bone], false);
+            for (int n = 0; n < 1000 && ups.TryGetValue(bone, out bone); n++) place *= Place(byId[bone], false);
+            var p = Vector3.Transform(Vector3.Zero, place) * unit;
+            return zUp ? new(p.X, p.Z, p.Y) : new(p.X, p.Y, -p.Z);
+        }
         int Slot(FbxNode? material, long shape)
         {
             var has = Settings(material);
@@ -88,6 +129,15 @@ public sealed class Model
             if (!slots.Contains(slot)) slots.Add(slot);
             return slots.IndexOf(slot);
         }
+    }
+
+    // By the usual names of a skeleton. The rest of it, like fingers, hair and bones that only help with the shape, goes along with what it hangs on
+    static readonly string[] bending = ["hip", "hips", "pelvis", "spine", "chest", "neck", "head", "elbow", "wrist", "thigh", "knee", "shin", "calf", "ankle"], ends = ["arm", "leg", "hand", "foot"];
+    static readonly string[] helping = ["twist", "roll", "finger", "thumb", "index", "middle", "ring", "little", "pinky", "toe", "toes", "hair", "ear", "ears", "end", "ik", "target", "pole", "jiggle", "helper", "tip", "preserve"];
+    static bool Bends(string name)
+    {
+        string[] words = [.. System.Text.RegularExpressions.Regex.Matches(name, "[A-Z]?[a-z]+|[A-Z]+(?![a-z])").Select(m => m.Value.ToLowerInvariant())];
+        return !words.Any(helping.Contains) && words.Any(w => bending.Contains(w) || ends.Any(w.EndsWith));
     }
 
     static Dictionary<string, double[]> Settings(FbxNode? of) =>
@@ -140,7 +190,7 @@ public sealed class Model
     /// </summary>
     /// <param name="place">Where a point of the model is, in meters from the corner of the cells.</param>
     /// <param name="has">Which parts are there.</param>
-    /// <param name="found">Hears of each place where it crosses a line: the cell, the part, how much of the surface that stands for (m2), which way it
+    /// <param name="found">Hears of each place where it crosses a line: the cell, the triangle, how much of the surface that stands for (m2), which way it
     /// faces, and where it is. All of them together are the whole surface, at any angle.</param>
     public void Mark(bool[] cells, int wide, int high, int deep, double cell, Func<Vector3, Vec3> place, Func<int, bool> has, Action<int, int, double, Vec3, Vec3>? found = null)
     {
@@ -172,7 +222,7 @@ public sealed class Model
                         if (n < 0 || n >= size[axis]) continue;
                         int at1 = n * stride[axis] + i * stride[u] + j * stride[v];
                         cells[at1] = true;
-                        found?.Invoke(at1, Of[t], faces * cell * cell, normal, (new Vec3(a[0], a[1], a[2]) + e * p + f * q) * cell);
+                        found?.Invoke(at1, t, faces * cell * cell, normal, (new Vec3(a[0], a[1], a[2]) + e * p + f * q) * cell);
                     }
             }
         }
@@ -190,6 +240,10 @@ public sealed class Model
         foreach (int c in Corners) to.Write(c);
         foreach (int o in Of) to.Write(o);
         foreach (var p in Parts) { to.Write(p.Name); to.Write(p.R); to.Write(p.G); to.Write(p.B); to.Write(p.Stuff); to.Write(p.Area); to.Write(p.Pieces); }
+        // Only the simulator needs this, and older files don't have it
+        to.Write(Bones.Length);
+        foreach (var b in Bones) { to.Write(b.Name); to.Write(b.Up); to.Write(b.At.X); to.Write(b.At.Y); to.Write(b.At.Z); }
+        foreach (int b in BoneOf) to.Write(b);
     }
 
     public static Model Load(string file)
@@ -202,6 +256,11 @@ public sealed class Model
         for (int n = 0; n < m.Corners.Length; n++) m.Corners[n] = from.ReadInt32();
         for (int n = 0; n < triangles; n++) m.Of[n] = from.ReadInt32();
         for (int n = 0; n < parts; n++) m.Parts[n] = new(from.ReadString(), from.ReadSingle(), from.ReadSingle(), from.ReadSingle(), from.ReadString(), from.ReadSingle(), from.ReadInt32());
+        if (from.BaseStream.Position == from.BaseStream.Length) return m;
+        m.Bones = new Bone[from.ReadInt32()];
+        for (int n = 0; n < m.Bones.Length; n++) m.Bones[n] = new(from.ReadString(), from.ReadInt32(), new(from.ReadSingle(), from.ReadSingle(), from.ReadSingle()));
+        m.BoneOf = new int[m.Bones.Length == 0 ? 0 : triangles];
+        for (int n = 0; n < m.BoneOf.Length; n++) m.BoneOf[n] = from.ReadInt32();
         return m;
     }
 }

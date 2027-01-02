@@ -34,16 +34,17 @@ public sealed record Shards(int First, float[] Pieces, List<(int Model, int Part
 /// </summary>
 public sealed class Breaking
 {
-    sealed class Wall { public double Area, X, Y, Z, Nx, Ny, Nz; public int Model, Part; public Stuff Of = null!; public int Piece = -1; }
+    sealed class Wall { public double Area, X, Y, Z, Nx, Ny, Nz; public int Model, Part; public Stuff Of = null!; public int Piece = -1, Bone = -1; public Dictionary<int, double>? Bones; }
 
+    static readonly Stuff Dressed = Stuff.Of("Pork") with { Name = "Cloth" };
     readonly Air air;
     readonly Vec3 zero;
     readonly double cell;
     readonly int[] size, stride;
     readonly SortedDictionary<int, Wall> walls = [];
-    readonly List<(Model Model, Func<Vector3, Vec3> Place, Func<int, string> StuffOf, double Grip)> models = [];
+    readonly List<(Model Model, Func<Vector3, Vec3> Place, Func<int, string> StuffOf, double Grip, double Seams, Seam[] Links)> models = [];
     // How much stronger a panel is inside than where it's fixed to the next one, and how much more energy it takes to crack. Assumptions
-    const double Inside = 4, Tougher = 10;
+    const double Inside = 4, Tougher = 10, Bones = 6, Muscles = 0.1; // Bones is how much stronger a limb is than where it bends, and the last one is how strong a limb is held straight, compared with how hard it is to tear off. An assumption
     Pieces pieces = null!;
     int[] cells = [];               // of each piece
     bool[] open = [];               // it's out of the way, and its cell is open
@@ -61,6 +62,8 @@ public sealed class Breaking
     public double Freed { get; private set; }
     public Pieces Pieces => pieces;
     public int Opened => open.Count(o => o);
+    /// <summary>The part of a material that's gone from its place, from 0 to 1, or nothing if there isn't any.</summary>
+    public double? Gone(string stuff) => walls.Values.Where(w => w.Of.Name == stuff).Select(w => open[w.Piece] ? 1.0 : 0).DefaultIfEmpty(double.NaN).Average() is var g && double.IsNaN(g) ? null : g;
     public int[] Cells => [.. walls.Keys];
 
     /// <param name="zero">Where the middle of the scene is, from the corner of the air.</param>
@@ -73,23 +76,34 @@ public sealed class Breaking
 
     /// <param name="place">Where a point of the model is, in meters from the corner of the cells.</param>
     /// <param name="grip">How well it's fixed to the ground in %. 100 never lets go, and 1 lets go at 10 kPa. Below 0 it's 1 for characters, and 100 for the rest.</param>
-    public void Add(Model model, Func<Vector3, Vec3> place, Func<int, string> stuffOf, double grip = -1)
+    /// <param name="seams">How strong it is where panels, walls and materials meet, in % of what's normal.</param>
+    /// <param name="links">Seams between two parts that have a strength of their own.</param>
+    public void Add(Model model, Func<Vector3, Vec3> place, Func<int, string> stuffOf, double grip = -1, double seams = 100, Seam[]? links = null)
     {
         int mine = models.Count;
         if (grip < 0) grip = Enumerable.Range(0, model.Parts.Length).Any(p => stuffOf(p) == "Pork") ? 1 : 100;
-        models.Add((model, place, stuffOf, grip));
+        models.Add((model, place, stuffOf, grip, seams, links ?? []));
         var made = new Dictionary<int, Wall>();
-        model.Mark(new bool[size[0] * size[1] * size[2]], size[0], size[1], size[2], cell, place, n => stuffOf(n) != Profile.Open, (n, part, area, normal, at) =>
+        model.Mark(new bool[size[0] * size[1] * size[2]], size[0], size[1], size[2], cell, place, n => stuffOf(n) != Profile.Open, (n, triangle, area, normal, at) =>
         {
+            int part = model.Of[triangle];
             var of = Stuff.Of(stuffOf(part));
             if (!made.TryGetValue(n, out var w)) made[n] = w = new() { Model = mine, Part = part, Of = of };
             // Models often have a pane on a wall that goes on behind it. Glass is only there where a wall is open, so the glass counts
             bool glass = of.Name == Profile.Glass, had = w.Of.Name == Profile.Glass;
             if (glass && !had || glass == had && of.Strength * of.Thick > w.Of.Strength * w.Of.Thick) (w.Of, w.Part) = (of, part);
+            if (model.Bones.Length > 0 && model.BoneOf[triangle] is >= 0 and var bone) { w.Bones ??= []; w.Bones[bone] = w.Bones.GetValueOrDefault(bone) + area; }
             double side = w.Nx * normal.X + w.Ny * normal.Y + w.Nz * normal.Z < 0 ? -area : area;
             (w.Nx, w.Ny, w.Nz) = (w.Nx + side * normal.X, w.Ny + side * normal.Y, w.Nz + side * normal.Z);
             (w.X, w.Y, w.Z, w.Area) = (w.X + area * at.X, w.Y + area * at.Y, w.Z + area * at.Z, w.Area + area);
         });
+        foreach (var w in made.Values)
+        {
+            if (w.Bones == null) continue;
+            w.Bone = w.Bones.MaxBy(b => b.Value).Key;
+            // There's a body in the clothes, also where whoever made them left it out. They still burn like cloth
+            if (w.Of.Name == "Cloth") w.Of = Dressed;
+        }
         // The same for a wall one cell further in
         foreach (var (n, w) in made.Where(m => m.Value.Of.Name == Profile.Glass).ToList())
         {
@@ -136,6 +150,19 @@ public sealed class Breaking
                     }
             }
         }
+        // All of a body hangs together, also where cells of it only touch at a corner
+        foreach (var body in walls.Values.GroupBy(w => w.Model).Where(b => models[b.Key].Model.Bones.Length > 0))
+            for (int n = 0; n < 1000; n++)
+            {
+                int[] of = pieces.Clusters();
+                var groups = body.GroupBy(w => of[w.Piece]).OrderByDescending(g => g.Count()).ToList();
+                if (groups.Count == 1) break;
+                var (loose, rest) = (from a in groups[^1] from b in groups.SkipLast(1).SelectMany(g => g) select (a, b)).MinBy(p => { Vec3 way = pieces.Place(p.a.Piece) - pieces.Place(p.b.Piece); return Vec3.Dot(way, way); });
+                int had = pieces.Joined;
+                Join(loose, rest);
+                if (pieces.Joined == had) pieces.Join(loose.Piece, rest.Piece);
+            }
+        foreach (var w in walls.Values) if (w.Bone >= 0) pieces.Limb(w.Piece, 1000 * w.Model + w.Bone + 1, models[w.Model].Model.Bones[w.Bone].Up is >= 0 and var up ? 1000 * w.Model + up + 1 : 0);
         pieces.Stand();
         for (int m = 0; m < models.Count; m++) if (models[m].Grip < 100) pieces.Loosen(walls.Values.Where(w => w.Model == m).Select(w => w.Piece), models[m].Grip * 1e4);
         open = new bool[pieces.Count];
@@ -144,7 +171,25 @@ public sealed class Breaking
         void Join(Wall a, Wall b)
         {
             bool one = a.Of == b.Of && a.Of.Panel > 0 && a.Model == b.Model && Math.Abs(Vec3.Dot(pieces.Normal(a.Piece), pieces.Normal(b.Piece))) > 0.7 && Panel(a) == Panel(b);
-            pieces.Join(a.Piece, b.Piece, strength((pieces.Place(a.Piece) + pieces.Place(b.Piece)) * 0.5) * (one ? Inside : 1), one ? Tougher : 1);
+            // Only where things are fixed to each other, so not inside of a panel or of one wall without panels
+            var how = models[a.Model];
+            var link = a.Model == b.Model ? how.Links.LastOrDefault(l => l.A == a.Part && l.B == b.Part || l.A == b.Part && l.B == a.Part) : null;
+            double here = strength((pieces.Place(a.Piece) + pieces.Place(b.Piece)) * 0.5);
+            if (a.Model == b.Model && a.Bone != b.Bone && a.Bone >= 0 && b.Bone >= 0)
+            {
+                // The muscles hold until something is stronger, and then it hangs on the bone and bends there. Two legs next to each other don't hang together
+                var bones = how.Model.Bones;
+                int bends = Under(a.Bone, b.Bone) is >= 0 and var x ? x : Under(b.Bone, a.Bone);
+                if (bends < 0) return;
+                pieces.Hang(a.Piece, b.Piece, how.Place(bones[bends].At) - zero, here, Muscles, a.Model);
+                return;
+
+                // The last bone on the way up from one to the other
+                int Under(int low, int high) { for (int n = low; n >= 0; n = bones[n].Up) if (bones[n].Up == high) return n; return -1; }
+            }
+            if (a.Model == b.Model && a.Bone >= 0 && a.Bone == b.Bone) here *= Bones;
+            double held = one || a.Of == b.Of && a.Of.Panel == 0 && a.Part == b.Part ? 1 : (link?.Strength ?? how.Seams) / 100;
+            pieces.Join(a.Piece, b.Piece, here * (one ? Inside : 1) * held, (one ? Tougher : 1) * held);
         }
     }
 
@@ -259,7 +304,7 @@ public sealed class Breaking
         var lists = new List<(int, int, int, List<Vector3>, List<int>)>();
         for (int m = 0; m < models.Count; m++)
         {
-            var (model, place, stuffOf, _) = models[m];
+            var (model, place, stuffOf, _, _, _) = models[m];
             int m0 = m;
             Vector3[] at = [.. model.Points.Select(p => { var q = place(p); return new Vector3((float)q.X, (float)q.Y, (float)q.Z); })];
             var done = new (Skin Skin, List<(int Piece, Face Face)> Faces)[model.Of.Length];

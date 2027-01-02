@@ -17,7 +17,7 @@ public sealed record Stuff(string Name, double Stiffness, double Density, double
         new("Brick", 6e9, 1800, 0.6e6, 40, 0.25), new("Concrete", 30e9, 2400, 1e6, 100, 0.2), new("Stone", 10e9, 2200, 0.6e6, 60, 0.35), new("Plaster", 6e9, 1700, 0.4e6, 40, 0.22),
         new("Wood", 3e9, 450, 1.5e6, 2000, 0.1, 2.5, 5), new("Roof tiles", 2e9, 900, 0.5e6, 200, 0.1, 2.5), new("Metal", 200e9, 7800, 200e6, 1e5, 0.005, 3), new("Glass", 70e9, 2500, 3e6, 8, 0.006),
         // For characters. All assumptions: the pieces don't bend, so these are as stiff as if there's a skeleton in there that holds it up
-        new("Pork", 1e8, 1050, 0.5e6, 5000, 0.1), new("Hair", 1e8, 300, 0.3e6, 500, 0.02, 0, 5), new("Cloth", 1e8, 500, 2e6, 3000, 0.004),
+        new("Pork", 1e8, 1050, 0.5e6, 5000, 0.05), new("Hair", 1e8, 300, 0.3e6, 500, 0.02, 0, 5), new("Cloth", 1e8, 500, 2e6, 3000, 0.004),
     ];
     public static Stuff Of(string name) => all.FirstOrDefault(s => s.Name == name) ?? all[0];
 }
@@ -53,8 +53,8 @@ public sealed partial class Pieces(Graphics g, double size)
     struct Three(Vec3 a) { public float X = (float)a.X, Y = (float)a.Y, Z = (float)a.Z; public readonly Vec3 Vec => new(X, Y, Z); }
     [StructLayout(LayoutKind.Sequential)] struct Four { public float X, Y, Z, W; }
     [StructLayout(LayoutKind.Sequential)] struct Piece { public Three Far, Rest; public Four Turn; public Three Speed, Spin; }
-    [StructLayout(LayoutKind.Sequential)] struct About { public Three Place, Sunk, Normal; public float Mass, Inertia, Thick, Size; public int Held, First, Last; public float Grip; }
-    [StructLayout(LayoutKind.Sequential)] struct Joint { public int A, B; public Three Way, Arm, Up, Side; public float Area, Stiff, Slips, First, Last, Apart, Damp; }
+    [StructLayout(LayoutKind.Sequential)] struct About { public Three Place, Sunk, Normal; public float Mass, Inertia, Thick, Size; public int Held, First, Last; public float Grip; public int Limb, LimbUp; public float Floor; }
+    [StructLayout(LayoutKind.Sequential)] struct Joint { public int A, B; public Three Way, Arm, Up, Side; public float Area, Stiff, Slips, First, Last, Apart, Damp; public Three Pivot; public float Rubs; public int Limp; }
     [StructLayout(LayoutKind.Sequential)] struct Crack { public Four Opened, Later; public float Energy, Faded, Holds, Rate, Load; public int Gone; }
     [StructLayout(LayoutKind.Sequential)] struct Pulls { public Three Push, TurnA, TurnB; }
     [StructLayout(LayoutKind.Sequential)] struct Hits { public Three Push, Turn; public float Fast; }
@@ -135,6 +135,8 @@ public sealed partial class Pieces(Graphics g, double size)
         return at.Count - 1;
     }
 
+    public int Joined => joints.Count;
+
     /// <summary>Two pieces next to each other.</summary>
     /// <param name="strength">How strong it is there, compared with the material, and the same for the energy that a crack takes.</param>
     public void Join(int a, int b, double strength = 1, double energy = 1)
@@ -159,6 +161,42 @@ public sealed partial class Pieces(Graphics g, double size)
             Area = (float)(size * thick / 4), Stiff = (float)stiff, Slips = (float)(0.4 * stiff), First = (float)first, Last = (float)opening, Apart = (float)(Math.Min(size, thick) / 2),
         });
     }
+
+    /// <summary>Two pieces of a body that hang together at a place where it bends, like an elbow: they can turn any way around it, and it tears like the rest.
+    /// Until something is stronger, the muscles hold it as it is.</summary>
+    /// <param name="muscles">How strong those are, compared with how hard it is to tear off.</param>
+    /// <param name="body">Whose muscles they are. Once some of them give way, all of that body goes limp.</param>
+    public void Hang(int a, int b, Vec3 pivot, double strength, double muscles, int body = 0)
+    {
+        Join(a, b, strength * muscles, muscles);
+        if (!tense.TryGetValue(body, out var mine)) tense[body] = mine = [];
+        mine.Add(joints.Count - 1);
+        joints[^1] = joints[^1] with { Limp = 1 };
+        Join(a, b, strength);
+        var j = joints[^1];
+        (j.Up, j.Side, j.Slips, j.Limp) = (default, default, j.Stiff, 1);
+        j.Pivot = new(pivot - (at[a] + at[b]) * 0.5);
+        j.Rubs = (float)(Stiffens * 4 * j.Area);
+        joints[^1] = j;
+    }
+    readonly Dictionary<int, List<int>> tense = []; // the muscles of each body that isn't limp yet
+    void Limpen()
+    {
+        bool any = false;
+        foreach (var (body, all) in tense.ToList())
+        {
+            if (all.All(j => cracks[j].Gone == 0)) continue;
+            foreach (int j in all) if (cracks[j].Gone == 0) (cracks[j].Gone, cracks[j].Energy, cracks[j].Holds) = (1, cracks[j].Energy + cracks[j].Holds, 0);
+            tense.Remove(body);
+            any = true;
+        }
+        if (any) g.Send<Crack>(crackList!, cracks);
+    }
+    const double Stiffens = 30; // N m s for each m2: how much a joint slows its own bending. An assumption
+
+    readonly Dictionary<int, (int Limb, int Up)> limbs = [];
+    /// <summary>Which limb a piece belongs to, and which one that hangs on. Those two don't bump in to each other, or nothing could bend.</summary>
+    public void Limb(int piece, int limb, int up) => limbs[piece] = (limb, up);
 
     /// <summary>After this nothing can be added. It finds out how the building carries its own weight, so it stands still until something hits it.</summary>
     public void Stand()
@@ -185,6 +223,11 @@ public sealed partial class Pieces(Graphics g, double size)
             Vec3 arm = b.Arm.Vec, up = b.Up.Vec, side = b.Side.Vec;
             double k = 4 * b.Area * b.Stiff, bends = 4 * b.Area * (b.Stiff * (Vec3.Dot(up, up) + Vec3.Dot(side, side)) + b.Slips * Vec3.Dot(arm, arm));
             gives[b.A] += k; gives[b.B] += k; rolls[b.A] += bends; rolls[b.B] += bends;
+            if (b.Rubs > 0)
+            {
+                Vec3 off = b.Pivot.Vec, one = arm + off, two = off - arm;
+                rolls[b.A] += k * Vec3.Dot(one, one) - bends; rolls[b.B] += k * Vec3.Dot(two, two) - bends;
+            }
             double both = held[b.A] || held[b.B] ? Math.Min(mass[b.A], mass[b.B]) : mass[b.A] * mass[b.B] / (mass[b.A] + mass[b.B]);
             b.Damp = (float)(Damps * 2 * Math.Sqrt(b.Stiff * both / (4 * b.Area)));
             joints[j] = b;
@@ -224,7 +267,7 @@ public sealed partial class Pieces(Graphics g, double size)
         var all = new About[room];
         for (int i = 0; i < Count; i++) all[i] = new()
         {
-            Place = new(at[i]), Sunk = new(sunk[i]), Normal = new(normal[i]), Mass = (float)mass[i], Inertia = (float)inertia[i], Thick = (float)Thick(i), Size = (float)wide[i], Held = held[i] ? grips.ContainsKey(i) ? 2 : 1 : 0, First = first, Last = first += mine[i].Count, Grip = (float)grips.GetValueOrDefault(i),
+            Place = new(at[i]), Sunk = new(sunk[i]), Normal = new(normal[i]), Mass = (float)mass[i], Inertia = (float)inertia[i], Thick = (float)Thick(i), Size = (float)wide[i], Held = held[i] ? grips.ContainsKey(i) ? 2 : 1 : 0, First = first, Last = first += mine[i].Count, Grip = (float)grips.GetValueOrDefault(i), Limb = limbs.GetValueOrDefault(i).Limb, LimbUp = limbs.GetValueOrDefault(i).Up, Floor = grips.ContainsKey(i) ? (float)Lowest(i) : 0,
         };
         g.Send<About>(info, all);
         if (joints.Count > 0) g.Send<int>(touching, [.. mine.SelectMany(l => l)]);
@@ -236,6 +279,13 @@ public sealed partial class Pieces(Graphics g, double size)
     {
         foreach (int n in which) if (held[n]) grips[n] = pressure * size * size;
         if (Count > 0) SendInfo();
+    }
+
+    /// <summary>How high the lowest corner of a piece was at the start. The same corners as in Hit.</summary>
+    double Lowest(int n)
+    {
+        Vec3 through = normal[n], along = Vec3.Cross(through, Math.Abs(through.Y) < 0.9 ? new(0, 1, 0) : new(1, 0, 0)), over = Vec3.Cross(through, along);
+        return at[n].Y - wide[n] / 2 * (Math.Abs(along.Y) / Length(along) + Math.Abs(over.Y) / Length(over)) - Thick(n) / 2 * Math.Abs(through.Y);
     }
 
     int Groups(int many) => (many + 63) / 64;
@@ -403,8 +453,9 @@ public sealed partial class Pieces(Graphics g, double size)
         const int Most = 16;          // at once. A bit that lands can split again
         var done = new List<Burst>();
         int had = Count;
+        Limpen();
         bool dusty = false;
-        if (warmList != null) { FetchHeat(); dusty = Powder(); }
+        if (warmList != null) { FetchHeat(); dusty = Powder() | Bare(); }
         bool let = false;
         foreach (int n in grips.Keys.Where(n => held[n] && Length(pieces[n].Far.Vec) > 0).ToList()) (held[n], let) = (false, true);
         var holds = new int[had];
@@ -451,7 +502,8 @@ public sealed partial class Pieces(Graphics g, double size)
                 after += Motion(b);
                 if (warmList == null) continue;
                 // It stays as hot as it was
-                warm[b] = warm[p] with { Took = 0, TookAir = 0, Gas = 0, Smoke = 0, Fine = warm[p].Fine / bits, Coarse = warm[p].Coarse / bits };
+                warm[b] = warm[p] with { Took = 0, TookAir = 0, Gas = 0, Smoke = 0, Fine = warm[p].Fine / bits, Coarse = warm[p].Coarse / bits, Bare = warm[p].Bare / bits };
+                Bare(ref warm[b], 4 * wide[b] * of.Thick);
                 Powder(b, side * of.Thick * (along + over - 2) / bits);
             }
             if (warmList != null) (warm[p].Fine, warm[p].Coarse) = (0, 0);
@@ -481,7 +533,7 @@ public sealed partial class Pieces(Graphics g, double size)
     {
         var root = Enumerable.Range(0, Count).ToArray();
         int Root(int n) { while (root[n] != n) n = root[n] = root[root[n]]; return n; }
-        for (int j = 0; j < joints.Count; j++) if (cracks[j].Gone == 0) root[Root(joints[j].A)] = Root(joints[j].B);
+        for (int j = 0; j < joints.Count; j++) if (j >= cracks.Length || cracks[j].Gone == 0) root[Root(joints[j].A)] = Root(joints[j].B);
         return [.. root.Select((_, n) => Root(n))];
     }
 }

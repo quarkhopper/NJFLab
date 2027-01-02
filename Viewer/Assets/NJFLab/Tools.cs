@@ -50,6 +50,8 @@ namespace NJFLab.Viewer
             ("height", "box model", "Height of a box or a model, in m. A model keeps its shape", 0.01f, 1000, t => t.high, (t, v) => { if (t.IsModel) t.Resize(v); else t.high = v; }),
             ("depth", "box", "Depth of a box, in m along z", 0.01f, 1000, t => t.deep, (t, v) => t.deep = v),
             ("turned", "box model", "How far a box or a model is turned, seen from above, in degrees", -360, 360, t => t.turn, (t, v) => t.turn = v),
+            ("fixed_to_ground", "model", "How well a model is fixed to the ground in %. 100 is a foundation that never lets go, 1 lets go when something hits it. Below 0 goes by what it is: 1 for characters and 100 for the rest", -1, 100, t => t.grip, (t, v) => t.grip = v),
+            ("seams", "model", "How strong a model is where its panels, walls and materials meet, in % of normal", 1, 2000, t => t.seams, (t, v) => t.seams = v),
             ("reach", "light", "How far away a light can be, in m, and still light up something white completely. Twice as far is four times as bright", 0, 1000, t => t.reach, (t, v) => t.reach = v),
             ("color", "light", "Color of a light in degrees: 0 red, 30 orange, 60 yellow, 120 green, 240 blue, 300 purple", 0, 360, t => t.hue, (t, v) => t.hue = v),
             ("color_strength", "light", "How strong the color of a light is: 0 is white", 0, 1, t => t.tint, (t, v) => t.tint = v),
@@ -112,6 +114,17 @@ namespace NJFLab.Viewer
                 if (!ModelFile.Stuffs.Contains(to)) throw new ArgumentException($"The material has to be one of {string.Join(", ", ModelFile.Stuffs)}");
                 app.Edit(() => t.SetStuff(part, to, file));
                 return $"Part {part + 1} ({file.parts[part].name}) of {t.name} is {to} now";
+            });
+            Now("set_seam", "Sets how strong a model is where two of its parts meet, in % of normal. Several times 100 between a roof and a wall is like hurricane straps. Without a strength it goes back to that of all seams.", true,
+                Json.Of(("name", Text("What the model is called")), ("part", Number("The number of one part", 1, 1000)), ("other_part", Number("The number of the other part", 1, 1000)), ("strength", Number("In % of normal", 1, 2000))), new[] { "name", "part", "other_part" }, a =>
+            {
+                var t = Find(a);
+                var file = app.ModelOf(t) ?? throw new ArgumentException($"{t.name} isn't a model");
+                int Part(string of) => (int)(Value(a, of, 1, file.parts.Length) ?? throw new ArgumentException("Which part?")) - 1;
+                int one = Part("part"), other = Part("other_part");
+                float? to = Value(a, "strength", 1, 2000);
+                app.Edit(() => t.SetSeam(one, other, to));
+                return $"The seam between part {one + 1} and {other + 1} of {t.name} is {(to is { } v ? $"{v}% of normal" : "like all seams")} now";
             });
             Now("remove_thing", "Takes something out of the scene.", true, Json.Of(("name", Text("What it's called"))), new[] { "name" }, a => { var t = Find(a); app.Delete(t); return $"Removed {t.name}"; });
             Now("change_simulation", "Changes settings of the simulation, by the names under simulation in list_settings. It needs a new calculation after that.", true, Json.Of(("settings", Settings)), new[] { "settings" }, a =>
@@ -236,6 +249,7 @@ namespace NJFLab.Viewer
                 (made["width"], made["depth"], made["probable_height"]) = (t.wide, t.deep, file.realHeight > 0 ? file.realHeight : null);
                 made["parts"] = file.parts.Select((p, n) => Json.Of(("number", n + 1), ("name", p.name), ("color", "#" + ColorUtility.ToHtmlStringRGB(p.color)), ("m2", Math.Round(p.area * Mathf.Pow(t.high / file.size.y, 2), 1)), ("guess", p.stuff), ("material", t.StuffOf(n, file)))).ToList();
             }
+            if (t.links.Count > 0) made["own_seams"] = t.links.Select(l => Json.Of(("part", l.a + 1), ("other_part", l.b + 1), ("strength", l.strength))).ToList();
             return made;
         }
         IEnumerable<DialInfo> Dials() => (app.Placed ?? throw new InvalidOperationException("The simulator is still starting. Try again in a moment")).dials.Where(d => d.name is not ("duration" or "framesPerSecond" or "graphics"));

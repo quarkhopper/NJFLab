@@ -59,8 +59,8 @@ public class BurningTests
     }
 
     /// <summary>A board in a closed room full of hot air. What it takes is what the air loses, and the air gets what it gives.</summary>
-    [Theory, InlineData("Wood", 1700), InlineData("Brick", 1700)]
-    public void NothingGetsLostBetweenWallsAndAir(string of, double hot)
+    [Theory, InlineData("Wood", 1700, 0), InlineData("Brick", 1700, 0), InlineData("Wood", 1700, 0.1)]
+    public void NothingGetsLostBetweenWallsAndAir(string of, double hot, double edge)
     {
         const int N = 12;
         const double Cell = 0.25;
@@ -76,6 +76,7 @@ public class BurningTests
         for (int n = 0; n < p.Count; n++) (sides[6 * n], sides[6 * n + 1]) = (5 + N * (n % N + N * (n / N)), 7 + N * (n % N + N * (n / N)));
         p.SendSides(sides);
         p.Kindle(1, 0, 43e6);
+        p.Bare(edge);
         p.Lamp = 3e5;
         air.KeepLight();
         double mass = air.Mass(), heat = air.Energy().Heat + air.Energy().Moving;

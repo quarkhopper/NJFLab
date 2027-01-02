@@ -20,8 +20,8 @@ cbuffer WallValues : register(b0)
 static const float Rubs = 0.6, GivesBack = 0.2, Sliding = 2, Spare = 1.5;
 
 struct Piece { float3 Far, Rest; float4 Turn; float3 Speed, Spin; };        // Turn is x, y, z, w
-struct About { float3 Place, Sunk, Normal; float Mass, Inertia, Thick, Size; int Held, First, Last; float Grip; }; // Held: 1 is fixed to the ground, and 2 only until something pulls or pushes it harder than Grip (N)
-struct Joint { int A, B; float3 Way, Arm, Up, Side; float Area, Stiff, Slips, First, Last, Apart, Damp; }; // m2 for each place, Pa/m, Pa/m, and then in m: how far it opens when it starts to let go, when it's through, and when it's gone for good
+struct About { float3 Place, Sunk, Normal; float Mass, Inertia, Thick, Size; int Held, First, Last; float Grip; int Limb, LimbUp; float Floor; }; // Floor: how high the ground is for it. What stood there when it all began stays at that height // Held: 1 is fixed to the ground, and 2 only until something pulls or pushes it harder than Grip (N)
+struct Joint { int A, B; float3 Way, Arm, Up, Side; float Area, Stiff, Slips, First, Last, Apart, Damp; float3 Pivot; float Rubs; int Limp; }; // Limp: it also lets go when it's pressed or bent. With Rubs (Nms) it hangs on one place, Pivot from the middle, and can turn around it. // m2 for each place, Pa/m, Pa/m, and then in m: how far it opens when it starts to let go, when it's through, and when it's gone for good
 struct Crack { float4 Opened, Later; float Energy, Faded, Holds, Rate, Load; int Gone; }; // Later: how much later each place starts to let go, as a factor. Rate: how fast it was torn apart (1/s). Load: how hard it's pulled now, as a part of what it can take before it cracks
 struct Pulls { float3 Push, TurnA, TurnB; };
 struct Hits { float3 Push, Turn; float Fast; }; // Fast: how fast something came at it (m/s)
@@ -58,16 +58,16 @@ void Pull(uint id : SV_DispatchThreadID)
         Piece p = Now[b.A], q = Now[b.B];
         float3 between = (q.Far - p.Far) + (q.Rest - p.Rest), drift = q.Speed - p.Speed, wayA = Turned3(p.Turn, b.Way), wayB = Turned3(q.Turn, b.Way), way = wayA + wayB;
         c.Load = 0;
-        float both = 1 / length(way), most = 0, held = 0, furthest = 0, fades = 0, fastest = 0;
+        float both = 1 / max(length(way), 1e-3), most = 0, held = 0, furthest = 0, fades = 0, fastest = 0;
         way *= both; wayA *= both; wayB *= both;
         [unroll] for (int k = 0; k < 4; k++)
         {
-            float3 spot = b.Up * ((k & 1) * 2 - 1) + b.Side * ((k & 2) - 1), atA = b.Arm + spot, atB = spot - b.Arm, moreA = More(p.Turn, atA), moreB = More(q.Turn, atB);
+            float3 spot = b.Pivot + b.Up * ((k & 1) * 2 - 1) + b.Side * ((k & 2) - 1), atA = b.Arm + spot, atB = spot - b.Arm, moreA = More(p.Turn, atA), moreB = More(q.Turn, atB);
             float3 apart = between + moreB - moreA, a = atA + moreA, e = atB + moreB, speed = drift + cross(q.Spin, e) - cross(p.Spin, a);
-            float opens = dot(apart, way), pulls = max(opens, 0), first = b.First * c.Later[k];
+            float opens = dot(apart, way), pulls = b.Limp != 0 ? abs(opens) : max(opens, 0), first = b.First * c.Later[k];
             float3 slides = apart - way * opens;
             // How far it opened, counted as if it was pulled straight apart
-            float square = dot(slides, slides), now = sqrt(pulls * pulls + square * (b.Slips / b.Stiff) / (Sliding * Sliding)), left = Left(c.Opened[k], first, b.Last);
+            float square = dot(slides, slides), now = sqrt(pulls * pulls + square * (b.Rubs > 0 ? 1 : b.Slips / b.Stiff / (Sliding * Sliding))), left = Left(c.Opened[k], first, b.Last);
             if (now > c.Opened[k] && Carries == 0)
             {
                 float less = Left(now, first, b.Last);
@@ -79,7 +79,7 @@ void Pull(uint id : SV_DispatchThreadID)
             most = max(most, left);
             fastest = max(fastest, length(speed));
             // Pressed together it holds, also when it's cracked. When the pieces turn, what counts as apart and what as sliding turns along, and that takes work too
-            float stiff = (opens < 0 ? 1 : left) * b.Stiff, slips = left * b.Slips, turns = b.Area * (stiff - slips) * opens;
+            float stiff = (opens < 0 && b.Limp == 0 ? 1 : left) * b.Stiff, slips = left * b.Slips, turns = b.Area * (stiff - slips) * opens;
             held += b.Area / 2 * (stiff * opens * opens + slips * square);
             furthest = max(furthest, dot(apart, apart));
             float3 slows = speed * (left * b.Damp * b.Area), pull = (way * (stiff * opens) + slides * slips) * b.Area + slows;
@@ -88,6 +88,10 @@ void Pull(uint id : SV_DispatchThreadID)
             sum.TurnA += cross(a, pull) - cross(wayA, slides) * turns;
             sum.TurnB -= cross(e, pull) + cross(wayB, slides) * turns;
         }
+        float3 spins = (q.Spin - p.Spin) * b.Rubs;
+        sum.TurnA += spins;
+        sum.TurnB -= spins;
+        fades += dot(spins, q.Spin - p.Spin);
         c.Holds = held;
         // From here on they only bump. A wall that folds open around one edge lets go there too, like in Cracks.cs
         if (Carries == 0 && (most == 0 || furthest > b.Apart * b.Apart))
@@ -115,7 +119,7 @@ void Keep(uint id : SV_DispatchThreadID)
     float4 later = 1;
     [unroll] for (int k = 0; k < 4; k++)
     {
-        float3 spot = b.Up * ((k & 1) * 2 - 1) + b.Side * ((k & 2) - 1), apart = (q.Far - p.Far) + (q.Rest - p.Rest) + More(q.Turn, spot - b.Arm) - More(p.Turn, b.Arm + spot);
+        float3 spot = b.Pivot + b.Up * ((k & 1) * 2 - 1) + b.Side * ((k & 2) - 1), apart = (q.Far - p.Far) + (q.Rest - p.Rest) + More(q.Turn, spot - b.Arm) - More(p.Turn, b.Arm + spot);
         float opens = dot(apart, way);
         float3 slides = apart - way * opens;
         opens = max(opens, 0);
@@ -199,6 +203,7 @@ void Bump(int id, int o, About me, Piece p, float3 at, float units, float turns,
     float far2 = dot(way, way);
     if (far2 >= 0.81 * Large * Large || far2 == 0) return;
     About other = Info[o];
+    if (me.Limb != 0 && other.Limb != 0 && (me.Limb == other.LimbUp || me.LimbUp == other.Limb)) return;
     float close = 0.45 * (me.Size + other.Size);
     // Pieces in a corner of the building can be closer than that from the start. Those only bump when they get closer still
     float far = sqrt(far2), deep = min(close, length(other.Place - me.Place)) - far;
@@ -251,7 +256,7 @@ void Hit(uint id : SV_DispatchThreadID)
             for (int k = 0; k < 4; k++)
             {
                 float3 arm = along * ((k & 1) * 2 - 1) + over * ((k & 2) - 1) + through * (through.y > 0 ? -me.Thick / 2 : me.Thick / 2);
-                float deep = -at.y - arm.y;
+                float deep = me.Floor - at.y - arm.y;
                 if (deep <= 0) continue;
                 float3 push1 = Touch(float3(0, 1, 0), p.Speed + cross(p.Spin, arm), deep, me.Mass / 4, h.Fast);
                 h.Push += push1;
@@ -286,7 +291,13 @@ void Move(uint id : SV_DispatchThreadID)
         else { force -= PullList[-j - 1].Push; turn += PullList[-j - 1].TurnB; }
     }
     float3 was = p.Speed, spun = p.Spin, outside = Outside[id].xyz;
-    if (me.Held == 2 && all(p.Far == 0) && (Carries != 0 || length(force + outside) < me.Grip)) return;
+    if (me.Held == 2 && all(p.Far == 0))
+    {
+        // Pressed down it just stands there
+        float3 pulls = force + outside - float3(0, 9.81 * me.Mass, 0);
+        pulls.y = max(0, pulls.y);
+        if (Carries != 0 || length(pulls) < me.Grip) return;
+    }
     p.Speed += (force + outside) * (Tick / me.Mass) - float3(0, 9.81 * Tick, 0);
     p.Spin += turn * (Tick / me.Inertia);
     float3 mid = (was + p.Speed) * (Tick / 2);

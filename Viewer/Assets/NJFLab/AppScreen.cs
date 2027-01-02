@@ -547,12 +547,14 @@ namespace NJFLab.Viewer
 
         Thing shown;
         Project inspected;
+        int linked;
         void Inspect()
         {
             var t = app.selected;
             bool camera = t != null && !app.CanChange;
-            if (t != shown || inspected != app.project || inspector.childCount == 0)
+            if (t != shown || inspected != app.project || inspector.childCount == 0 || t != null && t.links.Count != linked)
             {
+                linked = t?.links.Count ?? 0;
                 (shown, inspected) = (t, app.project);
                 inspector.Clear();
                 inspect.Clear();
@@ -618,9 +620,11 @@ namespace NJFLab.Viewer
                 {
                     Number("Fixed to ground (%)", "How well it's fixed to the ground. 100 is a foundation and never lets go, 1 lets go when something hits it, and 0 only stands there. Characters start at 1", 0, 100,
                         () => t.grip >= 0 ? t.grip : app.ModelOf(t) is { } made && made.parts.Select((_, n) => t.StuffOf(n, made)).Contains("Pork") ? 1 : 100, v => t.grip = v);
+                    Number("All seams (%)", "How strong it is where panels, walls and materials are fixed to each other. 100 is normal, less falls apart in panels sooner, and more holds together", 1, 2000, () => t.seams, v => t.seams = v);
                     Number("Height (m)", "How high it is. The rest grows along, so it keeps its shape", 0.01f, 1000, () => t.high, v => t.Resize(v));
                     Number("Turned (deg)", "How far it's turned, seen from above", -360, 360, () => t.turn, v => t.turn = v);
                     Materials(t);
+                    Seams(t, Number);
                 }
                 else
                 {
@@ -655,6 +659,33 @@ namespace NJFLab.Viewer
                 Explain(row, $"What this part is made of, {file.parts[n].area * Mathf.Pow(t.high / Mathf.Max(file.size.y, 1e-4f), 2):0} m2 of it. That decides how heavy and strong it is, so how it breaks. Glass goes first, and Left out is gone");
                 inspect.Add(() => pick.SetValueWithoutNotify(t.StuffOf(part, file)));
             }
+        }
+
+        /// <summary>Seams between two parts with a strength of their own, like a roof with straps.</summary>
+        void Seams(Thing t, Action<string, string, float, float, Func<float>, Action<float>> number)
+        {
+            if (app.ModelOf(t) is not { } file || file.parts.Length < 2) return;
+            string Name(int n) => $"{n + 1} {(file.parts[n].name == "" ? "Part" : file.parts[n].name)}";
+            var hint = new Label("Seams between two parts, where they need to be stronger or weaker than the rest:");
+            hint.AddToClassList("quiet");
+            inspector.Add(hint);
+            foreach (var l in t.links.ToList())
+            {
+                number($"{Name(l.a)} - {Name(l.b)}", $"How strong it is where {Name(l.a)} and {Name(l.b)} meet, in % of normal. Several times 100 on a roof is like hurricane straps", 1, 2000, () => l.strength, v => l.strength = v);
+                var gone = new Button(() => app.Try(() => app.Edit(() => t.SetSeam(l.a, l.b, null)))) { text = "x" };
+                Explain(gone, "Gives this seam the strength of all seams again");
+                inspector[inspector.childCount - 1].Add(gone);
+            }
+            var names = file.parts.Select((_, n) => Name(n)).ToList();
+            var row = new VisualElement();
+            row.AddToClassList("row");
+            DropdownField a = new() { choices = names, index = 0 }, b = new() { choices = names, index = 1 };
+            a.AddToClassList("wide");
+            b.AddToClassList("wide");
+            var add = new Button(() => app.Try(() => app.Edit(() => t.SetSeam(a.index, b.index, 300)))) { text = "Add" };
+            row.Add(a); row.Add(b); row.Add(add);
+            Explain(row, "Choose two parts that touch, and Add gives the seam between them a strength of its own. It starts at 300% of normal");
+            inspector.Add(row);
         }
 
         // ---------------------------------------------------------------- mouse and keys
