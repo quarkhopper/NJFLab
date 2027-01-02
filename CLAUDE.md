@@ -291,9 +291,9 @@ The twitching that Dan saw came from the old pattern: after a jump it started wi
 ### Bits
 Flecks that move along inside the fire (Dan: "moving crisp streaks and bits to indicate the swirling", and cooler ones too, for contrast). **It has to stay subtle** (Dan), and they only show inside the fire. What flies out of it comes with the dust and debris of step 6. They're a part of the shell (`Carry` in `Shell.compute`, `Bits.shader`), need frames with the wind in them, and only change the picture.
 - Each belongs to one spot in the fire. The wind of the simulation carries that spot, and the bit is where the breading has moved it to. So it goes exactly where the flames around it go. The first version let the wind of the breading push bits without the limit that the fire has: they shot out everywhere, and it looked like a sparkler (Dan).
-- Half are 12% hotter than the fire around them, and half are 30% cooler. They fade in and out, and are gone where it's colder than 600 K or there's no soot.
+- Half are 6% hotter than the fire around them, and half are 35% cooler. With 12% the hot ones looked like sparks shooting around (Dan), because the fire moves so fast. They fade in and out, and are gone where it's colder than 600 K or there's no soot.
 - A streak is as long as the way a bit goes while the shutter is open. So fast ones are fainter, like in a photo. Without that it looks like confetti. Smoke in front hides them.
-- `-bits` is how many there are per m3 of the edge (0 is the standard), `-fleck` how wide the smallest are in cm (4), and `-shutter` is in ms (16). One ton in `room` uses 60, 4 and 16. At 33 ms the streaks look like hairs. Small fires need smaller ones, and that isn't tried yet.
+- `-bits` is how many there are per m3 of the edge (0 is the standard), `-fleck` how wide the smallest are in cm (4), and `-shutter` is in ms (10). One ton in `room` uses 60, 4 and 10. At 33 ms the streaks look like hairs. Small fires need smaller ones, and that isn't tried yet.
 - **Assumptions:** how many, how large (up to 5 times the smallest), how much hotter and cooler, and that they live 0.6 to 2 s. There are at most 524,288.
 - A bit has to stop as soon as it's in the ground. Seen from below there's no smoke in front of it, so those shone through the fire as a neat row of dashes.
 ### Smooth balloons out of the windows

@@ -355,7 +355,7 @@ void Carry(uint id : SV_DispatchThreadID)
     float3 now = Uv(b.at);
     if (any(now < 0) || any(now > 1) || Wall(b.at)) b.life = 0; // it hit the ground or a wall, or it left
     b.shown += ((b.life > 0.2 ? Burns(b.place) : 0) - b.shown) * (1 - exp(-_Step / 0.08));
-    b.heat = min(Heat(b.place) * (id & 1 ? 1.12 : 0.7), 2300);
+    b.heat = min(Heat(b.place) * (id & 1 ? 1.06 : 0.65), 2300);
     _Bits[id] = b;
 }
 [numthreads(64, 1, 1)]
