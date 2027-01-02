@@ -91,13 +91,17 @@ public sealed partial class Air
     public Volume? Picture(Vec3 zero)
     {
         Home();
-        const double LeastSoot = 2e-6; // kg/m3. Even 20 m of that takes away less than 5% of the light
+        const double LeastSoot = 2e-6, LeastFog = 1e-5; // kg/m3. Even 20 m of that takes away less than about 5% of the light
+        bool foggy = false;
         int times = fine == null ? 1 : Coarser;
         Air finest = Finest;
         int[] low = [Wide, High, Deep], top = [-1, -1, -1];
         for (int i = 0; i < count; i++)
         {
-            if (Covered(i) || Soot(i) < LeastSoot) continue;
+            if (Covered(i)) continue;
+            bool fogHere = Humidity > 0 && FogIn(i) >= LeastFog;
+            if (!fogHere && Soot(i) < LeastSoot) continue;
+            foggy |= fogHere;
             int[] at = [i % Wide, i / Wide % High, i / Wide / High];
             for (int axis = 0; axis < 3; axis++) (low[axis], top[axis]) = (Math.Min(low[axis], at[axis]), Math.Max(top[axis], at[axis]));
         }
@@ -107,6 +111,7 @@ public sealed partial class Air
         int wide = times * (top[0] - low[0] + 1), high = times * (top[1] - low[1] + 1), deep = times * (top[2] - low[2] + 1);
         var values = new Half[2 * wide * high * deep];
         var flow = new Half[4 * wide * high * deep];
+        var fog = foggy ? new Half[wide * high * deep] : null;
         Parallel.For(0, deep, z =>
         {
             for (int y = 0; y < high; y++)
@@ -116,11 +121,12 @@ public sealed partial class Air
                     if (finest.Covered(finest.Index(times * low[0] + x, times * low[1] + y, times * low[2] + z))) continue;
                     var (hot, soot) = FineFireAt(times * low[0] + x, times * low[1] + y, times * low[2] + z);
                     (values[to], values[to + 1]) = ((Half)hot, (Half)(1000 * soot));
+                    if (fog != null) fog[to / 2] = (Half)(1000 * FineFogAt(times * low[0] + x, times * low[1] + y, times * low[2] + z));
                     var (wind, eddies) = FineFlowAt(times * low[0] + x, times * low[1] + y, times * low[2] + z);
                     (flow[2 * to], flow[2 * to + 1], flow[2 * to + 2], flow[2 * to + 3]) = ((Half)wind.X, (Half)wind.Y, (Half)wind.Z, (Half)eddies);
                 }
         });
-        return new(new(low[0] * Cell - zero.X, low[1] * Cell, low[2] * Cell - zero.Z), Cell / times, wide, high, deep, values, flow);
+        return new(new(low[0] * Cell - zero.X, low[1] * Cell, low[2] * Cell - zero.Z), Cell / times, wide, high, deep, values, flow, fog);
     }
     /// <summary>The cell at a place, or -1 if that isn't in the scene.</summary>
     internal int CellAt(Vec3 at)

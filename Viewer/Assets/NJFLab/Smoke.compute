@@ -5,6 +5,7 @@
 
 Texture3D<float2> _Fire; // temperature (K) and soot (g/m3)
 Texture3D<float> _Walls; // 1 in a wall
+Texture3D<float> _Fog;   // drops of water (g/m3)
 SamplerState sampler_linear_clamp;
 RWTexture3D<float4> _Light;
 int3 _Count;
@@ -22,9 +23,13 @@ void Gather(int3 id : SV_DispatchThreadID)
     _Light[id] = 0;
     if (_Walls[id] > 0) return;
     float3 uv = (id + 0.5) / _Count;
-    // Only where there's soot, or right next to it
+    // Only where there's soot or fog, or right next to it
     float any_ = 0;
-    for (int k = 0; k < 8; k++) any_ += _Fire.SampleLevel(sampler_linear_clamp, uv + (float3(k & 1, k >> 1 & 1, k >> 2) * 2 - 1) / _Count, 0).g;
+    for (int k = 0; k < 8; k++)
+    {
+        float3 next = uv + (float3(k & 1, k >> 1 & 1, k >> 2) * 2 - 1) / _Count;
+        any_ += _Fire.SampleLevel(sampler_linear_clamp, next, 0).g + _Fog.SampleLevel(sampler_linear_clamp, next, 0);
+    }
     if (any_ < 1e-3) return;
 
     float3 sum = 0;
@@ -43,6 +48,8 @@ void Gather(int3 id : SV_DispatchThreadID)
             }
             if (_Walls[int3(at)] > 0) break;
             float2 fire = _Fire.SampleLevel(sampler_linear_clamp, at / _Count, 0);
+            // Drops send most light on in nearly the same direction, so only 15% of what they turn aside is gone from here
+            through *= 1 - VeilOf(0.15 * _Fog.SampleLevel(sampler_linear_clamp, at / _Count, 0), _Meters);
             if (fire.g <= 0) continue;
             float3 shade = ShadeOf(fire.g, _Meters);
             if (fire.r > 700) sum += through * shade * GlowOf(fire.r, _WhiteHot);

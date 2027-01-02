@@ -12,3 +12,7 @@ float3 GlowOf(float t, float whiteHot)
 
 // The part of the light that soot (g/m3) takes away over this many meters. It takes up 5 / wavelength, times the part of the room it fills (1.8 million g fill 1 m3)
 float3 ShadeOf(float soot, float meters) { return 1 - exp(-5e6 / Waves * soot / 1.8e6 * meters); }
+
+// The part of the light that fog (g/m3) turns aside over this many meters. Its drops are about a hundredth of a millimeter wide. They
+// don't take light away, so fog is white
+float VeilOf(float fog, float meters) { return 1 - exp(-0.3 * fog * meters); }

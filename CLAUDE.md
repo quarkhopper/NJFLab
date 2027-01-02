@@ -86,6 +86,7 @@ Each one can be changed alone, from the command line and in Unity:
 | `sootBurns` | How fast hot soot burns away where it gets air. 1 is like measured soot, and 0 (the standard) keeps it all. Also for the look |
 | `sizes` | How many sizes of cells the air has. The smallest are `airCell`, and each size more is twice as large. `Blocks.cs` decides where which one goes: a cell splits in eight, and goes back together when it calms down. At 1 all cells are the same. This was `coarser`, where 2 is now `--sizes 2` |
 | `backscatter` | How much of the energy that small eddies lose comes back as swirls (`Backscatter.cs`). 0 is nothing (the standard), and 4 tears the fire up. For the look too: which strength is real isn't known |
+| `humidity` | How damp the air is, 0 (the standard) is dry and 1 is as much water as it can hold. See [Condensation](#condensation) |
 | `slowSound` | An optimization, off at 0. Once the shock wave is gone, sound slows down until the wind goes at this part of its speed (`SlowSound.cs`). 0.3 works well |
 | `graphics` | 1 works it out on the graphics card, and 0 on the processor. 1 is the standard for `fireball`, `room` and `blast`. On the card there's one size of cells, and walls stand still. So with more `sizes`, and for a round slice (`blast --slice 1`), it's always the processor |
 | `dustBits` | How many light particles of debris |
@@ -394,9 +395,17 @@ It's for the look, so what makes soot and dust can be an assumption. Write each 
 - Soot that's hot and gets air burns up in reality. It's in there as `sootBurns`, but off: with cells of 0.25 m it took away the black smoke and the contrast, left a white blob, and cut the light from 18% of the heat to 9%, also with twice as much soot formed (12%). All soot and air in a cell count as mixed, so it probably burns too easily here. Soot always keeps the heat and the oxygen that it would need, so those add up either way.
 - Soot goes along with the air, and never falls or sticks to something.
 - Dan saw that the soot looks like a closed membrane over the fire, where fire should peek through now and then. Sharper turbulence (see the air, above) already breaks it open. Burning it away looked worse. What's left to try is soot that sticks together. Clumps stay around a thousandth of a millimeter in two seconds, so they'd still float along, but large flakes could look good as debris that falls.
-- Moisture isn't in there yet, Dan's idea. Three things could show: haze in the air that the flash lights up (the renderer has a simple one), water from the burned fuel that condenses in the cooled cloud and makes it lighter, and in moist air a white cloud that flashes up for a moment behind the shock, where the pressure drops. It needs the moisture of the air as a dial, and light that scatters. It lights up what's around the fire, and doesn't make the fire itself glow more, so don't use it to make up for too little soot.
+- Fog from damp air is in there, see [Condensation](#condensation). Haze in the air that the flash lights up is only a simple one in the renderer, and doesn't follow `humidity` yet.
 - Dust doesn't exist yet (step 6).
 
+### Condensation
+Dan's idea, after the fog in the mod. The mod carried parcels of damp air around with made-up amounts. Here it's calculated (`Fog.cs`): the heat, the pressure and where the air came from say how much water there is and how much the air can hold, and the rest is drops. Nothing flows along for it, and it changes nothing in the air. Only `humidity` has to be set, and nothing says where fog should be.
+
+- One ton in the open at 0.95 makes a white dome behind the shock and a skirt over the ground. It's there from 0.1 to 0.5 s, and gets about 90 m wide with at most 66 kg of drops (cells of 0.8 m, 1 seed). At 0.85 there's hardly any. Streaks in it come from the fingers of the fuel.
+- It's in the frames as `NJF4`, and only when there is some. The box of the frame grows along with the dome for that moment, so those frames are large.
+- Drops turn light aside and take none away, so fog has the color of the light on it. It uses drops of about 0.01 mm wide, an assumption: smaller ones make thicker fog. `Smoke.compute` lets 85% of what they turn aside go straight on.
+- **Given up:** the heat that drops give back counts for the fog and not for the air, drops form and dry at once, and the air doesn't get thinner with height. So there are no caps from air that's lifted far, like on a nuclear cloud. Water from burned fuel is in it, but that air is still too hot to show any.
+- The formula for how much water air can hold is the one of Magnus, from memory. `FogTests` checks it against the numbers in weather tables.
 ## Not decided yet
 - How glass breaks, since its crack zone is far too small to calculate
 - Which models to import first

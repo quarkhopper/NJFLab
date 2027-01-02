@@ -5,6 +5,7 @@ Shader "NJFLab/Fire"
     Properties
     {
         [NoScaleOffset] _Fire ("Temperature (K) and soot (g/m3)", 3D) = "" {}
+        [NoScaleOffset] _Fog ("Drops of water (g/m3)", 3D) = "black" {}
         [NoScaleOffset] _Light ("Light on the soot", 3D) = "" {}
         _Exposure ("Exposure", Float) = 1
         _WhiteHot ("Temperature that fills the picture (K)", Float) = 1100
@@ -30,6 +31,7 @@ Shader "NJFLab/Fire"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
 
             TEXTURE3D(_Fire);
+            TEXTURE3D(_Fog);
             TEXTURE3D(_Light); // what gets to the soot in each place, from Smoke.compute
             SAMPLER(sampler_linear_clamp);
             CBUFFER_START(UnityPerMaterial)
@@ -91,6 +93,9 @@ Shader "NJFLab/Fire"
                     float4 here = SAMPLE_TEXTURE3D_LOD(_Light, sampler_linear_clamp, uv, 0); // its last number is 0 where nothing was worked out
                     light += through * shade * (GlowOf(fire.x, _WhiteHot) + _Gives * here.rgb / max(here.a, 0.01));
                     through *= 1 - shade;
+                    float veil = VeilOf(SAMPLE_TEXTURE3D_LOD(_Fog, sampler_linear_clamp, uv, 0).r, step);
+                    light += through * veil * here.rgb / max(here.a, 0.01);
+                    through *= 1 - veil;
                     if (n % 10 == 9)
                     {
                         float3 next = HazeUpTo(eye, way, at, _Sees);

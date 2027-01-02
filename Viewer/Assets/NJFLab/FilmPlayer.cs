@@ -24,6 +24,7 @@ namespace NJFLab.Viewer
         MeshFilter solids;
         Transform box;
         Texture3D cloud, walls;
+        Texture3D fog;
         RenderTexture lit;
         Texture drawn; // the fire with its shell
         int shown = -1;
@@ -103,6 +104,11 @@ namespace NJFLab.Viewer
             }
             cloud.SetPixelData(frame.Tets.Length > 0 ? WarmWalls(frame) : frame.Fire, 0);
             cloud.Apply(false);
+            if (fog != null) DestroyImmediate(fog);
+            fog = new Texture3D(frame.Fog == null ? 1 : frame.Wide, frame.Fog == null ? 1 : frame.High, frame.Fog == null ? 1 : frame.Deep, TextureFormat.RHalf, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            fog.SetPixelData(frame.Fog ?? new byte[2], 0);
+            fog.Apply(false);
+            fire.SetTexture("_Fog", fog);
             var wall = new byte[frame.Wide * frame.High * frame.Deep];
             System.Threading.Tasks.Parallel.For(0, wall.Length, i => { if (frame.Fire[4 * i] == 0 && frame.Fire[4 * i + 1] == 0) wall[i] = 255; });
             walls.SetPixelData(wall, 0);
@@ -331,6 +337,7 @@ namespace NJFLab.Viewer
             Vector4 level = sky.GetColor("_Horizon").linear, up = (sky.GetColor("_Clouds").linear + sky.GetColor("_Gaps").linear) / 2;
             smoke.SetTexture(0, "_Fire", drawn);
             smoke.SetTexture(0, "_Walls", walls);
+            smoke.SetTexture(0, "_Fog", fog);
             smoke.SetTexture(0, "_Light", lit);
             smoke.SetInts("_Count", frame.Wide, frame.High, frame.Deep);
             smoke.SetFloat("_Meters", frame.Cell);
@@ -446,7 +453,7 @@ namespace NJFLab.Viewer
         void OnDestroy()
         {
             shell?.Dispose();
-            foreach (UnityEngine.Object made in new UnityEngine.Object[] { cloud, walls, lit, fire, solids != null ? solids.sharedMesh : null, box != null ? box.GetComponent<MeshFilter>().sharedMesh : null })
+            foreach (UnityEngine.Object made in new UnityEngine.Object[] { cloud, walls, fog, lit, fire, solids != null ? solids.sharedMesh : null, box != null ? box.GetComponent<MeshFilter>().sharedMesh : null })
                 if (made != null) DestroyImmediate(made);
         }
     }

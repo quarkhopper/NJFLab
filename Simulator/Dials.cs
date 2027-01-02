@@ -18,6 +18,7 @@ public sealed class Dials
         new("fingers", "m", 0.08, "how wide the widest fingers are that the fuel is thrown out in. They grow along with the fire, so narrow ones give small billows and wide ones a few large lobes"),
         new("soot", "", 0.08, "part of the fuel that turns to soot where it burns without air to spare. More makes more smoke, and a fire that cools faster"),
         new("sootBurns", "", 0, "how fast hot soot burns away where it gets air: 1 is like measured soot, and at 0 it stays. Burning takes away the black smoke"),
+        new("humidity", "", 0, "how damp the air is. 1 is as much water as it can hold, and 0 is dry. Above about 0.8 white fog can show where the air gets cold, like behind the shock"),
         new("backscatter", "", 0, "how much of the energy that small eddies lose comes back as swirls. Those make smooth jets and flames break up. 0 is nothing, 1 is a start, and 4 tears them up"),
         new("slowSound", "", 0, "once the shock wave is gone, sound slows down until the wind goes at this part of its speed, so steps get longer. 0 is real sound, and 0.3 is a lot faster"),
         new("graphics", "", 0, "1 works it out on the graphics card, and 0 on the processor. The card is a lot faster, and gives nearly the same. It only does one size of cells for now, so with more sizes it's always the processor"),
@@ -53,6 +54,8 @@ public sealed class Dials
     public double Soot => values["soot"];
     public double SootBurns => values["sootBurns"];
     public double Backscatter => values["backscatter"];
+    /// <summary>Full air would turn to fog at the smallest breath of wind.</summary>
+    public double Humidity => Math.Min(values["humidity"], 0.99);
     public bool OnGraphics => values["graphics"] > 0 && Coarser == 1;
     public double SlowSound => values["slowSound"];
     public double StepSafety => values["stepSafety"];
@@ -68,7 +71,7 @@ public sealed class Dials
     public Dials With(string name, double value)
     {
         _ = this[name];
-        bool zeroAllowed = name is "slice" or "seed" or "fuelBits" or "dustBits" or "soot" or "sootBurns" or "slowSound" or "backscatter" or "graphics";
+        bool zeroAllowed = name is "slice" or "seed" or "fuelBits" or "dustBits" or "soot" or "sootBurns" or "humidity" or "slowSound" or "backscatter" or "graphics";
         if (!double.IsFinite(value) || value < 0 || (value == 0 && !zeroAllowed))
             throw new ArgumentException($"{name} can't be {Text(value)}");
         if (name == "soot" && value > 0.5)
