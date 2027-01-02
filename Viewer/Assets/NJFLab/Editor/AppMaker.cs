@@ -5,6 +5,8 @@ using UnityEditor;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.TextCore.LowLevel;
+using UnityEngine.TextCore.Text;
 using UnityEngine.UIElements;
 
 namespace NJFLab.Viewer
@@ -31,6 +33,7 @@ namespace NJFLab.Viewer
                 AssetDatabase.CreateAsset(made, panel);
                 AssetDatabase.SaveAssets();
             }
+            Letters();
             string to = Path.Combine(Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Temp")), "look");
             Directory.CreateDirectory(to);
             var bundle = new AssetBundleBuild { assetBundleName = "look.bundle", assetNames = Loose.Select(n => FilmMaker.Home + n).ToArray() };
@@ -41,6 +44,29 @@ namespace NJFLab.Viewer
             Debug.Log("NJFLab: the look is built");
         }
 
+        /// <summary>
+        /// The font with its letters already drawn. Without this Unity draws them while the window opens, and in some starts that left the whole app
+        /// without text. Other letters, like in a name in another script, are still added while it runs.
+        /// </summary>
+        static void Letters()
+        {
+            string file = FilmMaker.Home + "Letters.asset";
+            if (AssetDatabase.LoadAssetAtPath<FontAsset>(file) != null) return;
+            var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            var made = FontAsset.CreateFontAsset(font, 64, 6, GlyphRenderMode.SDFAA, 1024, 1024, AtlasPopulationMode.Dynamic, true);
+            made.dynamicDataPersistence = DynamicDataPersistence.Persistent; // or the file stays empty
+            AssetDatabase.CreateAsset(made, file);
+            made.material.name = "Letters";
+            AssetDatabase.AddObjectToAsset(made.material, made);
+            foreach (var page in made.atlasTextures) { page.name = "Letters"; AssetDatabase.AddObjectToAsset(page, made); }
+            string all = new(Enumerable.Range(32, 0x17F - 32).Where(c => c < 127 || c > 160).Select(c => (char)c).Concat("\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026\u20ac\u25cf\u25a0\u25cb\u00a0").ToArray());
+            made.TryAddCharacters(all, out string missing);
+            if (missing?.Length > 0) Debug.Log($"NJFLab: the font has no {missing}");
+            foreach (var page in made.atlasTextures) EditorUtility.SetDirty(page);
+            EditorUtility.SetDirty(made);
+            AssetDatabase.SaveAssets();
+        }
+
         [MenuItem("NJFLab/Build the app")]
         public static void All()
         {
@@ -48,6 +74,10 @@ namespace NJFLab.Viewer
             (PlayerSettings.runInBackground, PlayerSettings.resizableWindow, PlayerSettings.fullScreenMode) = (true, true, FullScreenMode.Windowed);
             (PlayerSettings.defaultScreenWidth, PlayerSettings.defaultScreenHeight) = (1600, 900);
             PlayerSettings.SplashScreen.show = false;
+            PlayerSettings.bundleVersion = "0.1.0";
+            var icon = AssetDatabase.LoadAssetAtPath<Texture2D>(FilmMaker.Home + "Icon.png");
+            var to = UnityEditor.Build.NamedBuildTarget.Standalone;
+            PlayerSettings.SetIcons(to, PlayerSettings.GetIconSizes(to, IconKind.Any).Select(_ => icon).ToArray(), IconKind.Any);
             string scene = FilmMaker.Home + "App.unity";
             var made = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             new GameObject("App", typeof(App));

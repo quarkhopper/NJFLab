@@ -198,6 +198,24 @@ From this folder. Ladder pages go in `Runs/` (not in git), the kept numbers in `
 - `POST click` with `x` and `y` clicks in the window without the real mouse, `toX` and `toY` drag, `scroll` scrolls, and `right` and `shift` hold those. It goes straight to the layout, so it also works while Dan does something else on the PC. In pixels of `GET picture`, to test the buttons.
 - `Mp4.cs` writes films with what's in Windows, without the Unity editor.
 
+### The agent
+`Tools.cs` is the whole list of what an agent can do, and it checks each value itself. The agent window (`Agent.cs`) and the MCP server (`Runner/Mcp.cs`, `NJFLab.Runner mcp`) both use it, so there's one list to keep safe.
+- **No tool takes a file or a path**, and there's none for `export`, `click` or `quit` (Dan: no changes outside the app). Nothing can change while a film is made. `simulate` and `render_film` wait until the user presses Allow.
+- The sliders of the look come from `AppScreen.cs` by themselves, with their names and limits. So a new slider is a new setting for the agent too.
+- **The API needs a key** in the header `X-Porkshop-Key`, that's new at each start and is in `Runs/.key`. It stops web pages and casual use, but not a program that can read your files.
+- The user's own key for the server is in the Credential Manager of Windows (`Secret.cs`), one for each server. Never in `app.json`, a project or a log.
+- It's the Messages API over plain HTTP, because the SDK would be one more thing to install. The conversation only gets longer, and what the model says goes back exactly as it came, or its thoughts don't count anymore.
+- `Measured.cs` answers how large the cloud gets and when, from about 30 frames. The cloud is what you can hardly see through from the side.
+- Tested with a server on this PC that plays the model. **Not tested with the real one**, because that needs a key.
+
+### The installer
+`Setup\Make.ps1` makes `Setup\Out\Porkshop Setup.exe` (not in git) from what's built. `Setup.cs` is both the installer and the uninstaller, in C# 5, because the compiler for it is the one in Windows.
+- It installs for one user, in `%LOCALAPPDATA%\Programs\Porkshop`, without administrator rights. It only ever deletes files that it put there itself.
+- Installed, projects are in `Documents\Porkshop` instead of `Runs`. The app knows by looking for `NJFLab.slnx`.
+- The simulator brings its own .NET, in `Simulator\dotnet` (`AppHostRelativeDotNet`).
+- The publisher is Laceranima. It isn't signed, so Windows warns when somebody runs it.
+- The letters in the window are made while building (`Letters` in `AppMaker.cs`). When Unity made them at the start, 3 of 16 starts had no text at all, and after that none of 24.
+
 ## Tests with a known answer
 Before anything gets blown up:
 1. A beam that's fixed on one side bends by P x L^3 / (3 x E x I)
@@ -227,12 +245,12 @@ Don't start a step before the one before it holds on the ladder.
 Dan's plans for when the steps above work and are dialed in, in this order:
 - Check in the Claude skills that are crucial to the design
 - The app with its UI, and an API in it. **Built**, see [The app](#the-app). From now on the work on the explosion goes on inside it (Dan, 2027-01-01): the app stays open while Claude changes things, and Claude calls the API to load a scene, turn dials and refresh the viewport. Still missing in it: ladders, the second pass, and comparing two looks next to each other
-- **The next stage of the app: built** (the editor, see [The app](#the-app)). Still missing of what Dan asked: bombs that go off later than others, and objects that can break or have a material
-- **An installer** (Dan, 2027-01-01), after the editor: desktop shortcut, Start menu, uninstaller and an icon. First the app has to work outside of this folder: now it looks for `NJFLab.slnx` and keeps everything in `Runs/`, and the simulator needs .NET
-- **The camera as an object in the Scene tab** (Dan, 2027-01-01), that you drag and aim like a bomb. With a free view next to it to look around, where the right mouse button and W, A, S and D fly you through the scene, and a button to look through the film camera. Moving the camera during the film (a dolly) comes later
-- **Light sources in the scene** (Dan, 2027-01-01, for later): lamps that you place like bombs and boxes, and that light up smoke, dust and walls too
+- **The next stage of the app: built** (the editor, see [The app](#the-app)). Bombs can go off later than others. Still missing of what Dan asked: objects that can break or have a material
+- **An installer: built**, see [The installer](#the-installer)
+- **The camera as an object in the Scene tab: built**, with a free view next to it. Moving the camera during the film (a dolly) comes later
+- **Light sources in the scene: built**. They only change the picture. At `reach` meters a light makes something white completely white (so its intensity is the square of that)
 - **A toolbox for post-processing** (Dan, 2027-01-01, for later): effects on the finished picture, in a place of their own in the app. Dust needs some of it. The first one is built, see [Grit](#grit). Which other effects isn't decided yet. The rules under [Effects in the renderer](#effects-in-the-renderer) go for these too
-- **An agent in the app** (Dan's idea, 2027-01-01, not decided): ask for things in words, like keeping the whole cloud in the picture. The API can already do most of what a user can. What it can't do is answer questions about an explosion, like how high the cloud gets, when, and if that's in the picture. Suggested order: those questions first, then an MCP server on top of the API so any agent can use it, and a chat in the window last. Dan sees that as an agent window you can open, that's only available with your own key in the settings or a back end that's set up. The key never goes in a project, a log or the repo. It can only do what the API can, and change no files outside of the app (Dan): so no shell and no file tools, and a list of its own of what's allowed. Not `export` as it is now, because that overwrites any file it's given, and not `click` or `quit`
+- **An agent in the app: built**, see [The agent](#the-agent)
 - **Materials that are guessed from a mesh** (Dan, 2027-01-01): a part of the agent looks at the names, textures, shapes and thickness of the parts of an imported model, and suggests a material for each. It shows its guesses before anything is simulated, so they can be corrected
 - Your own picture or video behind the explosion (Dan, 2027-01-01, for later): load it in the app, render the explosion in front of it, and export it together as one mp4. So nothing has to be see-through. The hard part is matching the camera and the ground, so the light of the fire falls on what's in the picture
 - Compress the frames. They're binary already (`Frame.cs`), one file for each, so they can be shown while the rest is calculated. Most of it is still air

@@ -22,7 +22,8 @@ namespace NJFLab.Viewer
         /// <summary>Dust (g/m3, as if all of it was fine), as half floats. Null if there is none.</summary>
         public byte[] Dust;
 
-        public static FrameFile Load(string file)
+        /// <param name="flow">Without the wind it's faster, and takes half the memory.</param>
+        public static FrameFile Load(string file, bool flow = true)
         {
             using var from = new BinaryReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20));
             string kind = new string(from.ReadChars(4));
@@ -35,10 +36,12 @@ namespace NJFLab.Viewer
             f.Low = new Vector3(from.ReadSingle(), from.ReadSingle(), from.ReadSingle());
             f.Cell = from.ReadSingle();
             f.Fire = from.ReadBytes(4 * f.Wide * f.High * f.Deep);
-            if (kind == "NJF3" || kind == "NJF4" || kind == "NJF5") f.Flow = from.ReadBytes(8 * f.Wide * f.High * f.Deep);
+            bool flows = kind == "NJF3" || kind == "NJF4" || kind == "NJF5";
+            if (flows && flow) f.Flow = from.ReadBytes(8 * f.Wide * f.High * f.Deep);
+            else if (flows) from.BaseStream.Seek(8L * f.Wide * f.High * f.Deep, SeekOrigin.Current);
             if (kind == "NJF4" || kind == "NJF5") f.Fog = from.ReadBytes(2 * f.Wide * f.High * f.Deep);
             if (kind == "NJF5") f.Dust = from.ReadBytes(2 * f.Wide * f.High * f.Deep);
-            if (f.Flow != null && from.BaseStream.Length - from.BaseStream.Position >= 24)
+            if (flows && from.BaseStream.Length - from.BaseStream.Position >= 24)
             {
                 var ends = new float[6];
                 for (int n = 0; n < 6; n++) ends[n] = from.ReadSingle();

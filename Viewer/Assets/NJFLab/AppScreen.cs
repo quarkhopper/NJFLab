@@ -140,6 +140,8 @@ namespace NJFLab.Viewer
             Explain(runs, "Explosions from before there were projects, and the test scenes. You can change their look, but not the scene");
             Explain(newName, "A project keeps the scene, the settings, the look, the explosions and the film together");
 
+            app.tools.knobs.Clear();
+            Talk(Get<VisualElement>("agent"), Get<Button>("agentbutton"), Get<VisualElement>("ask"));
             Looks(Get<VisualElement>("looks"));
             Grits(Get<VisualElement>("grits"));
             Cameras(Get<VisualElement>("cameras"));
@@ -173,7 +175,7 @@ namespace NJFLab.Viewer
         void Looks(VisualElement to)
         {
             Look L() => app.look;
-            void Shade(string label, string what, float low, float high, bool log, Func<float> get, Action<float> set) => Slide(to, label, what, low, high, log, get, v => { set(v); app.LookChanged(); });
+            void Shade(string label, string what, float low, float high, bool log, Func<float> get, Action<float> set) => Knob(to, label, what, low, high, log, get, set);
             Shade("Exposure (K)", "The temperature that fills the picture. Higher shows more folds in bright fire", 900, 3000, false, () => L().white, v => L().white = v);
             Shade("Brightness", "Makes the finished picture lighter or darker. -1 is half as bright", -4, 4, false, () => L().exposure, v => L().exposure = v);
             Shade("Glare", "How much very bright light scatters in the lens and spills over the picture, like in a real camera. It shows most in the flash at the start", 0, 10, false, () => L().glare, v => L().glare = v);
@@ -192,11 +194,126 @@ namespace NJFLab.Viewer
             Shade("Shutter time (ms)", "How long the shutter is open. The longer, the longer the streaks that the sparks draw", 0, 33, false, () => L().shutter, v => L().shutter = v);
         }
 
+        /// <summary>A slider of the look, that agents can use too.</summary>
+        void Knob(VisualElement to, string label, string what, float low, float high, bool log, Func<float> get, Action<float> set)
+        {
+            void Set(float v) { set(v); app.LookChanged(); }
+            Slide(to, label, what, low, high, log, get, Set);
+            app.tools.knobs.Add(new Tools.Knob { name = label, what = what, low = low, high = high, get = get, set = Set });
+        }
+
+        // ---------------------------------------------------------------- the agent
+
+        void Talk(VisualElement all, Button open, VisualElement ask)
+        {
+            T Get<T>(string name) where T : VisualElement => all.Q<T>(name);
+            var agent = app.agent;
+            ScrollView talk = Get<ScrollView>("talk");
+            TextField say = Get<TextField>("say"), key = Get<TextField>("agentkey"), address = Get<TextField>("agentaddress"), model = Get<TextField>("agentmodel");
+            Button send = Get<Button>("send"), set = Get<Button>("agentset"), fresh = Get<Button>("newchat");
+            var pictures = Get<Toggle>("agentpictures");
+            VisualElement settings = Get<VisualElement>("agentsettings"), sayRow = Get<VisualElement>("sayrow");
+            Label working = null;
+            bool setting = false;
+            int shown = -1;
+            void Settings(bool on) { setting = on; (key.value, address.value, model.value, pictures.value) = ("", agent.Address, agent.ModelName, agent.seesPictures); }
+            Settings(false);
+
+            open.clicked += () => app.state.agentOpen = !app.state.agentOpen;
+            // A window of its own inside this one: the top bar drags it, and the corner makes it larger
+            this.all.Q<VisualElement>("app").Add(all);
+            void Drags(VisualElement grip, Action<Vector2> by)
+            {
+                grip.RegisterCallback<PointerDownEvent>(e => { if (e.button != 0 || e.target is Button) return; grip.CapturePointer(e.pointerId); e.StopPropagation(); });
+                grip.RegisterCallback<PointerMoveEvent>(e => { if (grip.HasPointerCapture(e.pointerId)) by(e.deltaPosition); });
+                grip.RegisterCallback<PointerUpEvent>(e => grip.ReleasePointer(e.pointerId));
+            }
+            Drags(all.Q<VisualElement>(className: "bar"), by => app.state.agentAt.position += by);
+            Drags(Get<VisualElement>("agentcorner"), by => app.state.agentAt.size += by);
+            Get<Button>("agentclose").clicked += () => app.state.agentOpen = false;
+            void Place()
+            {
+                Rect most = all.parent.contentRect, at = app.state.agentAt;
+                if (!(most.width > 0)) return;
+                at.size = Vector2.Min(Vector2.Max(at.size, new Vector2(280, 260)), most.size);
+                at.position = Vector2.Min(Vector2.Max(at.position, Vector2.zero), most.size - at.size);
+                app.state.agentAt = at;
+                (all.style.left, all.style.top, all.style.width, all.style.height) = (at.x, at.y, at.width, at.height);
+            }
+            set.clicked += () => Settings(!setting);
+            fresh.clicked += () => { agent.Clear(); setting = false; };
+            void Send()
+            {
+                if (agent.Busy) { agent.Stop(); return; }
+                if (say.value.Trim() == "") return;
+                app.StartCoroutine(agent.Send(say.value));
+                say.value = "";
+            }
+            send.clicked += Send;
+            say.RegisterCallback<KeyDownEvent>(e => { if (e.keyCode is KeyCode.Return or KeyCode.KeypadEnter && !agent.Busy) { Send(); say.schedule.Execute(() => say.Focus()); } }, TrickleDown.TrickleDown);
+            Get<Button>("agentsave").clicked += () => app.Try(() => { agent.Set(address.value, model.value, pictures.value, key.value.Trim() == "" ? null : key.value); Settings(!agent.Ready); app.status = "The settings of the agent are saved"; });
+            Get<Button>("agentforget").clicked += () => app.Try(() => { agent.Set(address.value, model.value, pictures.value, ""); Settings(true); app.status = "The key is deleted"; });
+            Get<Label>("agentabout").text = "The agent changes the scene, the camera and the look for you, and answers questions about an explosion. It uses your own key for the Claude API, and that account pays for it. You make a key at platform.claude.com.\n\n"
+                + "What you type, and what the agent looks up in this project, goes to that server. Claude's newest models keep that for 30 days. The key itself is kept by Windows, and never in a project.\n\n"
+                + "You can also use a server of your own that understands the same requests. It doesn't need a key.";
+            Get<Label>("mcpabout").text = "Agents like Claude Desktop and Claude Code can use this app too, while it's open. They get exactly the same tools as this window. Copy the setup and paste it in their settings for MCP servers.";
+            Get<Button>("mcpcopy").clicked += () =>
+            {
+                string file = System.IO.Path.GetFullPath(System.IO.Path.Combine(app.SimulatorFolder, "NJFLab.Runner.exe"));
+                GUIUtility.systemCopyBuffer = Json.Write(Json.Of(("mcpServers", Json.Of(("porkshop", Json.Of(("command", file), ("args", new[] { "mcp" })))))));
+                app.status = "Copied. Paste it in the settings of the other agent";
+            };
+            Explain(open, "Opens the agent window, where you can ask for things in words, like: keep the whole cloud in the picture");
+            Explain(fresh, "Forgets this conversation and starts another one");
+            Explain(set, "Your key, the server and the model that the agent uses");
+            Explain(send, "Sends what you typed, or stops the agent");
+            Explain(pictures, "With this on, the agent can look at pictures of the explosion, and those go to the server too");
+            Explain(Get<Button>("agentforget"), "Takes your key for this server out of Windows");
+            ask.Q<Button>("askyes").clicked += () => app.Reply(true);
+            ask.Q<Button>("askno").clicked += () => app.Reply(false);
+
+            sync.Add(() =>
+            {
+                all.EnableInClassList("open", app.state.agentOpen);
+                open.EnableInClassList("on", app.state.agentOpen);
+                ask.EnableInClassList("open", app.asking != null);
+                if (app.asking != null) ask.Q<Label>("asktext").text = app.asking.text;
+                if (!app.state.agentOpen) return;
+                Place();
+                bool chat = !setting && agent.Ready;
+                settings.style.display = chat ? DisplayStyle.None : DisplayStyle.Flex;
+                talk.style.display = sayRow.style.display = chat ? DisplayStyle.Flex : DisplayStyle.None;
+                set.text = setting && agent.Ready ? "Back" : "Settings";
+                set.SetEnabled(agent.Ready);
+                fresh.SetEnabled(!agent.Busy);
+                send.text = agent.Busy ? "Stop" : "Send";
+                if (shown > agent.log.Count || shown < 0)
+                {
+                    talk.Clear();
+                    shown = 0;
+                    talk.Add(working = new Label { enableRichText = false });
+                    working.AddToClassList("step");
+                }
+                bool more = shown < agent.log.Count;
+                for (; shown < agent.log.Count; shown++)
+                {
+                    var (kind, text) = agent.log[shown];
+                    var line = new Label(text) { enableRichText = false };
+                    line.selection.isSelectable = true;
+                    if (kind != Agent.Kind.Agent) line.AddToClassList(kind == Agent.Kind.User ? "mine" : kind == Agent.Kind.Step ? "step" : "bad");
+                    talk.Insert(talk.childCount - 1, line);
+                }
+                string now = agent.Busy ? agent.Doing + "..." : agent.log.Count == 0 ? "Ask for something, like: make the smoke darker, how high does the cloud get, or keep the whole cloud in the picture." : "";
+                if (working.text != now) { working.text = now; more = true; }
+                if (more) talk.schedule.Execute(() => talk.scrollOffset = new Vector2(0, float.MaxValue)).ExecuteLater(50);
+            });
+        }
+
         void Grits(VisualElement to)
         {
             void Of(string what, Func<Grit> get, Action<Grit> set)
             {
-                void Grain(string label, string help, float low, float high, bool log, Func<Grit, float> of, Func<Grit, float, Grit> with) => Slide(to, $"{what}: {label}", help, low, high, log, () => of(get()), v => { set(with(get(), v)); app.LookChanged(); });
+                void Grain(string label, string help, float low, float high, bool log, Func<Grit, float> of, Func<Grit, float, Grit> with) => Knob(to, $"{what}: {label}", help, low, high, log, () => of(get()), v => set(with(get(), v)));
                 string it = what.ToLowerInvariant();
                 Grain("strength", $"Small variations with contrast, that make the {it} look gritty. They move along with the wind. 0 is none", 0, 3, false, g => g.strength, (g, v) => { g.strength = v; return g; });
                 Grain("size (m)", $"How wide the largest grains in the {it} are. Smaller than a pixel doesn't show", 0.05f, 10, true, g => g.size, (g, v) => { g.size = v; return g; });
@@ -249,7 +366,7 @@ namespace NJFLab.Viewer
             });
             Menu("edit", "Changes what's selected in the scene", m =>
             {
-                Item(m, "Undo\tCtrl+Z", app.project != null, app.Undo);
+                Item(m, "Undo\tCtrl+Z", app.project != null, () => app.Undo());
                 Item(m, "Duplicate\tCtrl+D", app.CanChange, () => app.Duplicate(app.selected));
                 Item(m, "Delete\tDel", app.CanChange, () => app.Delete(app.selected));
             });
@@ -430,7 +547,7 @@ namespace NJFLab.Viewer
                     number.AddToClassList("wide");
                     row.Add(number);
                     Explain(row, what);
-                    number.RegisterValueChangedCallback(e => { if (!float.IsFinite(e.newValue)) return; app.Remember(camera); set(Mathf.Clamp(e.newValue, low, high)); if (camera) app.Moved(app.camera); });
+                    number.RegisterValueChangedCallback(e => { if (!float.IsFinite(e.newValue)) return; app.Remember(camera ? App.Changed.Camera : App.Changed.Scene); set(Mathf.Clamp(e.newValue, low, high)); if (camera) app.Moved(app.camera); });
                     inspect.Add(() => { if (!Typing(number)) number.SetValueWithoutNotify((float)Math.Round(get(), 3)); });
                 }
                 if (camera)
@@ -447,6 +564,9 @@ namespace NJFLab.Viewer
                     var here = new Button(() => app.Try(app.CameraToHere)) { text = "Move the camera to where you look from now" };
                     Explain(here, "Gives the camera of the film the place, the aim and the lens of your own view of the scene");
                     inspector.Add(here);
+                    var fit = new Button(() => app.Try(app.FitCamera)) { text = "Fit the whole cloud in the picture" };
+                    Explain(fit, "Aims the camera and moves it back until all of the calculated explosion stays in the picture");
+                    inspector.Add(fit);
                     foreach (var each in inspect) each();
                     return;
                 }
@@ -505,7 +625,7 @@ namespace NJFLab.Viewer
                 moved = true;
                 if (holds && app.selected is { } t)
                 {
-                    if (!kept) { app.Remember(!app.CanChange); kept = true; }
+                    if (!kept) { app.Remember(app.CanChange ? App.Changed.Scene : App.Changed.Camera); kept = true; }
                     static float Snap(float v) => Mathf.Round(v * 10) / 10;
                     if (e.shiftKey) t.y = Snap(Mathf.Max(0, was.y + (began.y - at.y) * schematic.MetersAt(was)));
                     else if (OnLevel(at, was.y, out var now)) (t.x, t.z) = (Snap(was.x + now.x - grab.x), Snap(was.z + now.z - grab.z));

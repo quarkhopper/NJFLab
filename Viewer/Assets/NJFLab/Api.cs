@@ -10,6 +10,7 @@ namespace NJFLab.Viewer
     /// <summary>
     /// Lets other programs on this PC steer the app, over http. It can't be reached from another PC, and web pages
     /// can't use it either: a browser always says which page asks (Origin), and under which name it found us (Host).
+    /// It also takes a key, that's new each time the app starts and is in a file with the projects. The MCP server reads it there.
     /// </summary>
     public sealed class Api : IDisposable
     {
@@ -41,10 +42,16 @@ namespace NJFLab.Viewer
         readonly HttpListener listener = new();
         readonly ConcurrentQueue<Request> waiting = new();
 
-        public Api()
+        readonly string key;
+        /// <param name="keyFile">Where the key goes.</param>
+        public Api(string keyFile)
         {
             listener.Prefixes.Add($"http://127.0.0.1:{Port}/");
             listener.Start();
+            var random = new byte[32];
+            using (var dice = System.Security.Cryptography.RandomNumberGenerator.Create()) dice.GetBytes(random);
+            key = BitConverter.ToString(random).Replace("-", "");
+            File.WriteAllText(keyFile, key);
             new Thread(Listen) { IsBackground = true }.Start();
         }
 
@@ -55,6 +62,7 @@ namespace NJFLab.Viewer
                 {
                     var asked = listener.GetContext();
                     bool ours = IPAddress.IsLoopback(asked.Request.RemoteEndPoint.Address) && asked.Request.Headers["Origin"] == null
+                        && asked.Request.Headers["X-Porkshop-Key"] == key
                         && asked.Request.Headers["Host"] == $"127.0.0.1:{Port}" && asked.Request.ContentLength64 < 1 << 20;
                     if (ours) waiting.Enqueue(new Request(asked));
                     else { asked.Response.StatusCode = 403; asked.Response.Close(); }

@@ -22,7 +22,8 @@ namespace NJFLab.Viewer
     public sealed class Simulation
     {
         const string Program = "NJFLab.Runner";
-        readonly string root;
+        readonly string built, runs;
+        readonly bool installed;
         Process process;
 
         /// <summary>Where its frames go. Empty if nothing was started yet.</summary>
@@ -33,10 +34,10 @@ namespace NJFLab.Viewer
         /// <summary>What it says about its results, or what went wrong.</summary>
         public string Says => Folder != "" && File.Exists(Path.Combine(Folder, "run.txt")) ? ReadShared(Path.Combine(Folder, "run.txt")) : "";
 
-        public Simulation(string root) => this.root = root;
+        /// <param name="installed">It never changes then, so a run doesn't need a copy.</param>
+        public Simulation(string built, string runs, bool installed) => (this.built, this.runs, this.installed) = (built, runs, installed);
 
-        string Built => Path.Combine(root, "Runner", "bin", "Release", "net10.0");
-        string Copies => Path.Combine(root, "Runs", ".simulator");
+        string Copies => Path.Combine(runs, ".simulator");
 
         /// <summary>Reads a file that the simulator may still be writing.</summary>
         public static string ReadShared(string file)
@@ -54,13 +55,14 @@ namespace NJFLab.Viewer
         /// <summary>Takes a copy, so building a new simulator never has to wait for a run.</summary>
         string Copy()
         {
-            if (!File.Exists(Path.Combine(Built, Program + ".exe"))) throw new InvalidOperationException("The simulator isn't built yet: dotnet build NJFLab.slnx -c Release");
+            if (!File.Exists(Path.Combine(built, Program + ".exe"))) throw new InvalidOperationException(installed ? "The simulator is missing. Install Porkshop again" : "The simulator isn't built yet: dotnet build NJFLab.slnx -c Release");
+            if (installed) return built;
             Directory.CreateDirectory(Copies);
             foreach (string old in Directory.GetDirectories(Copies))
                 try { Directory.Delete(old, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // still running
             string to = Path.Combine(Copies, Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(to);
-            foreach (string file in Directory.GetFiles(Built)) File.Copy(file, Path.Combine(to, Path.GetFileName(file)));
+            foreach (string file in Directory.GetFiles(built)) File.Copy(file, Path.Combine(to, Path.GetFileName(file)));
             return to;
         }
 
@@ -84,7 +86,7 @@ namespace NJFLab.Viewer
             if (Running) throw new InvalidOperationException("An explosion is still being calculated. Stop it first");
             var mine = turned.Where(t => t.scene == scene.name && scene.dials.Any(d => d.name == t.name)).ToArray();
             double Of(string name) => mine.LastOrDefault(t => t.name == name)?.value ?? scene.dials.FirstOrDefault(d => d.name == name)?.value ?? 0;
-            Folder = Path.Combine(root, "Runs", home ?? scene.name, "run-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) + "-app");
+            Folder = Path.Combine(runs, home ?? scene.name, "run-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) + "-app");
             Expected = (int)Math.Round(Of("duration") * Of("framesPerSecond")) + 1;
             string dials = string.Concat(mine.Select(t => $" --{t.name} {t.value.ToString("R", CultureInfo.InvariantCulture)}"));
             if (things != null)

@@ -16,6 +16,7 @@
             <ui:Button name="through" text="Look through camera" />
             <ui:Button name="preview" text="Preview" />
             <ui:Button name="simulate" text="Simulate" />
+            <ui:Button name="agentbutton" text="Agent" />
             <ui:VisualElement class="space" />
             <ui:VisualElement name="filmsettings" class="bar">
                 <ui:Label text="Film length (s)" />
@@ -43,6 +44,11 @@
                 </ui:VisualElement>
                 <ui:VisualElement name="view">
                     <ui:Label name="empty" />
+                </ui:VisualElement>
+                <ui:VisualElement name="ask">
+                    <ui:Label name="asktext" />
+                    <ui:Button name="askyes" text="Allow" class="main" />
+                    <ui:Button name="askno" text="Don't allow" />
                 </ui:VisualElement>
                 <ui:VisualElement name="timeline">
                     <ui:Button name="play" text="Play" />
@@ -76,6 +82,35 @@
                     <ui:Label text="Older explosions, without a project" class="title" />
                     <ui:ListView name="runs" />
                     <ui:Button name="closestart" text="Close" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement name="agent" class="panel">
+                <ui:VisualElement class="bar">
+                    <ui:Label text="Agent" class="title" />
+                    <ui:VisualElement class="space" />
+                    <ui:Button name="newchat" text="New chat" />
+                    <ui:Button name="agentset" text="Settings" />
+                    <ui:Button name="agentclose" text="Close" />
+                </ui:VisualElement>
+                <ui:ScrollView name="talk" />
+                <ui:VisualElement name="agentsettings">
+                    <ui:Label name="agentabout" class="quiet" />
+                    <ui:VisualElement class="row"><ui:Label text="Your key" /><ui:TextField name="agentkey" class="wide" password="true" /></ui:VisualElement>
+                    <ui:VisualElement class="row"><ui:Label text="Server" /><ui:TextField name="agentaddress" class="wide" /></ui:VisualElement>
+                    <ui:VisualElement class="row"><ui:Label text="Model" /><ui:TextField name="agentmodel" class="wide" /></ui:VisualElement>
+                    <ui:Toggle name="agentpictures" text="Let the agent see pictures of the explosion" />
+                    <ui:VisualElement class="row">
+                        <ui:Button name="agentsave" text="Save" class="main" />
+                        <ui:Button name="agentforget" text="Delete the key" />
+                    </ui:VisualElement>
+                    <ui:Label text="Other agents" class="title" />
+                    <ui:Label name="mcpabout" class="quiet" />
+                    <ui:Button name="mcpcopy" text="Copy the setup for other agents" />
+                </ui:VisualElement>
+                <ui:VisualElement name="agentcorner" />
+                <ui:VisualElement name="sayrow" class="bar">
+                    <ui:TextField name="say" />
+                    <ui:Button name="send" text="Send" class="main" />
                 </ui:VisualElement>
             </ui:VisualElement>
             <ui:VisualElement name="right" class="panel">

@@ -22,6 +22,7 @@ const string Help = """
     dials                               lists all dials
     scenes                              lists all scenes
     describe                            scenes and dials as JSON, for the app
+    mcp                                 lets an agent like Claude use the app that's open
     """;
 
 try
@@ -34,6 +35,7 @@ try
         "detail" => AddDetail(args),
         "dials" => Print(Dials.All.Select(d => $"{d.Name,-16} {Dials.Text(d.Default) + " " + d.Unit,-10} {d.What}")),
         "scenes" => Print(Scenes.All.Select(s => $"{s.Name,-10} {s.What}. Uses {string.Join(", ", s.Uses)}")),
+        "mcp" => Mcp.Serve().GetAwaiter().GetResult(),
         "describe" => Print([JsonSerializer.Serialize(new
         {
             scenes = Scenes.All.Select(s => new

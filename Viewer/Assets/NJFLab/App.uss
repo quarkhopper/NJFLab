@@ -1,6 +1,6 @@
 /* Dark, small and calm, so the explosion is the brightest thing on the screen */
 :root { --back: #101114; --panel: #1b1d22; --field: #272a31; --line: #33373f; --text: #d6d9de; --quiet: #969ca8; --fire: #ff8c32; }
-#app { flex-grow: 1; background-color: var(--back); color: var(--text); font-size: 11px; }
+#app { flex-grow: 1; background-color: var(--back); color: var(--text); font-size: 11px; -unity-font-definition: url("Letters.asset"); }
 .bar { flex-direction: row; align-items: center; flex-shrink: 0; }
 #menus { height: 22px; padding: 0 4px; background-color: #15161a; }
 #title { flex-grow: 1; -unity-text-align: middle-center; color: var(--quiet); margin-right: 200px; }
@@ -102,4 +102,27 @@ Foldout > .unity-foldout__content { margin-left: 0; }
 .unity-base-dropdown__label { font-size: 11px; margin: 0; padding: 0; flex-grow: 1; -unity-text-align: middle-left; }
 .unity-base-dropdown__separator { height: 1px; min-height: 1px; margin: 3px 0; padding: 0; background-color: var(--line); }
 .keys { font-size: 11px; color: var(--quiet); margin: 0 0 0 auto; padding: 0 0 0 24px; -unity-text-align: middle-right; }
-#preview.on, #through.on { border-color: var(--fire); color: var(--fire); }
+#preview.on, #through.on, #agentbutton.on { border-color: var(--fire); color: var(--fire); }
+#agent { position: absolute; display: none; border-width: 1px; border-color: #55606e; border-radius: 5px; padding: 6px; }
+#agentcorner { position: absolute; right: 0; bottom: 0; width: 12px; height: 12px; border-right-width: 3px; border-bottom-width: 3px; border-color: #55606e; border-bottom-right-radius: 5px; }
+#agent.open { display: flex; }
+#agent .bar Button { margin-left: 4px; }
+#talk { flex-grow: 1; flex-basis: 0; margin: 4px 0; }
+#talk Label { white-space: normal; margin: 0 0 6px 0; padding: 0; font-size: 12px; color: var(--text); -unity-text-align: upper-left; }
+#talk .mine { background-color: var(--field); border-radius: 4px; padding: 5px 7px; margin-left: 30px; }
+#talk .step { color: var(--quiet); font-size: 11px; margin: 0 0 3px 0; }
+#talk .bad { color: #ff9a80; font-size: 11px; }
+#agentsettings { flex-grow: 1; }
+#agentsettings .row { height: 24px; }
+#agentsettings .row > Label { width: 70px; }
+#agentsettings .wide { flex-grow: 1; flex-basis: 0; margin: 0; }
+#agentsettings Toggle { margin: 4px 0; flex-direction: row-reverse; justify-content: flex-end; }
+#agentsettings Button { margin-right: 4px; }
+#agentpictures > .unity-toggle__input { flex-grow: 0; }
+#sayrow { padding: 0 10px 4px 0; }
+#say { flex-grow: 1; flex-basis: 0; margin: 0; }
+#say .unity-base-text-field__input { height: 22px; font-size: 12px; }
+#ask { display: none; flex-direction: row; align-items: center; padding: 6px 10px; background-color: #3a2413; border-top-width: 1px; border-color: var(--fire); flex-shrink: 0; }
+#ask.open { display: flex; }
+#ask Button { margin-left: 6px; }
+#asktext { flex-grow: 1; flex-basis: 0; white-space: normal; color: var(--text); font-size: 12px; }

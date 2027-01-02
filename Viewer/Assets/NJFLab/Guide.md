@@ -26,6 +26,16 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs,
 - Hold the **right button** and move the mouse to look around. Keep holding it and use **W, A, S and D** to fly, and **E** and **Q** to go up and down. **Shift** is faster.
 - Did you find a good place? Select the camera and press **Move the camera to where you look from now**.
 - For a fire that towers over you, go close and turn up **Lens angle**.
+- **Fit the whole cloud in the picture**, in the Inspector of the camera, aims it and moves it back until all of the calculated explosion stays in view.
+
+# Ask the agent
+- **Agent** at the top opens a window where you ask for things in words, like "keep the whole cloud in the picture", "how high does it get?" or "put a blue light behind the wall". Drag it by its top, and make it larger at its corner.
+- It uses your own key for the Claude API. You make one at platform.claude.com and paste it in the settings of that window. Your account there pays for what you use. Windows keeps the key, and it's never in a project.
+- What you type goes to that server, and what the agent looks up in this project too. You can turn pictures off.
+- It can only do what's in its list: change the scene, the camera, the look and the settings, and answer questions. It can't get to other files on your PC. Before it calculates or renders something, you have to press **Allow**.
+- **Edit > Undo** takes back what it changed.
+- Other agents, like Claude Desktop and Claude Code, can use the same list while Porkshop is open. **Copy the setup for other agents** gives you what to paste in their settings.
+
 # Choose how fine it is
 - **Cell size** decides how much detail the explosion has and how long it takes. Cells half as large need about 16 times as much work.
 - **Fit detail to the largest bomb** chooses it for you. Do that again after you change the fuel.

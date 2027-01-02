@@ -25,6 +25,11 @@ namespace NJFLab.Viewer
             public bool preview = true;
             /// <summary>If the Scene tab looks through the camera of the film.</summary>
             public bool through;
+            /// <summary>The agent window: if it's open, and its settings. Empty is the standard, and the key is somewhere else (Secret.cs).</summary>
+            public bool agentOpen, agentBlind;
+            public string agentAddress = "", agentModel = "";
+            /// <summary>Where the agent window is and how large, in the units of the layout.</summary>
+            public Rect agentAt = new(760, 90, 340, 480);
             /// <summary>How long the last film took to render, in seconds for each million pixels.</summary>
             public float drawing = 0.25f;
             /// <summary>What comes after the calculation, also if the app was closed in the meantime.</summary>
@@ -55,7 +60,7 @@ namespace NJFLab.Viewer
         public string[] runs = Array.Empty<string>();
         public string status = "";
         /// <summary>What's open, or null while an older explosion is.</summary>
-        public Project project;
+        [NonSerialized] public Project project;
         /// <summary>The finished film, or empty. Only that can be exported.</summary>
         public string filmFile = "";
         public int Frames => stage?.player.Count ?? 0;
@@ -64,7 +69,9 @@ namespace NJFLab.Viewer
         public int Drawn => pictures.Count;
         public bool Filming => film != null;
 
-        string root, wrong = "";
+        string wrong = "";
+        public Agent agent;
+        public Tools tools;
         AssetBundle assets;
         Stage stage;
         AppScreen screen;
@@ -80,19 +87,29 @@ namespace NJFLab.Viewer
         double clock;
         float moved = -1, looked;
 
-        string RunsFolder => Path.Combine(root, "Runs");
+        /// <summary>All projects and explosions: next to the code, or in Documents if the app was installed.</summary>
+        string RunsFolder;
+        /// <summary>The program with the code, or the folder where the app was installed.</summary>
+        public bool Installed { get; private set; }
+        public string SimulatorFolder { get; private set; }
         string StateFile => Path.Combine(RunsFolder, "app.json");
         string OpenFolder => Path.Combine(RunsFolder, state.run);
         bool Moving => UnityEngine.Time.unscaledTime - moved < 0.25f;
 
         void Start()
         {
+            string root = null;
             for (var folder = new DirectoryInfo(Application.dataPath); folder != null && root == null; folder = folder.Parent)
                 if (File.Exists(Path.Combine(folder.FullName, "NJFLab.slnx"))) root = folder.FullName;
-            if (root == null) throw new InvalidOperationException("The app has to be in the folder of NJFLab");
+            Installed = root == null;
+            RunsFolder = Installed ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Porkshop") : Path.Combine(root, "Runs");
+            SimulatorFolder = Installed ? Path.Combine(Path.GetDirectoryName(Application.dataPath), "Simulator") : Path.Combine(root, "Runner", "bin", "Release", "net10.0");
+            Directory.CreateDirectory(RunsFolder);
+            tools = new Tools(this);
+            agent = new Agent(this, tools);
             Application.logMessageReceived += (what, _, kind) => { if (kind is LogType.Exception or LogType.Error) status = wrong = what; };
             QualitySettings.vSyncCount = 1;
-            (simulation, previewer) = (new Simulation(root), new Simulation(root));
+            (simulation, previewer) = (new Simulation(SimulatorFolder, RunsFolder, Installed), new Simulation(SimulatorFolder, RunsFolder, Installed));
             if (File.Exists(StateFile)) JsonUtility.FromJsonOverwrite(File.ReadAllText(StateFile), state);
             if (!state.sized) // the first time. After that Windows remembers how large you made it
             {
@@ -158,11 +175,12 @@ namespace NJFLab.Viewer
             if (opened.run != "" && Directory.Exists(run) && Directory.EnumerateFiles(run, "*.njf").Any()) Open(opened.run);
             else { stage.player.Close(); reading.Clear(); standing = ""; (state.run, state.frame, clock) = ("", 0, 0); }
             ShowTab(filmFile != "" ? 2 : Frames > 1 ? 1 : 0);
+            screen.ShowStart(false);
             status = exported = "";
             Save();
         }
 
-        public Thing selected;
+        [NonSerialized] public Thing selected;
         /// <summary>What you hold the camera of the film by in the scene: where it is, and what it looks at.</summary>
         public readonly Thing camera = new() { kind = "camera", name = "Camera" }, aim = new() { kind = "aim", name = "What the camera looks at" };
         bool IsCamera(Thing t) => t == camera || t == aim;
@@ -174,7 +192,7 @@ namespace NJFLab.Viewer
         public void LookThrough(bool on) { state.through = on; viewChanged = true; }
         public void CameraToHere()
         {
-            Remember(true);
+            Remember(Changed.Camera);
             view.Put(Seen.Eye, Seen.Target);
             view.lens = Seen.lens;
             ViewChanged();
@@ -187,7 +205,9 @@ namespace NJFLab.Viewer
             ViewChanged();
         }
 
-        readonly List<(string Json, bool Camera)> undo = new();
+        readonly List<(string Json, Changed What)> undo = new();
+        /// <summary>What a change was about. Undo leaves the rest as it is.</summary>
+        public enum Changed { Scene, Camera, Look }
         /// <summary>Changes the project, in a way that can be undone.</summary>
         public void Edit(Action change)
         {
@@ -197,29 +217,24 @@ namespace NJFLab.Viewer
             unsaved = true;
         }
         /// <summary>Undo comes back to how it is now.</summary>
-        /// <param name="ofCamera">The camera gets changed. Otherwise undo leaves that where it is.</param>
-        public void Remember(bool ofCamera = false)
+        public void Remember(Changed what = Changed.Scene)
         {
-            undo.Add((JsonUtility.ToJson(project), ofCamera));
+            undo.Add((JsonUtility.ToJson(project), what));
             if (undo.Count > 200) undo.RemoveAt(0);
             unsaved = true;
         }
-        public void Undo()
+        public bool Undo()
         {
-            if (undo.Count == 0 || project == null) return;
-            var (json, ofCamera) = undo[^1];
+            if (undo.Count == 0 || project == null) return false;
+            var (json, what) = undo[^1];
             var was = JsonUtility.FromJson<Project>(json);
             undo.RemoveAt(undo.Count - 1);
-            if (ofCamera)
-            {
-                JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(was.view), view);
-                ViewChanged();
-                return;
-            }
+            if (what == Changed.Camera) { JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(was.view), view); ViewChanged(); return true; }
+            if (what == Changed.Look) { JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(was.look), look); LookChanged(); return true; }
             int at = project.things.IndexOf(selected);
             (project.things, project.dials, project.seconds, project.speed, project.size) = (was.things, was.dials, was.seconds, was.speed, was.size);
             selected = at >= 0 && at < project.things.Count ? project.things[at] : null;
-            unsaved = true;
+            return unsaved = true;
         }
         public void Add(string kind) => Edit(() =>
         {
@@ -703,6 +718,7 @@ namespace NJFLab.Viewer
         void Update()
         {
             if (stage == null) return;
+            if (asking != null && UnityEngine.Time.unscaledTime - asking.since > 300) Reply(false);
             (camera.Place, aim.Place) = (view.Eye, view.Target);
             if (describing is { IsCompleted: true })
             {
@@ -734,7 +750,12 @@ namespace NJFLab.Viewer
         void LookForFrames()
         {
             if (api == null)
-                try { api = new Api(); } catch (Exception e) { status = $"Other programs can't steer this app yet: {e.Message}"; }
+                try
+                {
+                    api = new Api(Path.Combine(RunsFolder, ".key"));
+                    File.WriteAllText(Path.Combine(RunsFolder, ".tools.json"), Json.Write(tools.List("inputSchema")));
+                }
+                catch (Exception e) { status = $"Other programs can't steer this app yet: {e.Message}"; }
             FindRuns();
             if (unsaved && !Moving) Save();
             if (film != null || simulation.Folder == "") return;
@@ -818,6 +839,70 @@ namespace NJFLab.Viewer
             screen.Show(made);
             fresh = finished;
         }
+
+        // ---------------------------------------------------------------- for agents, and for fitting the camera
+
+        Task<Measured> measuring;
+        string measured = "";
+        /// <summary>How large the explosion that's open gets, and when.</summary>
+        public Task<Measured> Measure()
+        {
+            if (state.run == "") throw new InvalidOperationException("Nothing was calculated yet");
+            var files = Directory.GetFiles(OpenFolder, "*.njf").OrderBy(f => f, StringComparer.Ordinal).ToArray();
+            string key = $"{state.run} {files.Length}";
+            if (measuring == null || measured != key || measuring.IsFaulted) (measuring, measured) = (Measured.Of(OpenFolder, files, Finished(OpenFolder)), key);
+            return measuring;
+        }
+        /// <summary>How wide the film is, compared to how high.</summary>
+        public float Shape => project != null ? (float)project.Size.Wide / project.Size.High : 16 / 9f;
+        public void FitCamera(Measured to)
+        {
+            var fit = to.Fit(view, Shape);
+            if (project != null) Remember(Changed.Camera);
+            JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(fit), view);
+            ViewChanged();
+        }
+        public void FitCamera()
+        {
+            if (Busy) throw new InvalidOperationException("Something is still being calculated. Wait until it's done");
+            StartCoroutine(Later(Measure(), FitCamera));
+        }
+        IEnumerator Later(Task<Measured> work, Action<Measured> then)
+        {
+            status = "Measuring the cloud";
+            while (!work.IsCompleted) yield return null;
+            status = "";
+            Try(() => then(work.Result));
+        }
+        public void SeekTime(double time) => Seek(Frames == 0 ? 0 : FrameAt(time));
+        /// <summary>The picture of this moment in the Explosion tab, once it's completely drawn.</summary>
+        public RenderTexture PictureNow => state.tab == 1 && fresh && !lookChanged && !viewChanged && pictures.TryGetValue(state.frame, out var made) ? made : null;
+        public byte[] Jpg(RenderTexture of, int most)
+        {
+            float part = Mathf.Min(1, most / (float)of.width);
+            var small = RenderTexture.GetTemporary((int)(of.width * part), (int)(of.height * part), 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            Graphics.Blit(of, small);
+            var copy = new Texture2D(small.width, small.height, TextureFormat.RGB24, false);
+            RenderTexture.active = small;
+            copy.ReadPixels(new Rect(0, 0, small.width, small.height), 0, 0);
+            RenderTexture.active = null;
+            RenderTexture.ReleaseTemporary(small);
+            byte[] jpg = copy.EncodeToJPG(85);
+            Destroy(copy);
+            return jpg;
+        }
+
+        /// <summary>Something that an agent wants, and that you have to allow first. Without an answer in 5 minutes it's a no.</summary>
+        public sealed class Question { public string text; public bool? yes; public float since; }
+        public Question asking;
+        public Question Ask(string text)
+        {
+            if (asking != null) throw new InvalidOperationException("The user is still looking at another question");
+            return asking = new Question { text = text, since = UnityEngine.Time.unscaledTime };
+        }
+        public void Reply(bool yes) { if (asking != null) asking.yes = yes; asking = null; }
+        /// <summary>Who asked doesn't need it anymore.</summary>
+        public void Withdraw() => Reply(false);
 
         string lampsNow = "";
         /// <summary>Gives the lights of the scene to the picture, if something about them changed.</summary>
@@ -928,11 +1013,24 @@ namespace NJFLab.Viewer
             {
                 var asked = new Asked();
                 string body = request.body.Trim();
-                if (body != "") JsonUtility.FromJsonOverwrite(body, asked);
+                if (body != "" && request.what != "POST /tool") JsonUtility.FromJsonOverwrite(body, asked);
                 switch (request.what)
                 {
                     case "GET /state": break;
                     case "GET /scenes": request.Answer(JsonUtility.ToJson(scenes, true)); return;
+                    case "GET /tools": request.Answer(Json.Write(tools.List("inputSchema"))); return;
+                    case "POST /tool":
+                        var call = Json.Read(body);
+                        string tool = call.Get<string>("name") ?? "";
+                        status = exported = $"An agent uses {tool.Replace('_', ' ')}";
+                        StartCoroutine(tools.Run(tool, call.Get<Dictionary<string, object>>("arguments") ?? new(), r =>
+                        {
+                            var answer = Json.Of(("text", r.text), ("wrong", r.wrong));
+                            if (r.jpg != null) answer["jpg"] = Convert.ToBase64String(r.jpg);
+                            request.Answer(Json.Write(answer));
+                        }));
+                        return;
+                    case "POST /agent": state.agentOpen = true; StartCoroutine(agent.Send(asked.name ?? "")); break;
                     case "GET /runs": request.Answer("[" + string.Join(",", runs.Select(r => $"\"{r}\"")) + "]"); return;
                     case "GET /view": request.Answer(Png(pictures.TryGetValue(state.frame, out var now) ? now : throw new InvalidOperationException("It's still being drawn")), "image/png"); return;
                     case "GET /picture": StartCoroutine(Picture(request)); return;
