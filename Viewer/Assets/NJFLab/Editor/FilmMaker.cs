@@ -17,7 +17,7 @@ namespace NJFLab.Viewer
     /// -from 1.7 (how high the camera is, in m) and -ground 0.15 (the part of the light that the ground gives back. That's soil, and pale dry ground gives about 0.4)
     /// -breading 1 (which part of the edge gets fine folds, the most violent places first. 0 is off, the standard, 0.1 only the most violent, and 1 everywhere), with
     /// -crisp 4 (how strong), -crumbs 8 (the widest folds, in cells), -loose 2 (how far they can push the surface), -uneven 0 (more energy in some places and less in others) and -finer 2 (cells in one of the simulation). See Shell.cs
-    /// -bits 0 (flecks that fly along, for each m3 of the edge), -fleck 6 (how wide the smallest are, in cm) and -shutter 16 (how long their streaks are, in ms)
+    /// -bits 0 (flecks that fly along, for each m3 of the edge), -fleck 4 (how wide the smallest are, in cm) and -shutter 16 (how long their streaks are, in ms)
     /// -only 9,30,60 (only these frames)
     /// It makes a film.mp4, a film.html that plays in a browser, and a picture of each frame. The width and height have to be even.
     /// </summary>

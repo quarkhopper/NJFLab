@@ -57,13 +57,13 @@ Shader "NJFLab/Bits"
                 across = dot(across, across) > 1e-12 ? normalize(across) : normalize(cross(to, float3(0, 1, 0)));
                 // Thinner than a pixel can't be drawn, so that gets see-through instead
                 float pixel = far * 2 / (UNITY_MATRIX_P._m11 * _ScaledScreenParams.y) * (UNITY_MATRIX_P._m11 < 0 ? -1 : 1);
-                float wide = b.wide * saturate(b.life * 8), drawn = max(wide, 1.3 * pixel), goes = length(Way(b, most) - b.at);
+                float wide = b.wide, drawn = max(wide, 1.3 * pixel), goes = length(Way(b, most) - b.at);
                 // A dot that doesn't move still is as long as it's wide
                 if (goes < drawn) at += normalize(cross(across, to)) * (part - 0.5) * drawn;
                 at += across * (corner.y - 0.5) * drawn;
                 o.clip = TransformWorldToHClip(at);
                 // It's only for a part of the time in each place along its streak. Hot ones are still bright then, like in a photo
-                float there = wide / drawn * drawn / (drawn + goes) * exp(-through);
+                float there = wide / drawn * drawn / (drawn + goes) * exp(-through) * b.shown;
                 float3 here = (b.at - _Low) / _Size;
                 float4 light = SAMPLE_TEXTURE3D_LOD(_Light, sampler_linear_clamp, here, 0);
                 o.color = float4((GlowOf(b.heat, _WhiteHot) + _Gives * light.rgb / max(light.a, 0.01)) * _Exposure * there, there);

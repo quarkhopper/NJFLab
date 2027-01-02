@@ -167,9 +167,9 @@ namespace NJFLab.Viewer
                     Swap(ref off, "Push", (k, to) => { Set(k, "_Fine", fine); Set(k, "_Was", off); Set(k, "_To", to); });
                     (lowWas, sizeWas) = (low, size);
                     if (bits <= 0) continue;
-                    // Each lives 0.9 s on average, so this keeps as many in the air as asked for
+                    // Each lives 1.3 s on average, so this keeps as many in the air as asked for
                     int carry = sums.FindKernel("Carry");
-                    sums.SetFloat("_Chance", bits * size.x * size.y * size.z * between / Steps / 0.9f / Most);
+                    sums.SetFloat("_Chance", bits * size.x * size.y * size.z * between / Steps / 1.3f / Most);
                     sums.SetFloat("_Least", least);
                     sums.SetBool("_Half", n % 2 == 0);
                     sums.SetBuffer(carry, "_Bits", flecks);

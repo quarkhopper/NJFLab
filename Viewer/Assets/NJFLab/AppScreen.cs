@@ -64,7 +64,7 @@ namespace NJFLab.Viewer
             Shade("Crumb size", "How wide the widest folds of the breading are, in cells of the simulation", 2, 16, false, () => L().crumbs, v => L().crumbs = v);
             Shade("Looseness", "How far the breading can push the surface before it goes back", 0.5f, 6, false, () => L().loose, v => L().loose = v);
             Shade("Unevenness", "Gives the swirls more energy in some places and less in others. The patches travel with the fire", 0, 2, false, () => L().uneven, v => L().uneven = v);
-            Shade("Bits (per m3)", "Flecks that fly along at the edge of the fire. Hot ones glow, and cooled ones are dark. 0 is none", 0, 100, false, () => L().bits, v => L().bits = v);
+            Shade("Bits (per m3)", "Flecks that move along inside the fire. Hot ones glow, and cooler ones are dark. 0 is none", 0, 100, false, () => L().bits, v => L().bits = v);
             Shade("Bit size (cm)", "How wide the smallest bits are. A few are up to 5 times as wide", 1, 15, false, () => L().fleck, v => L().fleck = v);
             Shade("Streaks (ms)", "How long the shutter is open. The longer, the longer the streaks that the bits draw", 0, 33, false, () => L().shutter, v => L().shutter = v);
             Shade("Exposure (K)", "The temperature that fills the picture. Higher shows more folds in bright fire", 900, 3000, false, () => L().white, v => L().white = v);

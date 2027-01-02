@@ -25,7 +25,7 @@ namespace NJFLab.Viewer
         /// <summary>-1 makes the finished picture half as bright.</summary>
         public float exposure = 0;
         /// <summary>See Shell.cs for these.</summary>
-        public float breading = 0, crisp = 4, crumbs = 8, loose = 2, uneven = 0, bits = 0, fleck = 6;
+        public float breading = 0, crisp = 4, crumbs = 8, loose = 2, uneven = 0, bits = 0, fleck = 4;
         public int finer = 2;
         /// <summary>How long the shutter is open (ms). Bits get a streak as long as the way they go in that time.</summary>
         public float shutter = 16;
