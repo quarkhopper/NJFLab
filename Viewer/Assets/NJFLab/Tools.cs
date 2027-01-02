@@ -44,17 +44,17 @@ namespace NJFLab.Viewer
             ("x", "", "Left and right, in m from the middle", -1000, 1000, t => t.x, (t, v) => t.x = v),
             ("y", "", "Height in m: the middle of a bomb or light, and the underside of a box", 0, 1000, t => t.y, (t, v) => t.y = v),
             ("z", "", "Front and back, in m from the middle", -1000, 1000, t => t.z, (t, v) => t.z = v),
-            ("fuel", "bomb", "Jet fuel of a bomb, in kg. A ton is 1000", 0.01f, 100000, t => t.fuel, (t, v) => t.fuel = v),
-            ("delay", "bomb", "When a bomb goes off, in s after the start", 0, 120, t => t.delay, (t, v) => t.delay = v),
-            ("width", "box", "Width of a box, in m along x", 0.01f, 1000, t => t.wide, (t, v) => t.wide = v),
+            ("fuel", Thing.Bomb, "Jet fuel of a bomb, in kg. A ton is 1000", 0.01f, 100000, t => t.fuel, (t, v) => t.fuel = v),
+            ("delay", Thing.Bomb, "When a bomb goes off, in s after the start", 0, 120, t => t.delay, (t, v) => t.delay = v),
+            ("width", Thing.Box, "Width of a box, in m along x", 0.01f, 1000, t => t.wide, (t, v) => t.wide = v),
             ("height", "box model", "Height of a box or a model, in m. A model keeps its shape", 0.01f, 1000, t => t.high, (t, v) => { if (t.IsModel) t.Resize(v); else t.high = v; }),
-            ("depth", "box", "Depth of a box, in m along z", 0.01f, 1000, t => t.deep, (t, v) => t.deep = v),
+            ("depth", Thing.Box, "Depth of a box, in m along z", 0.01f, 1000, t => t.deep, (t, v) => t.deep = v),
             ("turned", "box model", "How far a box or a model is turned, seen from above, in degrees", -360, 360, t => t.turn, (t, v) => t.turn = v),
-            ("fixed_to_ground", "model", "How well a model is fixed to the ground in %. 100 is a foundation that never lets go, 1 lets go when something hits it. Below 0 goes by what it is: 1 for characters and 100 for the rest", -1, 100, t => t.grip, (t, v) => t.grip = v),
-            ("seams", "model", "How strong a model is where its panels, walls and materials meet, in % of normal", 1, 2000, t => t.seams, (t, v) => t.seams = v),
-            ("reach", "light", "How far away a light can be, in m, and still light up something white completely. Twice as far is four times as bright", 0, 1000, t => t.reach, (t, v) => t.reach = v),
-            ("color", "light", "Color of a light in degrees: 0 red, 30 orange, 60 yellow, 120 green, 240 blue, 300 purple", 0, 360, t => t.hue, (t, v) => t.hue = v),
-            ("color_strength", "light", "How strong the color of a light is: 0 is white", 0, 1, t => t.tint, (t, v) => t.tint = v),
+            ("fixed_to_ground", Thing.Model, "How well a model is fixed to the ground in %. 100 is a foundation that never lets go, 1 lets go when something hits it. Below 0 goes by what it is: 1 for characters and 100 for the rest", -1, 100, t => t.grip, (t, v) => t.grip = v),
+            ("seams", Thing.Model, "How strong a model is where its panels, walls and materials meet, in % of normal", 1, 2000, t => t.seams, (t, v) => t.seams = v),
+            ("reach", Thing.Light, "How far away a light can be, in m, and still light up something white completely. Twice as far is four times as bright", 0, 1000, t => t.reach, (t, v) => t.reach = v),
+            ("color", Thing.Light, "Color of a light in degrees: 0 red, 30 orange, 60 yellow, 120 green, 240 blue, 300 purple", 0, 360, t => t.hue, (t, v) => t.hue = v),
+            ("color_strength", Thing.Light, "How strong the color of a light is: 0 is white", 0, 1, t => t.tint, (t, v) => t.tint = v),
         };
 
         public Tools(App app)
@@ -83,10 +83,10 @@ namespace NJFLab.Viewer
 
             var parts = Parts.ToDictionary(p => p.Name, p => (object)Number(p.What, p.Low, p.High));
             Now("add_thing", "Puts a bomb, a box or a light in the scene. Boxes can't move or break, and block the explosion, so flat ones are walls and roofs. A scene can have 8 lights.", true,
-                new Dictionary<string, object>(parts) { ["kind"] = OneOf("What it is", new[] { "bomb", "box", "light" }), ["name"] = Text("What it's called in the list") }, new[] { "kind" }, a =>
+                new Dictionary<string, object>(parts) { ["kind"] = OneOf("What it is", Thing.Kinds.Select(k => k.Kind).ToArray()), ["name"] = Text("What it's called in the list") }, new[] { "kind" }, a =>
             {
                 string kind = Word(a, "kind");
-                if (kind != "bomb" && kind != "box" && kind != "light") throw new ArgumentException("The kind has to be bomb, box or light");
+                if (Thing.Kinds.All(k => k.Kind != kind)) throw new ArgumentException("The kind has to be bomb, box or light");
                 Check(a, kind);
                 if (a.ContainsKey("name")) NewName(Word(a, "name"), null);
                 app.Add(kind);
@@ -182,6 +182,8 @@ namespace NJFLab.Viewer
             Add("simulate", "Calculates the explosion again. That can take minutes, so the user has to allow it in the window first. Use get_project to see how far it is.", true, none, null, (_, r) => Long(r, $"calculate this explosion ({Million()} million cells)", app.Simulate, "It's calculating"));
             Add("render_film", "Makes the finished film. It calculates first if the scene changed. That can take minutes, so the user has to allow it in the window first. Use get_project to see how far it is.", true, none, null, (_, r) => Long(r, app.UpToDate ? "render the film" : $"calculate this explosion ({Million()} million cells) and render the film", app.RenderFilm, "It's making the film"));
             Now("stop", "Stops the calculation or the film that's being made.", false, none, null, _ => { if (!app.Busy) return "Nothing was running"; app.Stop(); return "Stopped"; });
+            Now("list_files", "The models and photos that the user put in this project, by dropping them on the window. You can only use files from this list.", false, none, null, _ => app.Files.Length == 0 ? "Nothing yet. The user can drop files or a folder on the window" : Json.Write(app.Files));
+            Now("add_file", "Puts a file from list_files in the scene: a model next to what's there, or a photo behind the explosion. A model takes a few seconds, so call get_project after that to see its size and materials.", true, Json.Of(("name", Text("From list_files"))), new[] { "name" }, a => { app.AddFile(Word(a, "name")); return "It's being added"; });
             Now("undo", "Takes back the last change.", true, none, null, _ => app.Undo() ? "The last change was taken back" : "There's nothing to undo");
         }
 

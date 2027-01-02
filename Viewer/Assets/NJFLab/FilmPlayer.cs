@@ -108,7 +108,7 @@ namespace NJFLab.Viewer
                     var paint = new Material(burnt) { color = p.color };
                     Scorch.Put(paint);
                     string stuff = t.StuffOf(n, file);
-                    paint.SetFloat("_Smoothness", stuff == ModelFile.Glass ? 0.9f : stuff == "Metal" ? 0.6f : 0.15f);
+                    paint.SetFloat("_Smoothness", ModelFile.Smooth(stuff));
                     return paint;
                 }).ToArray();
                 // What's left out isn't drawn either

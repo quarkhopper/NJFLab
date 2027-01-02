@@ -206,6 +206,12 @@ public class ModelTests
             for (int i = 0; i < surface; i += 3) area += Vector3.Cross(points[i + 1] - points[i], points[i + 2] - points[i]).Length() / 2;
             Assert.Equal(2 * m.Parts[part].Area, area, 2e-3 * area); // from both sides
             Assert.True(piece.Distinct().Count() > 5);
+            // Loose pieces are closed all around: each side of a triangle inside has another one against it
+            (int, int, int, int) Key(int i) => (piece[i], (int)MathF.Round(points[i].X * 2000), (int)MathF.Round(points[i].Y * 2000), (int)MathF.Round(points[i].Z * 2000));
+            var sides = Enumerable.Range(0, points.Count()).Select(i => (Key(i), Key(i % 3 == 2 ? i - 2 : i + 1))).ToList();
+            var there = sides.ToHashSet();
+            Assert.True(points.Count() > surface);
+            Assert.InRange(sides.Skip(surface).Count(s => s.Item1 != s.Item2 && !there.Contains((s.Item2, s.Item1))), 0, sides.Count / 500);
             Assert.All(points.Take(surface), p =>
             {
                 double x = cos * p.X + sin * p.Z, z = cos * p.Z - sin * p.X;

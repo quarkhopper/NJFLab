@@ -59,8 +59,8 @@
                     <ui:Label name="time" />
                     <ui:DropdownField name="speed" />
                 </ui:VisualElement>
-                <ui:ScrollView name="guide" class="over" />
-                <ui:ScrollView name="works" class="over" />
+                <ui:VisualElement name="guide" class="over" />
+                <ui:VisualElement name="works" class="over" />
                 <ui:VisualElement name="details" class="over">
                     <ui:Label text="Project details" class="title" />
                     <ui:VisualElement class="row">
@@ -135,8 +135,19 @@
                 <ui:Label name="timeleft" picking-mode="Ignore" />
             </ui:VisualElement>
         </ui:VisualElement>
-        <ui:VisualElement name="warn">
-            <ui:VisualElement name="warnbox">
+        <ui:VisualElement name="found" class="asks">
+            <ui:VisualElement name="foundbox" class="asksbox">
+                <ui:Label text="What should go in to the project?" class="title" />
+                <ui:Label name="foundtext" />
+                <ui:ScrollView name="foundlist" />
+                <ui:VisualElement class="bar">
+                    <ui:Button name="foundadd" text="Import" class="main" />
+                    <ui:Button name="foundcancel" text="Cancel" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement name="warn" class="asks">
+            <ui:VisualElement name="warnbox" class="asksbox">
                 <ui:Label text="Replace the last run?" class="title" />
                 <ui:Label name="warntext" />
                 <ui:VisualElement class="bar">

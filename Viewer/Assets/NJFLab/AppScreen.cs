@@ -69,9 +69,9 @@ namespace NJFLab.Viewer
                 view.pickingMode = app.Rendering ? PickingMode.Ignore : PickingMode.Position;
             };
             Menus(Get<Button>);
-            adds[0].clicked += () => app.Try(() => app.Add("bomb"));
-            adds[1].clicked += () => app.Try(() => app.Add("box"));
-            adds[2].clicked += () => app.Try(() => app.Add("light"));
+            adds[0].clicked += () => app.Try(() => app.Add(Thing.Bomb));
+            adds[1].clicked += () => app.Try(() => app.Add(Thing.Box));
+            adds[2].clicked += () => app.Try(() => app.Add(Thing.Light));
             Explain(adds[2], "Puts a light in the scene, that lights up the ground, walls, smoke and dust. Changing it never needs a new calculation");
             var through = Get<Button>("through");
             through.clicked += () => app.Try(() => { Over(null); if (app.state.tab != 0) { app.ShowTab(0); app.LookThrough(true); } else app.LookThrough(!app.state.through); });
@@ -90,6 +90,7 @@ namespace NJFLab.Viewer
             Get<Button>("warndelete").clicked += () => app.Try(() => app.Run("delete"));
             Get<Button>("warnkeep").clicked += () => app.Try(() => app.Run("keep"));
             Get<Button>("warncancel").clicked += () => app.replaces = "";
+            Files(Get<VisualElement>("found"), Get<Label>("foundtext"), Get<ScrollView>("foundlist"), Get<Button>("foundadd"), Get<Button>("foundcancel"));
             exact.choices = Project.Levels.Select(l => l.Name).ToList();
             exact.RegisterValueChangedCallback(_ => { if (exact.index >= 0) app.Try(() => app.SetExact(exact.index)); });
             sync.Add(() => { int level = app.project?.exact ?? 0; if (exact.index != level) exact.SetValueWithoutNotify(exact.choices[level]); });
@@ -159,7 +160,7 @@ namespace NJFLab.Viewer
             Looks(Get<VisualElement>("looks"));
             Grits(Get<VisualElement>("grits"));
             Cameras(Get<VisualElement>("cameras"));
-            Guide(((TextAsset)asset("Guide.md")).text);
+            guide.Add(new Reading(((TextAsset)asset("Guide.md")).text, "", Close()));
             Steer();
             Keys();
             ShowScenes();
@@ -394,9 +395,9 @@ namespace NJFLab.Viewer
             });
             Menu("add", "Puts something in the scene", m =>
             {
-                Item(m, "Bomb", app.project != null, () => app.Add("bomb"));
-                Item(m, "Box", app.project != null, () => app.Add("box"));
-                Item(m, "Light", app.project != null, () => app.Add("light"));
+                Item(m, "Bomb", app.project != null, () => app.Add(Thing.Bomb));
+                Item(m, "Box", app.project != null, () => app.Add(Thing.Box));
+                Item(m, "Light", app.project != null, () => app.Add(Thing.Light));
                 m.AddSeparator("");
                 Item(m, "Import model (FBX)...", app.project != null, () => app.ImportModel());
                 Item(m, "Photo behind the explosion...", app.project != null, () => app.AddPhoto());
@@ -433,7 +434,7 @@ namespace NJFLab.Viewer
             Menu("helps", "How everything works", m =>
             {
                 Item(m, "Guide\tF1", true, () => Over(guide));
-                Item(m, "How it makes an explosion", true, () => { Works(); ((ScrollView)works).scrollOffset = Vector2.zero; Over(works); });
+                Item(m, "How it makes an explosion", true, () => { Works(); Over(works); });
             });
         }
 
@@ -495,37 +496,15 @@ namespace NJFLab.Viewer
             Drop(menu, new Rect(at, Vector2.zero), view);
         }
 
-        /// <summary>The document about how it all works, as pictures of its pages. They only load when somebody opens it.</summary>
+        /// <summary>The document about how it all works. Its pictures only load when somebody opens it.</summary>
         void Works()
         {
             if (works.childCount > 0) return;
             string folder = Path.Combine(Application.streamingAssetsPath, "How it works");
-            var buttons = new VisualElement();
-            buttons.AddToClassList("row");
-            buttons.Add(new Button(() => Over(null)) { text = "Close (Esc)" });
-            buttons.Add(new Button(() => Application.OpenURL(new Uri(Directory.GetFiles(folder, "*.pdf")[0]).AbsoluteUri)) { text = "Open as PDF" });
-            works.Add(buttons);
-            foreach (string page in Directory.GetFiles(folder, "*.jpg").OrderBy(f => f))
-            {
-                var picture = new Texture2D(2, 2);
-                picture.LoadImage(File.ReadAllBytes(page), true);
-                var image = new Image { image = picture, scaleMode = ScaleMode.ScaleToFit };
-                image.style.aspectRatio = new Ratio((float)picture.width / picture.height);
-                works.Add(image);
-            }
+            works.Add(new Reading(File.ReadAllText(Path.Combine(folder, "How it works.md")), folder, Close(),
+                new Button(() => Application.OpenURL(new Uri(Directory.GetFiles(folder, "*.pdf")[0]).AbsoluteUri)) { text = "Open as PDF" }));
         }
-
-        void Guide(string text)
-        {
-            guide.Add(new Button(() => Over(null)) { text = "Close (Esc)", name = "closeguide" });
-            foreach (string line in text.Split('\n').Select(l => l.Trim()).Where(l => l != ""))
-            {
-                bool head = line.StartsWith("# ", StringComparison.Ordinal);
-                var words = new Label(System.Text.RegularExpressions.Regex.Replace(head ? line[2..] : line.StartsWith("- ", StringComparison.Ordinal) ? "\u2022  " + line[2..] : line, @"\*\*(.+?)\*\*", "<b>$1</b>"));
-                if (head) words.AddToClassList("title");
-                guide.Add(words);
-            }
-        }
+        Button Close() => new(() => Over(null)) { text = "Close (Esc)" };
 
         // ---------------------------------------------------------------- rows with numbers
 
@@ -672,6 +651,60 @@ namespace NJFLab.Viewer
                 }
             }
             foreach (var each in inspect) each();
+        }
+
+        /// <summary>The list of what was dropped on the window, to choose from.</summary>
+        void Files(VisualElement over, Label text, ScrollView list, Button add, Button cancel)
+        {
+            List<App.Found> shown = null;
+            var ticks = new List<Toggle>();
+            // For long lists: only what has these letters in its name, and all of those at once
+            var find = new TextField();
+            var every = new Button { text = "Tick all models" };
+            var tools = Row(list.parent, "Find");
+            tools.name = "foundtools";
+            tools.Add(find);
+            tools.Add(every);
+            tools.PlaceBehind(list);
+            bool Shown(int n) => shown[n].name.Contains(find.value.Trim(), StringComparison.OrdinalIgnoreCase);
+            find.RegisterValueChangedCallback(_ => { for (int n = 0; n < ticks.Count; n++) ticks[n].EnableInClassList("gone", !Shown(n)); });
+            every.clicked += () =>
+            {
+                var models = Enumerable.Range(0, shown.Count).Where(n => !shown[n].alone && Shown(n)).Select(n => shown[n]).ToList();
+                bool on = !models.All(f => f.chosen);
+                foreach (var f in models) app.Choose(f, on);
+            };
+            sync.Add(() =>
+            {
+                over.EnableInClassList("open", app.found != null);
+                if (app.found == null) { shown = null; return; }
+                if (shown != app.found)
+                {
+                    shown = app.found;
+                    find.SetValueWithoutNotify("");
+                    tools.EnableInClassList("gone", shown.Count <= 10);
+                    list.Clear();
+                    ticks.Clear();
+                    foreach (var f in shown)
+                    {
+                        var tick = new Toggle { text = f.name, tooltip = f.file };
+                        var size = new Label($"{f.kind}, {f.size / 1048576.0:0.0} MB");
+                        size.AddToClassList("quiet");
+                        tick.Add(size);
+                        tick.RegisterValueChangedCallback(e => app.Choose(f, e.newValue));
+                        list.Add(tick);
+                        ticks.Add(tick);
+                    }
+                    text.text = "Tick what you want to use. It's copied to the project, so the original stays as it is. Only one photo can be behind the explosion." + (app.foundMore ? $" There's more in there, and these are the first {shown.Count}." : "");
+                }
+                for (int n = 0; n < ticks.Count; n++) ticks[n].SetValueWithoutNotify(shown[n].chosen);
+                int count = shown.Count(f => f.chosen);
+                add.SetEnabled(count > 0);
+                add.text = count > 1 ? $"Import {count}" : "Import";
+                every.text = Enumerable.Range(0, shown.Count).Where(n => !shown[n].alone && Shown(n)).All(n => shown[n].chosen) ? "Untick all models" : "Tick all models";
+            });
+            add.clicked += () => app.Try(app.TakeFound);
+            cancel.clicked += () => app.found = null;
         }
 
         /// <summary>What the parts of a model are made of. It starts with guesses, and each one can be changed.</summary>
@@ -882,13 +915,20 @@ namespace NJFLab.Viewer
                 number.RegisterValueChangedCallback(e => app.Try(() => app.Edit(() => app.Turn(at.name, dial.name, e.newValue == dial.value || !double.IsFinite(e.newValue) ? null : e.newValue))));
                 var row = Row(dials, DialText(dial.name) + (dial.unit == "" ? "" : $" ({dial.unit})"));
                 row.Add(number);
+                if (dial.name == "seed")
+                {
+                    var random = new Button(() => app.Try(app.RandomSeed)) { text = "Random seed" };
+                    row.Add(random);
+                    row.AddToClassList("seed");
+                    Explain(random, "Gives the explosion another random seed, so its folds and cracks turn out different. The number is saved with the project. Go back to one you liked by typing it, or with Undo");
+                }
                 Explain(row, $"{char.ToUpperInvariant(dial.what[0])}{dial.what[1..]}. The standard is {dial.value.ToString(CultureInfo.InvariantCulture)}");
             }
         }
         static string DialText(string name) => name switch
         {
             "airCell" => "Cell size", "stepSafety" => "Time step size", "fuelBits" => "Fuel particles", "fingers" => "Fuel finger width", "soot" => "Soot amount", "sootBurns" => "Soot burn rate",
-            "backscatter" => "Added turbulence", "slowSound" => "Slow sound down", "space" => "Extra air", "breaks" => "Buildings break", "burning" => "Walls burn", "wallDust" => "Dust from walls", "seed" => "Random seed", _ => Words(name),
+            "backscatter" => "Added turbulence", "slowSound" => "Slow sound down", "space" => "Extra air", "breaks" => "Buildings break", "burning" => "Walls burn", "wallDust" => "Dust from walls", "seed" => "Seed", _ => Words(name),
         };
 
         /// <summary>In pixels.</summary>

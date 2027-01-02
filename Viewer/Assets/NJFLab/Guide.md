@@ -20,6 +20,14 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs,
 - A **light** lights up the ground, walls, smoke, dust and haze. **Reach** is how bright it is, and it can have a color. You can change lights after the explosion is calculated. A scene can have 8 of them.
 - **Ctrl+Z** undoes, **Ctrl+D** duplicates, and **Delete** deletes.
 
+# Get another explosion, or the same one again
+- **Random seed**, in the simulation settings, gives the same scene other folds and cracks. You see the number next to it, and it's saved with the project.
+- The same seed gives exactly the same explosion again, as long as the scene and the settings stay the same. So write down the number of one you love. Another choice at **How exact** changes the details too.
+
+# Drop files on the window
+- Drop a model (FBX), a photo or a whole folder on the window. It shows what it can use in there, and you tick what you want.
+- What you tick is copied to the folder **files** of the project. The agent can use those too, and no other files on your PC.
+
 # A photo behind it
 - **Add > Photo behind the explosion** puts your own photo (JPG or PNG) behind everything. The fire lights up the ground in it, and what you place throws shadows on it.
 - First set **Camera height** to how high the camera was. Usually that's about 1.6 m. Then move **Horizon** until the green line lies on the horizon of the photo. The grid should lie flat on the ground now.

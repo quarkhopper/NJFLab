@@ -32,10 +32,14 @@ namespace NJFLab.Viewer
         /// <summary>For a model: its file in the folder models of the project, and what each part is made of if that isn't what was guessed.</summary>
         public string model = "";
         public string[] stuffs = Array.Empty<string>();
-        public bool IsBomb => kind == "bomb";
-        public bool IsLight => kind == "light";
-        public bool IsBox => kind == "box";
-        public bool IsModel => kind == "model";
+        /// <summary>The kinds, as they're called in saved files.</summary>
+        public const string Bomb = "bomb", Box = "box", Light = "light", Model = "model";
+        /// <summary>What can be added without a file, what it's called, and how high it starts (m).</summary>
+        public static readonly (string Kind, string Word, float High)[] Kinds = { (Bomb, "Bomb", 4), (Box, "Box", 0), (Light, "Light", 6) };
+        public bool IsBomb => kind == Bomb;
+        public bool IsLight => kind == Light;
+        public bool IsBox => kind == Box;
+        public bool IsModel => kind == Model;
         /// <summary>What a part of a model is made of.</summary>
         public string StuffOf(int part, ModelFile of) => part < stuffs.Length && stuffs[part] != "" ? stuffs[part] : of.parts[part].stuff;
         public void SetStuff(int part, string to, ModelFile of) => stuffs = of.parts.Select((_, n) => n == part ? to : StuffOf(n, of)).ToArray();
@@ -87,7 +91,7 @@ namespace NJFLab.Viewer
         public static readonly (string Name, float Speed)[] Speeds = { ("Real speed", 1), ("Half speed", 0.5f), ("Quarter speed", 0.25f), ("Tenth speed", 0.1f) };
         public const int FilmRate = 30; // frames per second of a finished film
 
-        public static Project New() => new() { made = DateTime.Now.ToString("yyyy-MM-dd"), exact = 2, things = { new Thing { kind = "bomb", name = "Bomb", y = 4 } } };
+        public static Project New() => new() { made = DateTime.Now.ToString("yyyy-MM-dd"), exact = 2, things = { new Thing { kind = Thing.Bomb, name = "Bomb", y = 4 } } };
 
         public float Slow => Speeds[Mathf.Clamp(speed, 0, Speeds.Length - 1)].Speed;
         public (string Name, int Wide, int High) Size
