@@ -24,6 +24,8 @@ namespace NJFLab.Viewer
         public float sees = 1500;
         /// <summary>-1 makes the finished picture half as bright.</summary>
         public float exposure = 0;
+        /// <summary>How much very bright light scatters in the lens and spills over the whole picture. 0 is only a small glow around the fire.</summary>
+        public float glare = 0;
         /// <summary>See Shell.cs for these.</summary>
         public float breading = 0, crisp = 4, crumbs = 8, loose = 2, uneven = 0, bits = 0, fleck = 4;
         public int finer = 2;
@@ -52,6 +54,8 @@ namespace NJFLab.Viewer
         public float x = 0, z = 0;
         /// <summary>Around the middle, in radians.</summary>
         public float turn = 0.5f;
+        /// <summary>How much the lens sees from top to bottom, in degrees. Large is a wide angle.</summary>
+        public float lens = 40;
     }
 
     /// <summary>The camera, the sky, the ground and the lights around an explosion. The app and FilmMaker both use it, so they make the same pictures.</summary>
@@ -66,6 +70,7 @@ namespace NJFLab.Viewer
         static readonly string[] SkyColors = { "_Clouds", "_Gaps", "_Horizon" };
         static readonly Color FromSky = new(0.14f, 0.16f, 0.20f);
         readonly ColorAdjustments exposure;
+        readonly Bloom glare;
         readonly VolumeProfile adjusts;
         readonly ComputeShader shell;
         readonly Light sun;
@@ -91,7 +96,6 @@ namespace NJFLab.Viewer
 
             camera = Part<Camera>("Camera");
             camera.clearFlags = CameraClearFlags.Skybox;
-            camera.fieldOfView = 40;
             camera.enabled = false; // it only draws when it's asked to
             var more = camera.GetUniversalAdditionalCameraData();
             (more.renderPostProcessing, more.requiresDepthTexture) = (true, true);
@@ -126,10 +130,12 @@ namespace NJFLab.Viewer
             above.priority = 1;
             above.sharedProfile = adjusts = ScriptableObject.CreateInstance<VolumeProfile>();
             exposure = adjusts.Add<ColorAdjustments>();
+            glare = adjusts.Add<Bloom>();
         }
 
         public void Set(View v)
         {
+            camera.fieldOfView = v.lens;
             camera.transform.position = new Vector3(v.x + Mathf.Sin(v.turn) * v.distance, v.from, v.z - Mathf.Cos(v.turn) * v.distance);
             camera.transform.LookAt(new Vector3(v.x, v.aim, v.z));
         }
@@ -146,6 +152,10 @@ namespace NJFLab.Viewer
             (sun.enabled, sun.intensity) = (to.sun > 0, to.sun);
             ground.color = (paleness * (to.ground / 0.15f)).gamma;
             exposure.postExposure.Override(to.exposure);
+            // At 0 it's the glow of Look.asset. More also spreads it further, up to all of the picture
+            glare.intensity.Override(0.35f + to.glare);
+            glare.scatter.Override(Mathf.Lerp(0.7f, 0.95f, to.glare * 4));
+            glare.maxIterations.Override(to.glare > 0 ? 8 : 6);
             if (shellChanged) player.SetShell(to.detail && (to.breading > 0 || to.bits > 0) ? new Shell(shell, to.breading, to.crisp, to.crumbs, to.loose, to.finer, to.uneven, to.bits, to.fleck / 100) : null);
             player.bits.SetFloat("_Shutter", to.shutter / 1000);
             (player.showDust, player.showFog, player.showSolids) = (to.dust, to.fog, to.solids);

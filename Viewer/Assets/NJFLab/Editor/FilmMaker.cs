@@ -9,7 +9,7 @@ namespace NJFLab.Viewer
     /// <summary>
     /// Makes films from the command line, without the app:
     /// Unity -batchmode -quit -projectPath Viewer -executeMethod NJFLab.Viewer.FilmMaker.Render -frames [folder] -out [folder]
-    /// and if you want -every 2 -width 1280 -height 720 -distance 25 -aim 5 -turn 0.5 -sees 1500 (how far you can see through the haze, in m) -exposure 0 (-1 makes the finished picture half as bright)
+    /// and if you want -every 2 -width 1280 -height 720 -distance 25 -aim 5 -turn 0.5 -sees 1500 (how far you can see through the haze, in m) -exposure 0 (-1 makes the finished picture half as bright) -glare 0 (how much bright light spills over the picture)
     /// -white 1350 (the temperature that fills the picture, in K. Higher is a shorter exposure, and shows folds in a fire that would be all white)
     /// -gives 0.2 (the part of the light that soot gives back. More shows more of the folds in dark smoke, and makes it grayer)
     /// -sky 1 (how bright the sky is. It also lights the smoke and the ground)
@@ -33,11 +33,11 @@ namespace NJFLab.Viewer
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             using var stage = new Stage(name => AssetDatabase.LoadMainAssetAtPath(Home + name));
             var (player, normal) = (stage.player, new Look());
-            stage.Set(new View { distance = Number("distance", 25), aim = Number("aim", 5), from = Number("from", 1.7f), turn = Number("turn", 0.5f), x = Number("x", 0), z = Number("z", 0) });
+            stage.Set(new View { distance = Number("distance", 25), aim = Number("aim", 5), from = Number("from", 1.7f), turn = Number("turn", 0.5f), x = Number("x", 0), z = Number("z", 0), lens = Number("lens", 40) });
             stage.Set(new Look
             {
                 white = Number("white", normal.white), sky = Number("sky", normal.sky), sun = Number("sun", normal.sun), ground = Number("ground", normal.ground), gives = Number("gives", normal.gives),
-                sees = Number("sees", normal.sees), exposure = Number("exposure", normal.exposure), breading = Number("breading", normal.breading), crisp = Number("crisp", normal.crisp),
+                sees = Number("sees", normal.sees), exposure = Number("exposure", normal.exposure), glare = Number("glare", normal.glare), breading = Number("breading", normal.breading), crisp = Number("crisp", normal.crisp),
                 crumbs = Number("crumbs", normal.crumbs), loose = Number("loose", normal.loose), uneven = Number("uneven", normal.uneven), finer = (int)Number("finer", normal.finer),
                 bits = Number("bits", normal.bits), fleck = Number("fleck", normal.fleck), shutter = Number("shutter", normal.shutter),
             });

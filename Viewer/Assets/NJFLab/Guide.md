@@ -18,7 +18,7 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs 
 - **Ctrl+Z** undoes, **Ctrl+D** duplicates, and **Delete** deletes.
 
 # Move the camera
-- **Drag** where there's nothing, or anywhere in the explosion, to go around it. **Scroll** to get closer. Drag with the **right button** to look higher or lower.
+- **Drag** where there's nothing, or anywhere in the explosion, to go around it. **Scroll** to get closer. Drag with the **right button** to look higher or lower. For a fire that towers over you, go close and turn up **Lens angle** under Camera.
 
 # Choose how fine it is
 - **Cell size** decides how much detail the explosion has and how long it takes. Cells half as large need about 16 times as much work.
@@ -32,7 +32,7 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs 
 
 # Change the look
 - Everything under **Look** only changes the picture, so nothing has to be calculated again.
-- Is the fire all white? Turn up **Exposure**. Is the smoke a flat black shape? Turn up **Sky brightness**.
+- Is the fire all white? Turn up **Exposure**. Do you want a flash that floods the picture? Turn up **Glare**. Is the smoke a flat black shape? Turn up **Sky brightness**.
 - **Fine detail** gives the edge of the fire and smoke small folds. **Detail strength** makes them smaller and wilder.
 - The **View** menu hides layers like the fine detail or the dust, also in the film, and lays the grid or the outlines of the scene over the explosion.
 

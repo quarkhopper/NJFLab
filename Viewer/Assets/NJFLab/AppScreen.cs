@@ -147,6 +147,7 @@ namespace NJFLab.Viewer
             void Shade(string label, string what, float low, float high, bool log, Func<float> get, Action<float> set) => Slide(to, label, what, low, high, log, get, v => { set(v); app.LookChanged(); });
             Shade("Exposure (K)", "The temperature that fills the picture. Higher shows more folds in bright fire", 900, 3000, false, () => L().white, v => L().white = v);
             Shade("Brightness", "Makes the finished picture lighter or darker. -1 is half as bright", -4, 4, false, () => L().exposure, v => L().exposure = v);
+            Shade("Glare", "How much very bright light scatters in the lens and spills over the picture, like in a real camera. It shows most in the flash at the start", 0, 10, false, () => L().glare, v => L().glare = v);
             Shade("Sky brightness", "How bright the sky is. It also lights the smoke and the ground", 0.1f, 20, true, () => L().sky, v => L().sky = v);
             Shade("Sun brightness", "How bright the sun is. Fire brings its own light, so it's 0 there", 0, 10, false, () => L().sun, v => L().sun = v);
             Shade("Ground brightness", "Part of the light that the ground gives back. Soil is 0.15, and pale dry ground 0.4", 0.02f, 0.9f, false, () => L().ground, v => L().ground = v);
@@ -167,6 +168,7 @@ namespace NJFLab.Viewer
             View V() => app.view;
             void Camera(string label, string what, float low, float high, bool log, Func<float> get, Action<float> set) => Slide(to, label, what, low, high, log, get, v => { set(v); app.ViewChanged(); });
             Camera("Distance (m)", "How far away the camera is. You can also scroll in the picture", 1, 1000, true, () => V().distance, v => V().distance = v);
+            Camera("Lens angle (deg)", "How much the lens sees from top to bottom. Small zooms in. Wide, from close by, makes the fire tower over you", 10, 110, false, () => V().lens, v => V().lens = v);
             Camera("Direction (deg)", "From which side the camera looks. You can also drag the picture", -180, 180, false, () => Mathf.DeltaAngle(0, V().turn * Mathf.Rad2Deg), v => V().turn = v * Mathf.Deg2Rad);
             Camera("Camera height (m)", "How high the camera is. You can also drag the picture up and down", 0.2f, 500, true, () => V().from, v => V().from = v);
             Camera("Aim height (m)", "How high up the camera looks. You can also drag with the right button", 0, 200, false, () => V().aim, v => V().aim = v);
@@ -275,6 +277,7 @@ namespace NJFLab.Viewer
 
         void Guide(string text)
         {
+            guide.Add(new Button(() => Over(null)) { text = "Close (Esc)", name = "closeguide" });
             foreach (string line in text.Split('\n').Select(l => l.Trim()).Where(l => l != ""))
             {
                 bool head = line.StartsWith("# ", StringComparison.Ordinal);

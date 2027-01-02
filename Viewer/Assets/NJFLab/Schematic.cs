@@ -22,7 +22,6 @@ namespace NJFLab.Viewer
         public bool faint;
 
         static readonly Color Line = new(0.25f, 0.27f, 0.31f), Axis = new(0.42f, 0.45f, 0.5f), Box = new(0.62f, 0.7f, 0.8f), Bomb = new(1, 0.45f, 0.2f), Chosen = new(1, 0.72f, 0.25f), Edge = new(0.3f, 0.55f, 0.75f, 0.7f);
-        const float View = 40; // degrees from top to bottom, like the camera in Stage.cs
 
         Vector3 eye, right, up, ahead;
         float scale;
@@ -40,7 +39,7 @@ namespace NJFLab.Viewer
             ahead = (new Vector3(view.x, view.aim, view.z) - eye).normalized;
             right = Vector3.Cross(Vector3.up, ahead).normalized;
             up = Vector3.Cross(ahead, right);
-            (scale, middle) = (contentRect.height / 2 / Mathf.Tan(View / 2 * Mathf.Deg2Rad), contentRect.size / 2);
+            (scale, middle) = (contentRect.height / 2 / Mathf.Tan(view.lens / 2 * Mathf.Deg2Rad), contentRect.size / 2);
         }
 
         float Far(Vector3 at) => Vector3.Dot(at - eye, ahead);
