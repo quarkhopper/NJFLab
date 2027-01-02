@@ -23,7 +23,7 @@ namespace NJFLab.Viewer
 
 How it works: bombs, boxes and lights are placed in a scene, in meters. The ground is at a height of 0, y is up, and the camera of the film usually looks from the side of negative z. The explosion gets calculated in cells of air, saved as frames, and then rendered to an mp4. Changing the scene, the film's length or speed, or a setting of the simulation needs a new calculation, which takes minutes for a large bomb. The look, the lights and the camera don't.
 
-Good to know: halving airCell takes about 16 times as long, and 60 million cells is the limit. For 1000 kg, airCell 0.8 and fingers 0.35 fit, and for 10 kg 0.17 and 0.08. A mushroom cloud needs about 1000 kg at a height of 11 m, dust 300, space 1.5, and 5 s of explosion.
+Good to know: halving airCell takes about 16 times as long, and 60 million cells is the limit. Choose how exact it is with set_exactness, and only change airCell when the user asks for that. A mushroom cloud needs about 1000 kg at a height of 11 m, dust 300, space 1.5, and 5 s of explosion.
 
 Use the tools to look things up instead of guessing, and call get_project before you change something. Do what the user asks and not more. simulate and render_film ask the user for permission by themselves, so don't ask that again in the chat, and only use them if the user wants a result. Exporting to a place outside of the project is something only the user can do, with File > Export mp4. If no tool can do what's asked, say so.
 

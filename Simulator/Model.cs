@@ -39,12 +39,14 @@ public sealed class Model
         var corners = new List<int>();
         var of = new List<int>();
         var slots = new List<(string Name, Vector3 Color)>();
+        // A character has bones. Then the clothes are often shapes of their own, so their names say more than those of the materials
+        bool bones = objects.All("Model").Any(m => m.Text(2) == "LimbNode");
         foreach (var shape in objects.All("Geometry").Where(g => g.Text(2) == "Mesh"))
             foreach (long id in links.Where(l => l.Child == shape.Id() && byId.TryGetValue(l.Parent, out var p) && p.Name == "Model").Select(l => l.Parent))
             {
                 Matrix4x4 place = Place(byId[id], true);
                 for (long at = id; links.FirstOrDefault(l => l.Child == at && byId.TryGetValue(l.Parent, out var p) && p.Name == "Model") is { Parent: not 0 } link && at != link.Parent; at = link.Parent) place *= Place(byId[link.Parent], false);
-                int[] mine = [.. links.Where(l => l.Parent == id && byId.TryGetValue(l.Child, out var m) && m.Name == "Material").Select(l => Slot(byId[l.Child]))];
+                int[] mine = [.. links.Where(l => l.Parent == id && byId.TryGetValue(l.Child, out var m) && m.Name == "Material").Select(l => Slot(byId[l.Child], id))];
                 double[] v = shape["Vertices"]?.Doubles ?? [];
                 int[] faces = shape["PolygonVertexIndex"]?.Ints ?? [], which = shape["LayerElementMaterial"]?["Materials"]?.Ints ?? [];
                 int first = points.Count, many = v.Length / 3, start = 0, face = 0;
@@ -60,7 +62,7 @@ public sealed class Model
                     int[] around = [.. faces[start..i], ~faces[i]];
                     if (around.Any(n => n < 0 || n >= many)) throw new InvalidDataException("This FBX file is damaged");
                     int slot = which.Length == 0 ? 0 : which[Math.Min(face, which.Length - 1)];
-                    slot = mine.Length == 0 ? Slot(null) : mine[Math.Clamp(slot, 0, mine.Length - 1)];
+                    slot = mine.Length == 0 ? Slot(null, id) : mine[Math.Clamp(slot, 0, mine.Length - 1)];
                     foreach (int n in Triangles(around, n => points[first + n])) corners.Add(first + n);
                     while (of.Count < corners.Count / 3) of.Add(slot);
                     (start, face) = (i + 1, face + 1);
@@ -74,14 +76,15 @@ public sealed class Model
         if (!float.IsFinite((high - low).LengthSquared()) || (high - low).Length() == 0) throw new InvalidDataException("This model has no size");
         Vector3 zero = new((low.X + high.X) / 2, low.Y, (low.Z + high.Z) / 2);
         var model = new Model { Points = [.. points.Select(p => p - zero)], Corners = [.. corners], Of = [.. of], Size = high - low };
-        Profile.Fill(model, slots);
+        Profile.Fill(model, slots, bones);
         return model;
 
-        int Slot(FbxNode? material)
+        int Slot(FbxNode? material, long shape)
         {
             var has = Settings(material);
             var c = has.TryGetValue("DiffuseColor", out var d) && d.Length > 2 ? new Vector3((float)d[0], (float)d[1], (float)d[2]) : new(0.5f);
-            var slot = (material?.Text(1).Split('\0')[0] ?? "", c);
+            string name = material?.Text(1).Split('\0')[0] ?? "";
+            var slot = (bones ? $"{byId[shape].Text(1).Split('\0')[0]} ({name})" : name, c);
             if (!slots.Contains(slot)) slots.Add(slot);
             return slots.IndexOf(slot);
         }

@@ -33,7 +33,7 @@
                 <ui:Label name="nothings" class="quiet" />
                 <ui:Label text="Simulation" class="title" />
                 <ui:Label name="cost" class="quiet" />
-                <ui:Button name="fit" text="Fit detail to the largest bomb" />
+                <ui:DropdownField name="exact" />
                 <ui:ScrollView name="dials" />
             </ui:VisualElement>
             <ui:VisualElement name="middle">

@@ -41,7 +41,7 @@ namespace NJFLab.Viewer
         }
         /// <summary>Each explosion remembers its own look and camera, in a file with its frames.</summary>
         [Serializable] public sealed class Remembered { public Look look; public View view; }
-        [Serializable] sealed class Asked { public string run, scene; public string name, file, notes, hold, old = ""; public bool right, shift, on; public int tab = -1, size = -1, filmSpeed = -1; public float seconds = -1; public List<Thing> things;
+        [Serializable] sealed class Asked { public string run, scene; public string name, file, notes, hold, old = ""; public bool right, shift, on; public int tab = -1, size = -1, filmSpeed = -1, level = -1; public float seconds = -1; public List<Thing> things;
             public int frame = -1, playing = -1, width = 1920, height = 1080; public float speed = -1, x, y, toX = -1, toY = -1, scroll; public List<Turned> dials = new(); }
         [Serializable]
         sealed class Told
@@ -246,13 +246,42 @@ namespace NJFLab.Viewer
         });
         public void Delete(Thing t) => Edit(() => { project.things.Remove(t); if (selected == t) selected = null; });
         public void Duplicate(Thing t) => Edit(() => { var made = t.Copy(); made.name += " copy"; made.x += Mathf.Max(1, t.IsBox || t.IsModel ? t.wide : 2); project.things.Add(made); selected = made; });
-        /// <summary>Cells and fingers that go with the largest bomb: about two million cells for one in the open.</summary>
-        public void FitDetail() => Edit(() =>
+        /// <summary>How exact it gets calculated, one of the Levels of a project.</summary>
+        public void SetExact(int level)
         {
-            float large = Mathf.Pow(Mathf.Max(1, project.things.Where(t => t.IsBomb).Select(t => t.fuel).DefaultIfEmpty(10).Max()), 1 / 3f);
-            Turn(Project.Scene, "airCell", Math.Round(0.08 * large, 2));
-            Turn(Project.Scene, "fingers", Math.Round(0.035 * large, 2));
-        });
+            if (level < 0 || level >= Project.Levels.Length) throw new ArgumentException($"The level has to be from 0 to {Project.Levels.Length - 1}");
+            Edit(() => (project.exact, project.exactFor) = (level, 0));
+            KeepExact();
+        }
+        /// <summary>The cells stay as fine as the level says, also when a bomb gets larger.</summary>
+        void KeepExact()
+        {
+            if (project == null || project.exact <= 0 || project.exact >= Project.Levels.Length || Placed == null || Busy) return;
+            var level = Project.Levels[project.exact];
+            float kilos = Mathf.Max(1, project.things.Where(t => t.IsBomb).Select(t => t.fuel).DefaultIfEmpty(10).Max());
+            double large = Math.Pow(kilos, 1 / 3.0), cell = Two(5.8 * large / level.Across); // a fire gets 5.8 m wide for 1 kg
+            // A scene that's far larger than the fire would get too many cells
+            for (int n = 0; n < 100; n++)
+            {
+                var air = project.Air((float)cell, (float)DialOf("space")).size;
+                if (air.x * air.y * air.z / (cell * cell * cell) < 45e6) break;
+                cell = Two(cell * 1.05 + 0.005);
+            }
+            if (kilos != project.exactFor) { project.exactFor = kilos; Set("fingers", Two(0.035 * large)); }
+            Set("airCell", cell);
+            Set("fuelBits", level.Bits);
+            Set("stepSafety", 0.8);
+            Set("slowSound", 0.3);
+
+            static double Two(double value) => Math.Round(value, value < 0.1 ? 3 : 2);
+            void Set(string dial, double to)
+            {
+                if (DialOf(dial) == to) return;
+                int exact = project.exact;
+                Turn(Project.Scene, dial, to);
+                project.exact = exact;
+            }
+        }
 
         public SceneInfo Placed => scenes.scenes.FirstOrDefault(s => s.name == Project.Scene);
         public double DialOf(string name) => project?.dials.LastOrDefault(d => d.name == name)?.value ?? Placed?.dials.FirstOrDefault(d => d.name == name)?.value ?? 1;
@@ -812,6 +841,7 @@ namespace NJFLab.Viewer
         {
             var dials = project != null && scene == Project.Scene ? project.dials : state.dials;
             dials.RemoveAll(t => t.scene == scene && t.name == dial);
+            if (project != null && scene == Project.Scene && Project.OfLevel.Contains(dial)) project.exact = 0;
             unsaved = true;
             if (value is { } to) dials.Add(new Turned { scene = scene, name = dial, value = to });
         }
@@ -845,6 +875,7 @@ namespace NJFLab.Viewer
             if (UnityEngine.Time.unscaledTime - looked > 1) LookForFrames();
             if (film == null)
             {
+                Try(KeepExact);
                 Try(Preview);
                 Stand();
                 SwapFilm();
@@ -1247,6 +1278,7 @@ namespace NJFLab.Viewer
                     case "POST /things": Edit(() => { project.things = asked.things ?? throw new ArgumentException("Which things?"); selected = null; }); break;
                     case "POST /tab": ShowTab(asked.tab); break;
                     case "POST /simulate": Simulate(); break;
+                    case "POST /exact": SetExact(asked.level); break;
                     case "POST /steps": Edit(() => JsonUtility.FromJsonOverwrite(body, project)); break;
                     case "POST /runsteps": Run(asked.old); break;
                     case "POST /preview": SetPreview(asked.on); break;

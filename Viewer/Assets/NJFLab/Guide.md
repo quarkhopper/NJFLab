@@ -50,6 +50,7 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs,
 - Other agents, like Claude Desktop and Claude Code, can use the same list while Porkshop is open. **Copy the setup for other agents** gives you what to paste in their settings.
 
 # Choose how fine it is
+- **How exact** is the list above the settings: **Sketch** is for placing things, **Draft** already looks and breaks right, **Proof** has fine folds and takes minutes, and **Final** is for the film. It chooses the cells, the fuel particles and the time steps for your largest bomb. Change one of those yourself, and it says **Your own settings**.
 - **Cell size** decides how much detail the explosion has and how long it takes. Cells half as large need about 16 times as much work.
 - **Fit detail to the largest bomb** chooses it for you. Do that again after you change the fuel.
 - An orange border means that something isn't at its standard value anymore.

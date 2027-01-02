@@ -41,7 +41,7 @@ public sealed class Breaking
     readonly double cell;
     readonly int[] size, stride;
     readonly SortedDictionary<int, Wall> walls = [];
-    readonly List<(Model Model, Func<Vector3, Vec3> Place, Func<int, string> StuffOf)> models = [];
+    readonly List<(Model Model, Func<Vector3, Vec3> Place, Func<int, string> StuffOf, double Grip)> models = [];
     // How much stronger a panel is inside than where it's fixed to the next one, and how much more energy it takes to crack. Assumptions
     const double Inside = 4, Tougher = 10;
     Pieces pieces = null!;
@@ -72,10 +72,12 @@ public sealed class Breaking
     }
 
     /// <param name="place">Where a point of the model is, in meters from the corner of the cells.</param>
-    public void Add(Model model, Func<Vector3, Vec3> place, Func<int, string> stuffOf)
+    /// <param name="grip">How well it's fixed to the ground in %. 100 never lets go, and 1 lets go at 10 kPa. Below 0 it's 1 for characters, and 100 for the rest.</param>
+    public void Add(Model model, Func<Vector3, Vec3> place, Func<int, string> stuffOf, double grip = -1)
     {
         int mine = models.Count;
-        models.Add((model, place, stuffOf));
+        if (grip < 0) grip = Enumerable.Range(0, model.Parts.Length).Any(p => stuffOf(p) == "Pork") ? 1 : 100;
+        models.Add((model, place, stuffOf, grip));
         var made = new Dictionary<int, Wall>();
         model.Mark(new bool[size[0] * size[1] * size[2]], size[0], size[1], size[2], cell, place, n => stuffOf(n) != Profile.Open, (n, part, area, normal, at) =>
         {
@@ -135,6 +137,7 @@ public sealed class Breaking
             }
         }
         pieces.Stand();
+        for (int m = 0; m < models.Count; m++) if (models[m].Grip < 100) pieces.Loosen(walls.Values.Where(w => w.Model == m).Select(w => w.Piece), models[m].Grip * 1e4);
         open = new bool[pieces.Count];
 
         Wall? Of(int n) => n >= 0 && walls.TryGetValue(n, out var w) ? w : null;
@@ -256,7 +259,7 @@ public sealed class Breaking
         var lists = new List<(int, int, int, List<Vector3>, List<int>)>();
         for (int m = 0; m < models.Count; m++)
         {
-            var (model, place, stuffOf) = models[m];
+            var (model, place, stuffOf, _) = models[m];
             int m0 = m;
             Vector3[] at = [.. model.Points.Select(p => { var q = place(p); return new Vector3((float)q.X, (float)q.Y, (float)q.Z); })];
             var done = new (Skin Skin, List<(int Piece, Face Face)> Faces)[model.Of.Length];

@@ -16,6 +16,8 @@ public sealed record Stuff(string Name, double Stiffness, double Density, double
     [
         new("Brick", 6e9, 1800, 0.6e6, 40, 0.25), new("Concrete", 30e9, 2400, 1e6, 100, 0.2), new("Stone", 10e9, 2200, 0.6e6, 60, 0.35), new("Plaster", 6e9, 1700, 0.4e6, 40, 0.22),
         new("Wood", 3e9, 450, 1.5e6, 2000, 0.1, 2.5, 5), new("Roof tiles", 2e9, 900, 0.5e6, 200, 0.1, 2.5), new("Metal", 200e9, 7800, 200e6, 1e5, 0.005, 3), new("Glass", 70e9, 2500, 3e6, 8, 0.006),
+        // For characters. All assumptions: the pieces don't bend, so these are as stiff as if there's a skeleton in there that holds it up
+        new("Pork", 1e8, 1050, 0.5e6, 5000, 0.1), new("Hair", 1e8, 300, 0.3e6, 500, 0.02, 0, 5), new("Cloth", 1e8, 500, 2e6, 3000, 0.004),
     ];
     public static Stuff Of(string name) => all.FirstOrDefault(s => s.Name == name) ?? all[0];
 }
@@ -45,12 +47,13 @@ public sealed partial class Pieces(Graphics g, double size)
         public float Large, Tick, AirSlow, AirCell, ZeroX, ZeroY, ZeroZ;
         public int Carries;
         public float Lasts, Burning, Lamp;
+        public int Every;
     }
     [StructLayout(LayoutKind.Sequential)]
     struct Three(Vec3 a) { public float X = (float)a.X, Y = (float)a.Y, Z = (float)a.Z; public readonly Vec3 Vec => new(X, Y, Z); }
     [StructLayout(LayoutKind.Sequential)] struct Four { public float X, Y, Z, W; }
     [StructLayout(LayoutKind.Sequential)] struct Piece { public Three Far, Rest; public Four Turn; public Three Speed, Spin; }
-    [StructLayout(LayoutKind.Sequential)] struct About { public Three Place, Sunk, Normal; public float Mass, Inertia, Thick, Size; public int Held, First, Last; }
+    [StructLayout(LayoutKind.Sequential)] struct About { public Three Place, Sunk, Normal; public float Mass, Inertia, Thick, Size; public int Held, First, Last; public float Grip; }
     [StructLayout(LayoutKind.Sequential)] struct Joint { public int A, B; public Three Way, Arm, Up, Side; public float Area, Stiff, Slips, First, Last, Apart, Damp; }
     [StructLayout(LayoutKind.Sequential)] struct Crack { public Four Opened, Later; public float Energy, Faded, Holds, Rate, Load; public int Gone; }
     [StructLayout(LayoutKind.Sequential)] struct Pulls { public Three Push, TurnA, TurnB; }
@@ -61,6 +64,7 @@ public sealed partial class Pieces(Graphics g, double size)
     readonly List<Stuff> stuff = [];
     readonly List<double> mass = [], wide = [];
     readonly List<bool> held = [], split = [];
+    readonly Dictionary<int, double> grips = []; // pieces that are only held until something is stronger than this (N)
     readonly List<Joint> joints = [];
     Vec3[] sunk = [], outside = [];
     double[] inertia = [], hardest = [];
@@ -72,8 +76,8 @@ public sealed partial class Pieces(Graphics g, double size)
     Piece[] pieces = [];
     Crack[] cracks = [];
     Values values;
-    Graphics.List now = null!, info = null!, jointList = null!, crackList = null!, pulls = null!, heads = null!, nexts = null!, cellars = null!, hits = null!, touching = null!, blows = null!, totals = null!, sides = null!, leaving = null!, moves = null!;
-    int steps;
+    Graphics.List now = null!, info = null!, jointList = null!, crackList = null!, pulls = null!, heads = null!, nexts = null!, cellars = null!, hits = null!, touching = null!, blows = null!, totals = null!, sides = null!, leaving = null!, moves = null!, nears = null!;
+    int steps, looks; // and how many steps it can still go on before it has to look who's close
     double bumped, standing;
 
     public int Count => at.Count;
@@ -196,11 +200,13 @@ public sealed partial class Pieces(Graphics g, double size)
     {
         int n = room, many = joints.Count, buckets = 64;
         while (buckets < 2 * n) buckets *= 2;
-        values = new() { Pieces = Count, Joints = many, Buckets = buckets, Large = (float)size, Tick = (float)Step };
+        values = new() { Pieces = Count, Joints = many, Buckets = buckets, Large = (float)size, Tick = (float)Step,
+            // The cells have 15% of a piece to spare, and two pieces don't come at each other faster than 200 m/s
+            Every = Math.Clamp((int)(0.15 * size / (200 * Step)), 1, 16) };
         (now, info, blows, totals, hits) = (g.Make<Piece>(n), g.Make<About>(n), g.Make<Four>(n), g.Make<Four>(n), g.Make<Hits>(n));
         (jointList, crackList, pulls, touching) = (g.Make<Joint>(many), g.Make<Crack>(many), g.Make<Pulls>(many), g.Make<int>(2 * many));
         (heads, nexts, cellars, sides) = (g.Make<uint>(buckets), g.Make<uint>(n), g.Make<Spot>(n), g.Make<int>(6 * n));
-        (leaving, moves) = (g.Make<uint>(1), g.Make<Two>((n + 63) / 64));
+        (leaving, moves, nears) = (g.Make<uint>(1), g.Make<Two>((n + 63) / 64), g.Make<uint>(32 * n));
         g.Send<Piece>(now, pieces);
         SendInfo();
         if (many == 0) return;
@@ -218,10 +224,18 @@ public sealed partial class Pieces(Graphics g, double size)
         var all = new About[room];
         for (int i = 0; i < Count; i++) all[i] = new()
         {
-            Place = new(at[i]), Sunk = new(sunk[i]), Normal = new(normal[i]), Mass = (float)mass[i], Inertia = (float)inertia[i], Thick = (float)Thick(i), Size = (float)wide[i], Held = held[i] ? 1 : 0, First = first, Last = first += mine[i].Count,
+            Place = new(at[i]), Sunk = new(sunk[i]), Normal = new(normal[i]), Mass = (float)mass[i], Inertia = (float)inertia[i], Thick = (float)Thick(i), Size = (float)wide[i], Held = held[i] ? grips.ContainsKey(i) ? 2 : 1 : 0, First = first, Last = first += mine[i].Count, Grip = (float)grips.GetValueOrDefault(i),
         };
         g.Send<About>(info, all);
         if (joints.Count > 0) g.Send<int>(touching, [.. mine.SelectMany(l => l)]);
+    }
+
+    /// <summary>After Stand: those of these that are held let go when something pulls or pushes them harder than this.</summary>
+    /// <param name="pressure">In N for each m2 of the piece.</param>
+    public void Loosen(IEnumerable<int> which, double pressure)
+    {
+        foreach (int n in which) if (held[n]) grips[n] = pressure * size * size;
+        if (Count > 0) SendInfo();
     }
 
     int Groups(int many) => (many + 63) / 64;
@@ -310,14 +324,15 @@ public sealed partial class Pieces(Graphics g, double size)
         g.Set(values);
         for (; Time < until - 1e-12; Time += Step, steps++)
         {
-            // In between nothing gets further than the room there is between touching and a cell
-            if (steps % 4 == 0)
+            if (looks-- <= 0)
             {
+                looks = values.Every - 1;
                 g.Clear(heads);
                 g.Run("Sort", [now, info], [heads, nexts, cellars], Groups(Count));
+                g.Run("Near", [now, info, heads, nexts, cellars], [nears], Groups(Count));
             }
             if (joints.Count > 0) g.Run("Pull", [now, info, jointList], [crackList, pulls], Groups(joints.Count));
-            g.Run("Hit", [now, info, heads, nexts, cellars], [hits], Groups(Count));
+            g.Run("Hit", [now, info, heads, nexts, cellars, nears], [hits], Groups(Count));
             g.Run("Move", [hits, info, touching, pulls, hits, blows], [now, totals], Groups(Count)); // it doesn't read the first
             if (steps % 4096 == 4095) TakeTotals();
         }
@@ -390,6 +405,8 @@ public sealed partial class Pieces(Graphics g, double size)
         int had = Count;
         bool dusty = false;
         if (warmList != null) { FetchHeat(); dusty = Powder(); }
+        bool let = false;
+        foreach (int n in grips.Keys.Where(n => held[n] && Length(pieces[n].Far.Vec) > 0).ToList()) (held[n], let) = (false, true);
         var holds = new int[had];
         var rate = new double[had];
         for (int j = 0; j < joints.Count; j++)
@@ -448,8 +465,9 @@ public sealed partial class Pieces(Graphics g, double size)
             done.Add(new(p, first, spots, level, of.Grain));
         }
         if (warmList != null && (dusty || done.Count > 0)) g.Send<Warm>(warmList, warm);
+        if (done.Count == 0 && let) SendInfo();
         if (done.Count == 0) return done;
-        values.Pieces = Count;
+        (values.Pieces, looks) = (Count, 0);
         if (warmList != null) SendBurns();
         g.Send<Piece>(now, pieces);
         SendInfo();

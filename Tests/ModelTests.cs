@@ -72,6 +72,15 @@ public class ModelTests
         try { return Model.Import(file); } finally { System.IO.File.Delete(file); }
     }
 
+    /// <summary>Somebody isn't made of plaster and roof tiles, and a house isn't somebody.</summary>
+    [Theory, InlineData("Body", "Hair_Front", "Pork", "Hair"), InlineData("Hoodie", "Skin", "Cloth", "Pork", true), InlineData("Headstone", "WoodBody", "Stone", "Wood")]
+    public void KnowsACharacter(string a, string b, string first, string second, bool bones = false)
+    {
+        var m = Room(false);
+        Profile.Fill(m, [(a, new(0.5f)), (b, new(0.5f))], bones);
+        Assert.Equal([first, second], new[] { a, b }.Select(n => m.Parts.First(p => p.Name == n).Stuff));
+    }
+
     [Theory, InlineData(true), InlineData(false)]
     public void ReadsAnFbx(bool packed)
     {

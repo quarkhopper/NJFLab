@@ -11,7 +11,7 @@ public static class Profile
 {
     public const string Glass = "Glass", Open = "Left out";
     /// <summary>What a part can be made of. Glass breaks at the first push, so it doesn't stop any air.</summary>
-    public static readonly string[] Stuffs = ["Brick", "Concrete", "Stone", "Plaster", "Wood", "Roof tiles", "Metal", Glass, Open];
+    public static readonly string[] Stuffs = ["Brick", "Concrete", "Stone", "Plaster", "Wood", "Roof tiles", "Metal", Glass, "Pork", "Hair", "Cloth", Open];
     public static bool Stops(string stuff) => stuff != Glass && stuff != Open;
 
     const float Door = 2.3f; // m, with its frame
@@ -21,6 +21,19 @@ public static class Profile
         ("glass", Glass), ("window", Glass), ("pane", Glass), ("brick", "Brick"), ("roof", "Roof tiles"), ("shingle", "Roof tiles"), ("tile", "Roof tiles"), ("wood", "Wood"), ("door", "Wood"), ("plank", "Wood"), ("timber", "Wood"),
         ("concrete", "Concrete"), ("cement", "Concrete"), ("metal", "Metal"), ("steel", "Metal"), ("iron", "Metal"), ("copper", "Metal"), ("alumin", "Metal"), ("stone", "Stone"), ("marble", "Stone"), ("plaster", "Plaster"), ("stucco", "Plaster"),
     ];
+
+    // What a character can wear or grow. The rest of it is pork
+    static readonly (string Word, string Stuff)[] Worn =
+    [
+        ("shoe", "Cloth"), ("boot", "Cloth"), ("hair", "Hair"), ("fur", "Hair"), ("mane", "Hair"), ("bangs", "Hair"), ("beard", "Hair"), ("lash", "Hair"), ("metal", "Metal"), ("buckle", "Metal"), ("chain", "Metal"), ("helmet", "Metal"),
+        ("cloth", "Cloth"), ("leather", "Cloth"), ("outfit", "Cloth"), ("shirt", "Cloth"), ("top", "Cloth"), ("hood", "Cloth"), ("jacket", "Cloth"), ("coat", "Cloth"), ("dress", "Cloth"), ("skirt", "Cloth"), ("pant", "Cloth"), ("short", "Cloth"), ("sock", "Cloth"), ("stocking", "Cloth"),
+        ("glove", "Cloth"), ("sleeve", "Cloth"), ("belt", "Cloth"), ("strap", "Cloth"), ("choker", "Cloth"), ("collar", "Cloth"), ("underwear", "Cloth"), ("hat", "Cloth"), ("bra", "Cloth"),
+    ];
+    static readonly string[] Body = ["body", "skin", "face", "head", "hair", "fur", "ear", "tail", "eye", "hand", "feet", "paw", "teeth", "tongue"];
+
+    /// <summary>Somebody, and not something: it has bones, or at least two parts are named after those of a body.</summary>
+    static bool Alive(IReadOnlyList<(string Name, Vector3 Color)> slots, bool bones)
+        => bones || Body.Count(b => slots.Any(s => s.Name.Split([' ', '_', '-', '.', '(', ')']).Any(w => w.Equals(b, StringComparison.OrdinalIgnoreCase) || w.Equals(b + "s", StringComparison.OrdinalIgnoreCase)))) >= 2;
 
     sealed class Piece
     {
@@ -32,8 +45,10 @@ public static class Profile
         public Vector3 Size => High - Low;
     }
 
-    public static void Fill(Model model, IReadOnlyList<(string Name, Vector3 Color)> slots)
+    /// <param name="bones">If it has a skeleton, like a character.</param>
+    public static void Fill(Model model, IReadOnlyList<(string Name, Vector3 Color)> slots, bool bones = false)
     {
+        bool alive = Alive(slots, bones);
         // Points at the same place are one point, or every face would be a loose piece
         float grain = model.Size.Length() * 1e-5f;
         var same = new Dictionary<(int, int, int), int>();
@@ -56,14 +71,14 @@ public static class Profile
             if (up < 0.3f) piece.Steep += area; else if (up < 0.97f) piece.Sloped += area;
             foreach (var p in new[] { a, b, c }) (piece.Low, piece.High) = (Vector3.Min(piece.Low, p), Vector3.Max(piece.High, p));
         }
-        foreach (var piece in pieces.Values) piece.Stuff = Guess(piece, slots[piece.Slot], model.Size);
-        Boards([.. pieces.Values], model.Size);
+        foreach (var piece in pieces.Values) piece.Stuff = alive ? Worn.FirstOrDefault(w => slots[piece.Slot].Name.Contains(w.Word, StringComparison.OrdinalIgnoreCase)).Stuff ?? "Pork" : Guess(piece, slots[piece.Slot], model.Size);
+        if (!alive) Boards([.. pieces.Values], model.Size);
 
         var groups = pieces.Values.GroupBy(p => (p.Slot, p.Stuff)).OrderByDescending(g => g.Sum(p => p.Area)).ToList();
         model.Parts = [.. groups.Select(g => new Model.Part(slots[g.Key.Slot].Name, slots[g.Key.Slot].Color.X, slots[g.Key.Slot].Color.Y, slots[g.Key.Slot].Color.Z, g.Key.Stuff, g.Sum(p => p.Area), g.Count()))];
         var number = groups.Select((g, n) => (g.Key, n)).ToDictionary(p => p.Key, p => p.n);
         for (int t = 0; t < mine.Length; t++) model.Of[t] = number[(mine[t].Slot, mine[t].Stuff)];
-        model.RealHeight = RealHeight(pieces.Values, model.Size);
+        model.RealHeight = alive ? 0 : RealHeight(pieces.Values, model.Size);
     }
 
     static string Guess(Piece p, (string Name, Vector3 Color) slot, Vector3 all)

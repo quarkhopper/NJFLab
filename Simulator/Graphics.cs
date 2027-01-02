@@ -143,8 +143,18 @@ public sealed unsafe class Graphics : IDisposable
         GC.KeepAlive(this);
     }
 
+    /// <summary>Compiling all programs takes 2 s, and they hardly ever change. So they're kept with the other files that Windows may throw away.</summary>
     nint Compile(string program)
     {
+        string kept = Path.Combine(Path.GetTempPath(), "Porkshop programs", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData([.. source, .. Encoding.ASCII.GetBytes(program)])) + ".cso");
+        nint known = 0;
+        try
+        {
+            if (File.Exists(kept))
+                fixed (byte* had = File.ReadAllBytes(kept))
+                    if (((delegate* unmanaged<nint, void*, nint, nint, nint*, int>)Method(device, 18))(device, had, (nint)new FileInfo(kept).Length, 0, &known) >= 0) return known;
+        }
+        catch (IOException) { } // another run is writing it
         const uint Strict = 1 << 11, Fastest = 1 << 15;
         int result = D3DCompile(source, source.Length, 0, 0, 0, program, "cs_5_0", Strict | Fastest, 0, out nint code, out nint errors);
         if (result < 0)
@@ -156,6 +166,14 @@ public sealed unsafe class Graphics : IDisposable
         nint made;
         nint data = ((delegate* unmanaged<nint, nint>)Method(code, 3))(code), length = ((delegate* unmanaged<nint, nint>)Method(code, 4))(code);
         Check(((delegate* unmanaged<nint, nint, nint, nint, nint*, int>)Method(device, 18))(device, data, length, 0, &made), $"run {program}");
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(kept)!);
+            string half = $"{kept}.{Environment.ProcessId}-{Environment.CurrentManagedThreadId}";
+            File.WriteAllBytes(half, new ReadOnlySpan<byte>((void*)data, (int)length).ToArray());
+            File.Move(half, kept, true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // then it compiles again the next time
         Release(code);
         return made;
     }

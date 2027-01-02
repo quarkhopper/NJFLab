@@ -13,7 +13,7 @@ namespace NJFLab.Viewer
 
         /// <summary>The same list as in Profile.cs of the simulator.</summary>
         public const string Glass = "Glass", Open = "Left out";
-        public static readonly string[] Stuffs = { "Brick", "Concrete", "Stone", "Plaster", "Wood", "Roof tiles", "Metal", Glass, Open };
+        public static readonly string[] Stuffs = { "Brick", "Concrete", "Stone", "Plaster", "Wood", "Roof tiles", "Metal", Glass, "Pork", "Hair", "Cloth", Open };
 
         public Vector3 size;
         /// <summary>How high it probably is in reality (m), or 0 if nothing in it says so.</summary>

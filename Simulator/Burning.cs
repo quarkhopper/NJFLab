@@ -18,6 +18,8 @@ public sealed record Hot(double Carries, double Holds, double Dust = 0, double B
     {
         ["Brick"] = new(0.7, 1.5e6, 0.05), ["Concrete"] = new(1.4, 2.1e6, 0.05), ["Stone"] = new(2, 2e6, 0.05), ["Plaster"] = new(0.5, 1.2e6, 0.1),
         ["Wood"] = new(0.17, 0.82e6, 0.002, 593, 2.3e6, 14e6, 0.05), ["Roof tiles"] = new(0.7, 1.5e6, 0.03), ["Metal"] = new(45, 3.7e6), ["Glass"] = new(1, 2.1e6),
+        // All assumptions. Pork is mostly water, so it takes a lot of heat. Hair and cloth are thin and light, and go at once
+        ["Pork"] = new(0.45, 3.6e6, 0, 573, 4e6, 15e6, 0.1), ["Hair"] = new(0.05, 0.4e6, 0, 503, 2e6, 20e6, 0.15), ["Cloth"] = new(0.06, 0.7e6, 0, 623, 1.5e6, 16e6, 0.03),
     };
     static readonly Hot other = new(0.7, 1.5e6);
     public static Hot Of(Stuff of) => all.GetValueOrDefault(of.Name, other);

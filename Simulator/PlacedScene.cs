@@ -10,7 +10,7 @@ namespace NJFLab.Simulator;
 /// <param name="Delay">When a bomb goes off, in seconds after the start.</param>
 /// <param name="Model">The file of a model, in the folder with models. It gets stretched to the size that's given here.</param>
 /// <param name="Stuffs">What each part of a model is made of (Profile.Stuffs), if that isn't what was guessed.</param>
-public sealed record Thing(string Kind, string Name = "", double X = 0, double Y = 0, double Z = 0, double Wide = 1, double High = 1, double Deep = 1, double Turn = 0, double Fuel = 10, double Delay = 0, string Model = "", string[]? Stuffs = null);
+public sealed record Thing(string Kind, string Name = "", double X = 0, double Y = 0, double Z = 0, double Wide = 1, double High = 1, double Deep = 1, double Turn = 0, double Fuel = 10, double Delay = 0, string Model = "", string[]? Stuffs = null, double Grip = -1);
 
 /// <summary>
 /// Whatever somebody placed: bombs with fuel that each go off at their own moment, and boxes that can't break. The simulation only gets cells that
@@ -97,7 +97,7 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>
                 }
                 string StuffOf(int n) => t.Stuffs is { } own && n < own.Length && own[n] != "" ? own[n] : model.Parts[n].Stuff;
                 // A window only stops the air if it can break
-                if (breaking != null) breaking.Add(model, Place, StuffOf);
+                if (breaking != null) breaking.Add(model, Place, StuffOf, t.Grip);
                 else model.Mark(walls, wide, up, deep, cell, Place, n => Profile.Stops(StuffOf(n)));
             }
         }

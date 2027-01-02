@@ -122,6 +122,13 @@ namespace NJFLab.Viewer
                 foreach (var (dial, value) in turns) app.Turn(NJFLab.Viewer.Project.Scene, dial.name, value is { } v && v != dial.value ? value : null);
                 return "Done: " + string.Join(", ", turns.Select(t => $"{t.Dial.name} {Say(app.DialOf(t.Dial.name))}"));
             });
+            Now("set_exactness", "How exact the explosion gets calculated: 1 is a sketch in seconds, 2 a draft that looks and breaks right, 3 proof with fine folds that takes minutes, and 4 final for the film, the slowest. It sets the cells, the fuel particles and the time steps, and keeps them right when a bomb gets larger. Use this instead of changing those one by one.", true,
+                Json.Of(("level", Number("Which level", 1, 4))), new[] { "level" }, a =>
+            {
+                int level = (int)(Value(a, "level", 1, 4) ?? throw new ArgumentException("Which level?"));
+                app.SetExact(level);
+                return $"{NJFLab.Viewer.Project.Levels[level].Name}. Cells of {Say(app.DialOf("airCell"))} m";
+            });
             Now("change_look", "Changes how the explosion looks, by the names under look in list_settings. This never needs a new calculation.", true, Json.Of(("settings", Settings)), new[] { "settings" }, a =>
             {
                 var turns = Pairs(a).Select(p => (Knob: knobs.FirstOrDefault(k => k.name == p.Name) ?? throw new ArgumentException($"There's no setting of the look called {p.Name}"), p.Value)).ToList();

@@ -18,7 +18,8 @@ namespace NJFLab.Viewer
         readonly Image view;
         readonly Schematic schematic = new();
         readonly Label legend, help, progress, time, title, empty, cost, noThings;
-        readonly Button play, render, fit;
+        readonly Button play, render;
+        readonly DropdownField exact;
         readonly Button[] tabs, adds;
         readonly SliderInt frames;
         readonly DropdownField speed;
@@ -50,7 +51,7 @@ namespace NJFLab.Viewer
             (bar, filled, left) = (Get<VisualElement>("bar"), Get<VisualElement>("filled"), Get<Label>("timeleft"));
             Explain(bar, "How far it is. The time left is a guess from how fast the last frames came in. Early on it's usually too high, because the first moments of an explosion take the longest");
             empty.pickingMode = PickingMode.Ignore;
-            (play, render, fit, legend) = (Get<Button>("play"), Get<Button>("render"), Get<Button>("fit"), Get<Label>("legend"));
+            (play, render, exact, legend) = (Get<Button>("play"), Get<Button>("render"), Get<DropdownField>("exact"), Get<Label>("legend"));
             legend.pickingMode = PickingMode.Ignore;
             string Hex(Color of) => ColorUtility.ToHtmlStringRGB(of);
             legend.text = $"<color=#{Hex(Forces.Calm)}>Gray</color> to <color=#{Hex(Forces.Strained)}>yellow</color> to <color=#{Hex(Forces.Cracks)}>red</color>: how hard a wall is pulled. Red is cracking\n<color=#{Hex(Forces.Loose)}>Blue-gray</color>: loose\n<color=#{Hex(Forces.Push)}>Orange</color>: how hard the air pushes on it\n<color=#{Hex(Forces.Wind)}>Light blue</color>: wind";
@@ -87,12 +88,14 @@ namespace NJFLab.Viewer
             Get<Button>("warndelete").clicked += () => app.Try(() => app.Run("delete"));
             Get<Button>("warnkeep").clicked += () => app.Try(() => app.Run("keep"));
             Get<Button>("warncancel").clicked += () => app.replaces = "";
-            fit.clicked += () => app.Try(() => { app.FitDetail(); ShowScenes(); });
+            exact.choices = Project.Levels.Select(l => l.Name).ToList();
+            exact.RegisterValueChangedCallback(_ => { if (exact.index >= 0) app.Try(() => app.SetExact(exact.index)); });
+            sync.Add(() => { int level = app.project?.exact ?? 0; if (exact.index != level) exact.SetValueWithoutNotify(exact.choices[level]); });
             for (int n = 0; n < tabs.Length; n++) { int to = n; tabs[n].clicked += () => { Over(null); app.ShowTab(to); }; }
             Explain(adds[0], "Puts a bomb in the scene, in the middle of the view");
             Explain(adds[1], "Puts a box in the scene, that can't move or break. Make it flat for a wall or a roof");
             Explain(render, "Does the steps that are on under Steps. What was already made and still fits is used again. While it works, this stops it");
-            Explain(fit, "Chooses the size of the cells and of the fingers of fuel for your largest bomb. That's about two million cells for one bomb in the open");
+            Explain(exact, "How exact it gets calculated. It sets the cells, the fuel particles and the time steps, and keeps those right when a bomb gets larger. 100 kg next to a house takes about 4 s (Sketch), 11 s (Draft), 75 s (Proof) or 6 minutes (Final) for half a second of explosion");
             Explain(tabs[0], "Where you place things. Click one to select it, drag to move it, and hold Shift to move it up or down. Right-click for more");
             Explain(tabs[1], "The explosion as it's calculated, with the look you choose on the right");
             Explain(tabs[3], "Only the structure and the forces on it, without fire, smoke or effects. It's there right away, so use it to check what happens");
@@ -613,6 +616,8 @@ namespace NJFLab.Viewer
                 }
                 else if (t.IsModel)
                 {
+                    Number("Fixed to ground (%)", "How well it's fixed to the ground. 100 is a foundation and never lets go, 1 lets go when something hits it, and 0 only stands there. Characters start at 1", 0, 100,
+                        () => t.grip >= 0 ? t.grip : app.ModelOf(t) is { } made && made.parts.Select((_, n) => t.StuffOf(n, made)).Contains("Pork") ? 1 : 100, v => t.grip = v);
                     Number("Height (m)", "How high it is. The rest grows along, so it keeps its shape", 0.01f, 1000, () => t.high, v => t.Resize(v));
                     Number("Turned (deg)", "How far it's turned, seen from above", -360, 360, () => t.turn, v => t.turn = v);
                     Materials(t);
@@ -874,7 +879,7 @@ namespace NJFLab.Viewer
             noThings.text = project == null ? "No project is open." : count == 0 ? "Empty. Add a bomb to begin." : "";
             noThings.style.display = noThings.text == "" ? DisplayStyle.None : DisplayStyle.Flex;
             foreach (var each in adds) each.SetEnabled(project != null && !app.Rendering);
-            fit.SetEnabled(project != null);
+            exact.SetEnabled(project != null);
             var size = schematic.air.size;
             double cells = project == null ? 0 : Math.Ceiling(size.x / cell) * Math.Ceiling(size.y / cell) * Math.Ceiling(size.z / cell) / 1e6;
             cost.text = project == null ? "" : string.Format(CultureInfo.InvariantCulture, "{0:0.0} million cells{1}", cells, cells > 60 ? ". That's too many: make the cells larger" : cells > 15 ? ". This takes long" : "");

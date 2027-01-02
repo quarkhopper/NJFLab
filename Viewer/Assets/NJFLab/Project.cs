@@ -13,6 +13,8 @@ namespace NJFLab.Viewer
         public float x, y, z, wide = 4, high = 3, deep = 4, turn, fuel = 10;
         /// <summary>When a bomb goes off, in seconds after the start of the explosion.</summary>
         public float delay;
+        /// <summary>For a model: how well it's fixed to the ground in %. Below 0 it goes by what it is: 1 for characters, and 100 for the rest.</summary>
+        public float grip = -1;
         /// <summary>For a light: how far away it can be (m) and still light up something white completely, and its color. A tint of 0 is white.</summary>
         public float reach = 10, hue = 30, tint = 0.3f;
         /// <summary>For a model: its file in the folder models of the project, and what each part is made of if that isn't what was guessed.</summary>
@@ -41,6 +43,12 @@ namespace NJFLab.Viewer
     {
         public List<Thing> things = new();
         public List<Turned> dials = new();
+        /// <summary>Which of the Levels decides the size of the cells. 0 is your own choice, and exactFor is the bomb (kg) that it goes by.</summary>
+        public int exact;
+        public float exactFor;
+        /// <summary>How many cells fit across the fire of the largest bomb. So a level means the same for 10 kg and for a ton.</summary>
+        public static readonly (string Name, int Across, double Bits)[] Levels = { ("Your own settings", 0, 0), ("Sketch: seconds, to place things", 30, 2e5), ("Draft: looks and breaks right", 60, 1e6), ("Proof: fine folds, minutes", 120, 1e6), ("Final: for the film, slow", 180, 4e6) };
+        public static readonly string[] OfLevel = { "airCell", "fuelBits", "stepSafety", "slowSound" };
         /// <summary>How many seconds the finished film takes.</summary>
         public float seconds = 3;
         public int speed, size;
@@ -64,7 +72,7 @@ namespace NJFLab.Viewer
         public static readonly (string Name, float Speed)[] Speeds = { ("Real speed", 1), ("Half speed", 0.5f), ("Quarter speed", 0.25f), ("Tenth speed", 0.1f) };
         public const int FilmRate = 30; // frames per second of a finished film
 
-        public static Project New() => new() { made = DateTime.Now.ToString("yyyy-MM-dd"), things = { new Thing { kind = "bomb", name = "Bomb", y = 4 } } };
+        public static Project New() => new() { made = DateTime.Now.ToString("yyyy-MM-dd"), exact = 2, things = { new Thing { kind = "bomb", name = "Bomb", y = 4 } } };
 
         public float Slow => Speeds[Mathf.Clamp(speed, 0, Speeds.Length - 1)].Speed;
         public (string Name, int Wide, int High) Size => Sizes[Mathf.Clamp(size, 0, Sizes.Length - 1)];

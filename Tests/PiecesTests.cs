@@ -226,6 +226,23 @@ public class PiecesTests
         double Speeds() => Enumerable.Range(0, count).Sum(n => p.Mass(n) * p.Speed(n).Z);
     }
 
+    /// <summary>What's only held by a weak joint stays until something pushes harder than that, and then it goes.</summary>
+    [Theory, InlineData(0.5, false), InlineData(2, true)]
+    public void AWeakGripLetsGo(double times, bool goes)
+    {
+        var p = new Pieces(Card, 0.5);
+        p.Add(new(0, 3, 0), new(0, 0, 1), Stuff.Of("Wood"), 0.25, true);
+        p.Add(new(0, 3.5, 0), new(0, 0, 1), Stuff.Of("Wood"), 0.25, false);
+        p.Join(0, 1);
+        p.Stand();
+        p.Loosen([0, 1], 1e4); // 2500 N
+        p.AddLoad(0, new(2500 * times, 0, 0));
+        p.SendLoad();
+        p.Advance(0.05);
+        p.Fetch();
+        Assert.Equal(goes, p.Away(0) > 0.01);
+    }
+
     /// <summary>A roof that falls flat squeezes the air out from under it: out of the sides has to come what it sweeps, less what leaks through.</summary>
     [Theory, InlineData(0.5), InlineData(0.25)]
     public void AFallingRoofBlowsTheAirOut(double cell)

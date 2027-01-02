@@ -13,13 +13,14 @@ cbuffer WallValues : register(b0)
     int Carries;                    // while it finds out how it carries itself, nothing breaks
     float Lasts;                    // how long the push of the air goes on (s)
     float Burning, Lamp;            // how much gas comes off, against what's real, and light from nowhere (W/m2), for tests
+    int Every;                      // after how many steps they look again at who is close
 };
 // How hard it rubs, and how fast it comes back after bumping. Then how much harder it is to slide two pieces apart than to pull them apart. All assumptions.
 // And what stands has to carry itself with some room to spare
 static const float Rubs = 0.6, GivesBack = 0.2, Sliding = 2, Spare = 1.5;
 
 struct Piece { float3 Far, Rest; float4 Turn; float3 Speed, Spin; };        // Turn is x, y, z, w
-struct About { float3 Place, Sunk, Normal; float Mass, Inertia, Thick, Size; int Held, First, Last; };
+struct About { float3 Place, Sunk, Normal; float Mass, Inertia, Thick, Size; int Held, First, Last; float Grip; }; // Held: 1 is fixed to the ground, and 2 only until something pulls or pushes it harder than Grip (N)
 struct Joint { int A, B; float3 Way, Arm, Up, Side; float Area, Stiff, Slips, First, Last, Apart, Damp; }; // m2 for each place, Pa/m, Pa/m, and then in m: how far it opens when it starts to let go, when it's through, and when it's gone for good
 struct Crack { float4 Opened, Later; float Energy, Faded, Holds, Rate, Load; int Gone; }; // Later: how much later each place starts to let go, as a factor. Rate: how fast it was torn apart (1/s). Load: how hard it's pulled now, as a part of what it can take before it cracks
 struct Pulls { float3 Push, TurnA, TurnB; };
@@ -31,6 +32,7 @@ StructuredBuffer<About> Info : register(t1);
 float3 More(float4 q, float3 a) { float3 c = cross(q.xyz, a); return 2 * (q.w * c + cross(q.xyz, c)); } // how much turning moves it
 float3 Turned3(float4 q, float3 a) { return a + More(q, a); }
 float3 Where(int n) { return Info[n].Place + Now[n].Far; }
+bool Fixed(int n) { int h = Info[n].Held; return h == 1 || h == 2 && all(Now[n].Far == 0); } // what let go has moved
 float Away(int n) { return length(Now[n].Far - Info[n].Sunk); }
 
 StructuredBuffer<Joint> JointList : register(t2);
@@ -156,41 +158,86 @@ float3 Touch(float3 way, float3 speed, float deep, float heavy, inout float hard
     return way * push + rubs;
 }
 
+// Piles of small bits are crowded, and looking through all of them at each step took more time than all of the air. So each piece keeps a list of
+// those that can get to it before the next time. First how many, and with more than fit it looks through all of them after all
+static const int Most = 31;
+StructuredBuffer<uint> Nears : register(t5);
+RWStructuredBuffer<uint> ToNears : register(u0);
+
+[numthreads(64, 1, 1)]
+void Near(uint id : SV_DispatchThreadID)
+{
+    if (id >= (uint)Pieces) return;
+    uint many = 0;
+    About me = Info[id];
+    if (!Fixed(id))
+    {
+        float3 at = Where(id), speed = Now[id].Speed;
+        int3 mine = Cellars[id];
+        for (int n = 0; n < 27 && many <= (uint)Most; n++)
+        {
+            int3 c = mine + int3(n % 3, n / 3 % 3, n / 9) - 1;
+            for (uint next = Heads[Bucket(c)], guard = 0; next != 0 && guard < 4096 && many <= (uint)Most; next = Nexts[next - 1], guard++)
+            {
+                int o = (int)next - 1;
+                if (o == (int)id || any(Cellars[o] != c)) continue;
+                // How fast they go now, and 30 m/s more for what happens in between
+                float3 way = Where(o) - at;
+                float reach = 0.45 * (me.Size + Info[o].Size) + (length(Now[o].Speed - speed) + 30) * Tick * Every;
+                if (dot(way, way) >= reach * reach) continue;
+                if (many < (uint)Most) ToNears[id * (Most + 1) + 1 + many] = (uint)o;
+                many++;
+            }
+        }
+    }
+    ToNears[id * (Most + 1)] = many;
+}
+
+void Bump(int id, int o, About me, Piece p, float3 at, float units, float turns, inout int3 push, inout int3 turn, inout float fast)
+{
+    float3 way = Where(o) - at;
+    float far2 = dot(way, way);
+    if (far2 >= 0.81 * Large * Large || far2 == 0) return;
+    About other = Info[o];
+    float close = 0.45 * (me.Size + other.Size);
+    // Pieces in a corner of the building can be closer than that from the start. Those only bump when they get closer still
+    float far = sqrt(far2), deep = min(close, length(other.Place - me.Place)) - far;
+    if (deep <= 0) return;
+    way /= far;
+    Piece q = Now[o];
+    float heavy = Fixed(o) ? me.Mass : me.Mass * other.Mass / (me.Mass + other.Mass);
+    float3 arm = way * (far / 2), push1 = Touch(-way, p.Speed + cross(p.Spin, arm) - q.Speed - cross(q.Spin, -arm), deep, heavy, fast);
+    push += (int3)round(clamp(push1 / units, -1e8, 1e8));
+    turn += (int3)round(clamp(cross(arm, push1) / turns, -1e8, 1e8));
+}
+
 [numthreads(64, 1, 1)]
 void Hit(uint id : SV_DispatchThreadID)
 {
     if (id >= (uint)Pieces) return;
     Hits h = (Hits)0;
     About me = Info[id];
-    if (me.Held == 0)
+    if (!Fixed(id))
     {
         Piece p = Now[id];
         float3 at = Where(id);
         float units = me.Mass * 0.01, turns = me.Inertia * 0.05;
         // The card finds them in any order. As whole numbers the sum is the same each time
         int3 push = 0, turn = 0;
-        int3 mine = Cellars[id];
-        for (int n = 0; n < 27; n++)
+        uint many = Nears[id * (Most + 1)];
+        if (many <= (uint)Most)
+            for (uint m = 0; m < many; m++) Bump(id, (int)Nears[id * (Most + 1) + 1 + m], me, p, at, units, turns, push, turn, h.Fast);
+        else
         {
-            int3 c = mine + int3(n % 3, n / 3 % 3, n / 9) - 1;
-            for (uint next = Heads[Bucket(c)], guard = 0; next != 0 && guard < 4096; next = Nexts[next - 1], guard++)
+            int3 mine = Cellars[id];
+            for (int n = 0; n < 27; n++)
             {
-                int o = (int)next - 1;
-                if (o == (int)id || any(Cellars[o] != c)) continue;
-                float3 way = Where(o) - at;
-                float far2 = dot(way, way);
-                if (far2 >= 0.81 * Large * Large || far2 == 0) continue;
-                About other = Info[o];
-                float close = 0.45 * (me.Size + other.Size);
-                // Pieces in a corner of the building can be closer than that from the start. Those only bump when they get closer still
-                float far = sqrt(far2), deep = min(close, length(other.Place - me.Place)) - far;
-                if (deep <= 0) continue;
-                way /= far;
-                Piece q = Now[o];
-                float heavy = other.Held != 0 ? me.Mass : me.Mass * other.Mass / (me.Mass + other.Mass);
-                float3 arm = way * (far / 2), push1 = Touch(-way, p.Speed + cross(p.Spin, arm) - q.Speed - cross(q.Spin, -arm), deep, heavy, h.Fast);
-                push += (int3)round(clamp(push1 / units, -1e8, 1e8));
-                turn += (int3)round(clamp(cross(arm, push1) / turns, -1e8, 1e8));
+                int3 c = mine + int3(n % 3, n / 3 % 3, n / 9) - 1;
+                for (uint next = Heads[Bucket(c)], guard = 0; next != 0 && guard < 4096; next = Nexts[next - 1], guard++)
+                {
+                    int o = (int)next - 1;
+                    if (o != (int)id && all(Cellars[o] == c)) Bump(id, o, me, p, at, units, turns, push, turn, h.Fast);
+                }
             }
         }
         h.Push = push * units;
@@ -229,7 +276,7 @@ void Move(uint id : SV_DispatchThreadID)
 {
     if (id >= (uint)Pieces) return;
     About me = Info[id];
-    if (me.Held != 0) return;
+    if (me.Held == 1) return;
     Piece p = ToNow[id];
     float3 force = HitList[id].Push, turn = HitList[id].Turn;
     for (int n = me.First; n < me.Last; n++)
@@ -239,6 +286,7 @@ void Move(uint id : SV_DispatchThreadID)
         else { force -= PullList[-j - 1].Push; turn += PullList[-j - 1].TurnB; }
     }
     float3 was = p.Speed, spun = p.Spin, outside = Outside[id].xyz;
+    if (me.Held == 2 && all(p.Far == 0) && (Carries != 0 || length(force + outside) < me.Grip)) return;
     p.Speed += (force + outside) * (Tick / me.Mass) - float3(0, 9.81 * Tick, 0);
     p.Spin += turn * (Tick / me.Inertia);
     float3 mid = (was + p.Speed) * (Tick / 2);
