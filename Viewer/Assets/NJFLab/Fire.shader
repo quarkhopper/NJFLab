@@ -63,6 +63,7 @@ Shader "NJFLab/Fire"
                 float4 _GritStrong, _GritSize, _GritPatches; // of fire, smoke, dust and fog. The size is in m
             CBUFFER_END
 
+            float4 _Pass; // of Stage.Draw
             #include "Haze.hlsl"
             #include "Smoke.hlsl"
             #include "Grit.hlsl"
@@ -103,15 +104,17 @@ Shader "NJFLab/Fire"
                 far = min(far, dot(behind - eye, way));
                 if (far <= near) return float4(0, 0, 0, 1);
 
-                float step = (far - near) / _Steps;
-                float at = near + step * InterleavedGradientNoise(i.clip.xy, 0);
+                // Small steps close to the camera, where details are large in the picture, and larger ones far away
+                const float First = 0.25;
+                float finer = max(_Pass.z, 1), noise = InterleavedGradientNoise(floor(i.clip.xy) * finer + _Pass.xy, 0);
                 float3 light = 0, through = 1;
                 // Of the lit air the blend keeps as much as gets through everything. What's closer gets through better, so that's missing
                 float3 lit = HazeUpTo(eye, way, near, _Sees), air = lit;
-                float pixel = 2 / (abs(UNITY_MATRIX_P._m11) * _ScaledScreenParams.y); // how wide one is at 1 m
+                float pixel = 2 / (abs(UNITY_MATRIX_P._m11) * _ScaledScreenParams.y * finer); // how wide one is at 1 m
                 bool4 gritty = _GritStrong > 0 && _GritNow.y > 0;
-                for (int n = 0; n < _Steps; n++, at += step)
+                for (int n = 0; n < _Steps; n++)
                 {
+                    float u = (n + noise) / _Steps, at = near + (far - near) * u * (First + (1 - First) * u), step = (far - near) * (First + 2 * (1 - First) * u) / _Steps;
                     float3 uv = from + dir * at;
                     float2 fire = Look(uv);
                     float fine = max(step, at * pixel), sheen = 1;

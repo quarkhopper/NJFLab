@@ -31,7 +31,7 @@ namespace NJFLab.Viewer
             /// <summary>Where the agent window is and how large, in the units of the layout.</summary>
             public Rect agentAt = new(760, 90, 340, 480);
             /// <summary>How long the last film took to render, in seconds for each million pixels.</summary>
-            public float drawing = 0.25f;
+            public float filmFrame = 2.5f; // how long a frame of the last film took to draw, as if it was Full HD (s)
             /// <summary>What comes after the calculation, also if the app was closed in the meantime.</summary>
             public bool filmNext, watching, twoSteps;
             public int frame, process, expected;
@@ -488,9 +488,7 @@ namespace NJFLab.Viewer
         {
             var canvas = RenderTexture.GetTemporary(of.x, of.y, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             var made = RenderTexture.GetTemporary(of.x, of.y, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
-            stage.camera.targetTexture = canvas;
-            stage.camera.Render();
-            stage.camera.targetTexture = null;
+            stage.Draw(canvas);
             Graphics.CopyTexture(canvas, made);
             RenderTexture.ReleaseTemporary(canvas);
             return made;

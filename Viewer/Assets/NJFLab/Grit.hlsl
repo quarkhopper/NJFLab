@@ -60,7 +60,7 @@ static const float3x3 Turn = float3x3(0.36, 0.48, -0.8, -0.8, 0.6, 0, 0.48, 0.64
 float Rough(float3 at, float size, float fine)
 {
     float sum = 0, strong = 1;
-    for (int n = 0; n < 3; n++)
+    for (int n = 0; n < 5 && size > fine; n++) // the last two only show close to the camera
     {
         at = mul(Turn, at);
         sum += strong * Dice(at, size, fine);

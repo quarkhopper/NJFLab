@@ -51,12 +51,11 @@ namespace NJFLab.Viewer
         }
 
         /// <summary>What it's busy with. Left is in seconds, and below 0 as long as it can't tell.</summary>
-        [Serializable] public sealed class Work { public string what; public int done, all; public double left = -1; }
+        [Serializable] public sealed class Work { public string what; public int done, all; public double left = -1, film; } // film is what comes after it
         bool twoSteps { get => state.twoSteps; set => state.twoSteps = value; } // it calculates first, and then renders the film
         float began; // when rendering did
         public Work Doing()
         {
-            float pixels = project == null ? 2 : project.Size.Wide * project.Size.High / 1e6f;
             if (film != null)
             {
                 var (done, all) = filming;
@@ -74,9 +73,12 @@ namespace NJFLab.Viewer
             DateTime newest = File.GetLastWriteTimeUtc(files[^1]);
             double one = (newest - File.GetLastWriteTimeUtc(files[^(last + 1)])).TotalSeconds / last;
             work.left = Math.Max(0, one * (work.all - files.Length) - Math.Min(one, (DateTime.UtcNow - newest).TotalSeconds));
-            if (filmNext && twoSteps) work.left += work.all * pixels * state.drawing;
+            if (filmNext && twoSteps) work.film = work.all * state.filmFrame * Costs(new Vector2Int(project.Size.Wide, project.Size.High));
             return work;
         }
+
+        /// <summary>How much longer a frame takes than in Full HD. Most of the work is the same for each size. The 0.1 is an assumption.</summary>
+        static float Costs(Vector2Int of) => 0.9f + 0.1f * of.x * of.y / (1920 * 1080);
 
         bool filmNext { get => state.filmNext; set => state.filmNext = value; }
         bool watching { get => state.watching; set => state.watching = value; }
@@ -383,7 +385,7 @@ namespace NJFLab.Viewer
             StopFilm(true);
             filmFile = file;
             if (project != null) (project.film, project.filmOf, unsaved) = (Path.GetRelativePath(RunsFolder, file).Replace('\\', '/'), FilmOf(), true);
-            state.drawing = (UnityEngine.Time.unscaledTime - began) / Frames / (of.x * of.y / 1e6f);
+            state.filmFrame = (UnityEngine.Time.unscaledTime - began) / Frames / Costs(of);
             status = exported = "The film is done. Export it with File > Export mp4";
             state.playing = true;
             ShowTab(2);

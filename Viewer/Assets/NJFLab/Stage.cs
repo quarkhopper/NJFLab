@@ -149,6 +149,7 @@ namespace NJFLab.Viewer
             Material Copy(string name) => new((Material)asset(name)); // what's changed here stays here
             (sky, ground, haze) = (Copy("Sky.mat"), Copy("Ground.mat"), Copy("Haze.mat"));
             photoGround = new Material((Shader)asset("Photo.shader"));
+            weave = new Material((Shader)asset("Weave.shader"));
             skyColors = Array.ConvertAll(SkyColors, n => sky.GetColor(n).linear);
             paleness = ground.color.linear;
             RenderSettings.ambientMode = AmbientMode.Flat;
@@ -256,11 +257,53 @@ namespace NJFLab.Viewer
             player.Relight();
         }
 
+        readonly Material weave;
+        const int OnePass = 1200; // how many pixels high a drawing may get. A 4K picture in one go can keep the card busy for so long that Windows stops it
+
+        /// <summary>Draws the picture. A large one takes several drawings that are a part of a pixel apart, woven together. That costs time and no memory.</summary>
+        public void Draw(RenderTexture to)
+        {
+            int passes = Mathf.CeilToInt(Mathf.Min(to.width, to.height) / (float)OnePass);
+            if (to.width % passes + to.height % passes > 0) passes = 1;
+            Shader.SetGlobalVector(Pass, new Vector4(0, 0, passes));
+            if (passes == 1)
+            {
+                camera.targetTexture = to;
+                camera.Render();
+                camera.targetTexture = null;
+                return;
+            }
+            var more = camera.GetUniversalAdditionalCameraData();
+            var smooths = more.antialiasing;
+            more.antialiasing = AntialiasingMode.None; // it would look for edges in every second pixel
+            var one = RenderTexture.GetTemporary(to.width / passes, to.height / passes, 24, to.format, RenderTextureReadWrite.sRGB);
+            camera.targetTexture = one;
+            camera.ResetProjectionMatrix();
+            var plain = camera.projectionMatrix;
+            for (int n = 0; n < passes * passes; n++)
+            {
+                var part = new Vector4(n % passes, n / passes, passes);
+                var moved = plain;
+                moved.m02 += 2 * ((part.x + 0.5f) / passes - 0.5f) / one.width;
+                moved.m12 += 2 * ((part.y + 0.5f) / passes - 0.5f) / one.height;
+                camera.projectionMatrix = moved;
+                Shader.SetGlobalVector(Pass, part);
+                camera.Render();
+                Graphics.Blit(one, to, weave);
+            }
+            camera.ResetProjectionMatrix();
+            camera.targetTexture = null;
+            more.antialiasing = smooths;
+            RenderTexture.ReleaseTemporary(one);
+            Shader.SetGlobalVector(Pass, new Vector4(0, 0, 1));
+        }
+        static readonly int Pass = Shader.PropertyToID("_Pass");
+
         public void Dispose()
         {
             player.SetShell(null);
             Object.DestroyImmediate(root);
-            foreach (Object made in new Object[] { sky, ground, haze, photoGround, adjusts, dice }) Object.DestroyImmediate(made);
+            foreach (Object made in new Object[] { sky, ground, haze, photoGround, weave, adjusts, dice }) Object.DestroyImmediate(made);
         }
     }
 }

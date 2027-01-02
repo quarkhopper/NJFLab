@@ -55,7 +55,6 @@ namespace NJFLab.Viewer
             Directory.CreateDirectory(to);
             var target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             var picture = new Texture2D(width, height, TextureFormat.BGRA32, false);
-            stage.camera.targetTexture = target;
             player.Open(frames);
             var only = Argument("only")?.Split(',');
             var all = new System.Collections.Generic.List<string>();
@@ -65,8 +64,8 @@ namespace NJFLab.Viewer
                 {
                     if (only != null ? Array.IndexOf(only, n.ToString()) < 0 : n % every > 0) { player.Skip(n); continue; }
                     player.Show(n);
-                    if (all.Count == 0) stage.camera.Render(); // new materials only get their colors after the first time
-                    stage.camera.Render();
+                    if (all.Count == 0) stage.Draw(target); // new materials only get their colors after the first time
+                    stage.Draw(target);
                     RenderTexture.active = target;
                     picture.ReadPixels(new Rect(0, 0, width, height), 0, 0);
                     video?.Add(picture);

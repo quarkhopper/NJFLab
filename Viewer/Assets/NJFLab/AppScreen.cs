@@ -1013,7 +1013,7 @@ namespace NJFLab.Viewer
                 {
                     filled.style.width = Length.Percent(100f * work.done / Mathf.Max(work.all, 1));
                     progress.text = work.what + (work.all > 1 ? $"   {work.done} of {work.all} frames" : "");
-                    left.text = app.Previewing && !app.Busy ? "" : Left(work.left);
+                    left.text = app.Previewing && !app.Busy ? "" : Left(work.left) + (work.film > 0 && work.left >= 0 ? $", then {Math.Max(1, Math.Round(work.film / 60)):0} min for the film" : "");
                 }
             }
             // Playing

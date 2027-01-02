@@ -359,6 +359,7 @@ The owner's plans for when the steps above work and are dialed in, in this order
 - **A color for gray faces: built** (the owner, 2027-01-02), see [Buildings that break](#buildings-that-break). Each part has one color, and textures themselves aren't drawn
 - **Posing a character before the blast** (the owner's idea of using the rig, 2027-01-02): the skeleton is read, so it could stand in another pose than the T
 - **Dropping files and folders on the window, and a safe folder for the agent: built** (the owner, 2027-01-02). `Dropped.cs` is the bit of Windows code, because a built Unity app doesn't hear of dropped files. `Incoming.cs` lists what can be used, and what somebody ticks is copied to `files` in the project. With more than 10 files there's a search and "Tick all models". The agent has `list_files` and `add_file`, that only take a name from that folder. `POST drop` does the same as dropping, for tests
+- **Keep the window quick during a run:** the processor is nearly idle then (about 1 of 16 threads), but the card is 45 to 90% busy, and the window is drawn by the same card. So let the simulation leave short gaps
 - **Hair that swings**: its bones are in the FBX too, but it needs cells finer than a strand
 - **Real textures, and export to other 3D programs** (the owner asked, 2027-01-02, if others could work on the result). Saved are the shapes, where each shard is, and the heat, soot, dust and wind. Not saved are texture coordinates: `Model.cs` only uses those to find one color for each part. So first keep them in the `.njm`, and then cut them along with the shards. An export for Blender or the like would need a format of its own
 - **Finer detail in the foreground** (the owner, 2027-01-02): smaller cells and pieces close to the camera, where you see them most, like on a character. Several `sizes` of air cells only work on the processor so far, and wall pieces are all one size
@@ -531,6 +532,11 @@ Don't solve something like this with a rule for the first moments (the owner): r
 **The pass in between** (the owner's idea). `--between 7` first adds swirls of 7 m, in the cells of the first pass, and the small detail comes on top of that. It breaks up smooth balls that are left from the first pass, also in their outline. 5 m keeps more of the large shape, and 10 m less. The first pass already made swirls that wide, so these are extra, for the look. It's off at 0, the standard. In the first 0.02 to 0.08 s it makes the flash brighter. One ton in `room`, 1.6 s at 120 frames per second with `--finer 3`: 300 s for the first pass and 236 s for these two. Still wrong: in the first 0.05 s the fire outside is a flat tan cloud that you can partly see through.
 
 `-exposure` of `FilmMaker` makes a film darker or lighter: -1 is half as bright. Very bright fire is fine, because that can be set afterwards.
+### Sharper pictures
+A picture higher than 1,200 pixels is drawn in passes (`Stage.Draw`, `Weave.shader`; the owner: "think in passes"): four drawings in Full HD that are half a pixel apart, woven together to a real 4K picture. That takes no extra memory, and the card never works on one drawing for so long that Windows stops it. Most of the time goes to the light and the folds, and those are worked out once for each frame. Two frames of a small scene took 26 s instead of 25.
+- Steps through the smoke are four times as small right at the camera as on average, and larger far away (`First` in `Fire.shader`), with the same number of them. So grit has two finer sizes that only show up close.
+- Shadow maps are twice as large.
+- **Not sharper:** the shards and the cells of the simulation.
 ### A photo behind it
 `Photo.cs` and `Photo.shader` (the owner's "perfect still"). **Add > Photo behind the explosion**, or `POST photo` with `file`. It's copied to `pictures` in the project.
 - The photo fills the picture as the camera of the film sees it. From anywhere else only its light is left.
@@ -610,7 +616,7 @@ In the mod these weren't worth it: skipping cells at rest within a row, remember
 - Bumping was more than half of it: 4.1 of 7.5 s, and all of the air took less. Piles of small bits are crowded, and each bit looked through all of them at each step. Now each piece keeps a list of who can get to it in the next few steps (`Near` in `Pieces.hlsl`, the idea is Verlet's). It gives the same files, byte for byte, as looking through everything.
 - Preparing the programs of the card took 2 s at each start. Now they're kept in the temp folder of Windows (`Compile` in `Graphics.cs`).
 - Together 10.2 s became 5.2 s.
-- **Still to try:** not working out blocks of air at rest, on the card too. It matters in large scenes, where the flow of the air takes most of the time.
+- **Still to try, as a dial, right after the film of the street** (the owner, 2027-01-02: "kill air that is sufficiently calm gracefully until it's perturbed again"): not working out blocks of air at rest, on the card too. 0 is off, and higher lets more calm air sleep. A block that sleeps keeps its pressure, and wakes up before anything gets to it, when a block next to it moves, heats up or changes pressure. It matters in large scenes, where the flow of the air takes most of the time.
 - **Not tried, on purpose:** storing numbers in 16 bits instead of 32. Papers get far with that, but one of them says that it works because of their kind of solver, and that ours (approximate Riemann) isn't suited to it. Walls already need more than 32 bits.
 
 ## Smoke and dust
