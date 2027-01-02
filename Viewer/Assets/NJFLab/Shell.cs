@@ -19,7 +19,7 @@ namespace NJFLab.Viewer
         const int Steps = 4;            // between two frames
         const int Rounds = 8;           // to find the pressure. Enough for swirls of a few cells, and there aren't any larger ones
         readonly ComputeShader sums;
-        readonly float level, strength, wide, holds;
+        readonly float level, strength, wide, holds, uneven;
         readonly int finer;
         Texture3D flow, flowWas;
         RenderTexture fine, off, drawn;
@@ -34,9 +34,10 @@ namespace NJFLab.Viewer
         /// <param name="wide">How wide the largest swirls are, in cells of the simulation.</param>
         /// <param name="holds">How far the surface can be pushed before it goes back, against how wide the swirls are.</param>
         /// <param name="finer">How many cells of the shell go in one of the simulation, along each side.</param>
-        public Shell(ComputeShader sums, float level, float strength, float wide, float holds, int finer)
+        /// <param name="uneven">How much the energy of the swirls differs from place to place. 0 is not at all.</param>
+        public Shell(ComputeShader sums, float level, float strength, float wide, float holds, int finer, float uneven)
         {
-            (this.sums, this.level, this.strength, this.wide, this.holds, this.finer) = (sums, level, strength, wide, holds, finer);
+            (this.sums, this.level, this.strength, this.wide, this.holds, this.finer, this.uneven) = (sums, level, strength, wide, holds, finer, uneven);
         }
 
         /// <summary>How fast the small eddies have to be for an edge to get breading at this level (m/s). Same numbers as in Shell.compute.</summary>
@@ -107,6 +108,7 @@ namespace NJFLab.Viewer
             sums.SetFloat("_Strength", strength);
             sums.SetFloat("_Wide", wide * frame.Cell);
             sums.SetFloat("_Holds", holds);
+            sums.SetFloat("_Uneven", uneven);
             sums.SetFloat("_Step", between / Steps);
             sums.SetFloat("_Frame", between);
             if (!first)

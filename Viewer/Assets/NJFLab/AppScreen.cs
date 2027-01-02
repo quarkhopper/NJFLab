@@ -63,6 +63,7 @@ namespace NJFLab.Viewer
             Shade("Crispness", "How hard the explosion drives the breading. 1 is as hard as in the simulation, and more breaks it up in smaller folds", 0, 12, false, () => L().crisp, v => L().crisp = v);
             Shade("Crumb size", "How wide the widest folds of the breading are, in cells of the simulation", 2, 16, false, () => L().crumbs, v => L().crumbs = v);
             Shade("Looseness", "How far the breading can push the surface before it goes back", 0.5f, 6, false, () => L().loose, v => L().loose = v);
+            Shade("Unevenness", "Gives the swirls more energy in some places and less in others. The patches travel with the fire", 0, 2, false, () => L().uneven, v => L().uneven = v);
             Shade("Exposure (K)", "The temperature that fills the picture. Higher shows more folds in bright fire", 900, 3000, false, () => L().white, v => L().white = v);
             Shade("Brightness", "Makes the finished picture lighter or darker. -1 is half as bright", -4, 4, false, () => L().exposure, v => L().exposure = v);
             Shade("Sky", "How bright the sky is. It also lights the smoke and the ground", 0.1f, 20, true, () => L().sky, v => L().sky = v);
