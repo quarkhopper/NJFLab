@@ -134,6 +134,7 @@ namespace NJFLab.Viewer
             Explain(newName, "A project keeps the scene, the settings, the look, the explosions and the film together");
 
             Looks(Get<VisualElement>("looks"));
+            Grits(Get<VisualElement>("grits"));
             Cameras(Get<VisualElement>("cameras"));
             Guide(((TextAsset)asset("Guide.md")).text);
             Steer();
@@ -161,6 +162,22 @@ namespace NJFLab.Viewer
             Shade("Sparks (per m3)", "Small flecks that move along inside the fire. Hot ones glow, and cooler ones are dark. 0 is none", 0, 100, false, () => L().bits, v => L().bits = v);
             Shade("Spark size (cm)", "How wide the smallest flecks are. A few are up to 5 times as wide", 1, 15, false, () => L().fleck, v => L().fleck = v);
             Shade("Shutter time (ms)", "How long the shutter is open. The longer, the longer the streaks that the sparks draw", 0, 33, false, () => L().shutter, v => L().shutter = v);
+        }
+
+        void Grits(VisualElement to)
+        {
+            void Of(string what, Func<Grit> get, Action<Grit> set)
+            {
+                void Grain(string label, string help, float low, float high, bool log, Func<Grit, float> of, Func<Grit, float, Grit> with) => Slide(to, $"{what}: {label}", help, low, high, log, () => of(get()), v => { set(with(get(), v)); app.LookChanged(); });
+                string it = what.ToLowerInvariant();
+                Grain("strength", $"Small variations with contrast, that make the {it} look gritty. They move along with the wind. 0 is none", 0, 3, false, g => g.strength, (g, v) => { g.strength = v; return g; });
+                Grain("size (m)", $"How wide the largest grains in the {it} are. Smaller than a pixel doesn't show", 0.05f, 10, true, g => g.size, (g, v) => { g.size = v; return g; });
+                Grain("patches", $"Makes some places in the {it} grittier, and leaves others smooth", 0, 2, false, g => g.patches, (g, v) => { g.patches = v; return g; });
+            }
+            Of("Dust", () => app.look.gritDust, g => app.look.gritDust = g);
+            Of("Smoke", () => app.look.gritSmoke, g => app.look.gritSmoke = g);
+            Of("Fire", () => app.look.gritFire, g => app.look.gritFire = g);
+            Of("Fog", () => app.look.gritFog, g => app.look.gritFog = g);
         }
 
         void Cameras(VisualElement to)
@@ -195,7 +212,8 @@ namespace NJFLab.Viewer
                 Item(m, "New or open project...", !app.Rendering, () => ShowStart(true));
                 Item(m, "Show in folder", true, app.ShowFolder);
                 m.AddSeparator("");
-                Item(m, "Save still", app.state.tab > 0 && !app.Filming, () => app.Still());
+                Item(m, "Your project saves automatically", false, () => { });
+            Item(m, "Save still", app.state.tab > 0 && !app.Filming, () => app.Still());
                 Item(m, "Export mp4...", app.filmFile != "" && !app.Filming, () => app.Export());
                 m.AddSeparator("");
                 Item(m, "Quit", true, Application.Quit);
@@ -218,7 +236,7 @@ namespace NJFLab.Viewer
                 Over("Overlay: outlines of the scene", Schematic.Parts.Things);
                 Over("Overlay: edges of the air", Schematic.Parts.Air);
                 m.AddSeparator("");
-                Item(m, "Layer: fine detail and sparks", true, () => { app.look.detail = !app.look.detail; app.LookChanged(); }, app.look.detail);
+                Item(m, "Layer: fine detail, sparks and grit", true, () => { app.look.detail = !app.look.detail; app.LookChanged(); }, app.look.detail);
                 Item(m, "Layer: dust", true, () => { app.look.dust = !app.look.dust; app.LookChanged(); }, app.look.dust);
                 Item(m, "Layer: fog", true, () => { app.look.fog = !app.look.fog; app.LookChanged(); }, app.look.fog);
                 Item(m, "Layer: boxes and walls", true, () => { app.look.solids = !app.look.solids; app.LookChanged(); }, app.look.solids);

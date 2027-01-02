@@ -39,7 +39,7 @@ namespace NJFLab.Viewer
                 white = Number("white", normal.white), sky = Number("sky", normal.sky), sun = Number("sun", normal.sun), ground = Number("ground", normal.ground), gives = Number("gives", normal.gives),
                 sees = Number("sees", normal.sees), exposure = Number("exposure", normal.exposure), glare = Number("glare", normal.glare), breading = Number("breading", normal.breading), crisp = Number("crisp", normal.crisp),
                 crumbs = Number("crumbs", normal.crumbs), loose = Number("loose", normal.loose), uneven = Number("uneven", normal.uneven), finer = (int)Number("finer", normal.finer),
-                bits = Number("bits", normal.bits), fleck = Number("fleck", normal.fleck), shutter = Number("shutter", normal.shutter),
+                bits = Number("bits", normal.bits), fleck = Number("fleck", normal.fleck), shutter = Number("shutter", normal.shutter), gritFire = Gritty("Fire", normal.gritFire), gritSmoke = Gritty("Smoke", normal.gritSmoke), gritDust = Gritty("Dust", normal.gritDust), gritFog = Gritty("Fog", normal.gritFog),
             });
             Directory.CreateDirectory(to);
             var target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
@@ -84,6 +84,9 @@ if($('i').src!==all[n])$('i').src=all[n];$('t').value=n;$('s').textContent=now.t
             int n = Array.IndexOf(all, "-" + name);
             return n >= 0 && n + 1 < all.Length ? all[n + 1] : null;
         }
+
+        /// <summary>-gritDust 1 (how strong), -gritDustSize 0.8 (m) and -gritDustPatches 0.5, and the same for Fire, Smoke and Fog.</summary>
+        static Grit Gritty(string of, Grit normal) => new() { strength = Number("grit" + of, 0), size = Number("grit" + of + "Size", normal.size), patches = Number("grit" + of + "Patches", normal.patches) };
 
         static float Number(string name, float normally) =>
             Argument(name) is { } text ? float.Parse(text, System.Globalization.CultureInfo.InvariantCulture) : normally;

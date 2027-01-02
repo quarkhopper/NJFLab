@@ -21,6 +21,7 @@ namespace NJFLab.Viewer
         readonly ComputeShader sums;
         readonly float level, strength, wide, holds, uneven, bits, least;
         readonly int finer;
+        readonly bool grit;
         Texture3D flow, flowWas;
         RenderTexture fine, off, drawn;
         Vector3 low, size;
@@ -37,9 +38,35 @@ namespace NJFLab.Viewer
         /// <param name="uneven">How much the energy of the swirls differs from place to place. 0 is not at all.</param>
         /// <param name="bits">How many flecks fly along in each m3 of the edge.</param>
         /// <param name="least">How wide the smallest of those are (m).</param>
-        public Shell(ComputeShader sums, float level, float strength, float wide, float holds, int finer, float uneven, float bits, float least)
+        /// <param name="grit">Keeps track of where the air came from, for the grit in Fire.shader.</param>
+        public Shell(ComputeShader sums, float level, float strength, float wide, float holds, int finer, float uneven, float bits, float least, bool grit)
         {
-            (this.sums, this.level, this.strength, this.wide, this.holds, this.finer, this.uneven, this.bits, this.least) = (sums, level, strength, wide, holds, finer, uneven, bits, least);
+            (this.sums, this.level, this.strength, this.wide, this.holds, this.finer, this.uneven, this.bits, this.least, this.grit) = (sums, level, strength, wide, holds, finer, uneven, bits, least, grit);
+        }
+
+        /// <summary>
+        /// Where the air came from, so grit goes along with it. A trail that gets too old is pulled in to threads, so there are two. While one
+        /// starts again the other one shows, and the grit slowly turns in to other grit.
+        /// </summary>
+        readonly RenderTexture[] trails = new RenderTexture[2];
+        readonly Vector4[] trail = new Vector4[2];
+        const double Lasts = 0.35; // s
+        /// <summary>Both trails, and where the shell moved the fire from. Null without grit.</summary>
+        public (Texture First, Texture Second, Texture Moved) Trails => (trails[0], trails[1], off);
+        /// <summary>How much each trail shows, and its number.</summary>
+        public Vector4 TrailsNow => new(trail[0].x, trail[1].x, trail[0].y, trail[1].y);
+
+        void Trace(FrameFile frame, Action<int, RenderTexture, RenderTexture> run)
+        {
+            for (int n = 0; n < 2 && grit; n++)
+            {
+                double clock = frame.Time / Lasts + n / 2.0;
+                float number = (float)Math.Floor(clock);
+                var to = Make(frame.Wide, frame.High, frame.Deep, GraphicsFormat.R16G16B16A16_SFloat);
+                if (trails[n] != null && trail[n].y == number) run(n, trails[n], to);
+                Drop(ref trails[n]);
+                (trails[n], trail[n]) = (to, new Vector4(1 - Math.Abs(2 * (float)(clock - number) - 1), number));
+            }
         }
 
         const int Most = 1 << 19, BitBytes = 64; // how many bits there can be, and how large each is in Bits.hlsl
@@ -131,6 +158,11 @@ namespace NJFLab.Viewer
             sums.SetFloat("_Uneven", uneven);
             sums.SetFloat("_Step", between / Steps);
             sums.SetFloat("_Frame", between);
+            sums.SetVector("_LowWas", lowWas);
+            sums.SetVector("_SizeWas", sizeWas);
+            sums.SetFloat("_Step", between);
+            Trace(frame, (_, from, to) => Run("Trace", to, k => { Set(k, "_Was", from); Set(k, "_To", to); }));
+            sums.SetFloat("_Step", between / Steps);
             if (!first)
             {
                 RenderTexture edges = Make(frame.Wide, frame.High, frame.Deep, GraphicsFormat.R16G16_SFloat), crowd = One(), press = One(), next = One();
@@ -238,7 +270,7 @@ namespace NJFLab.Viewer
         /// <summary>The next frame is the first one again. It gets the same nudges as before, or frames from before and after a jump don't fit together.</summary>
         public void Reset()
         {
-            Drop(ref fine); Drop(ref off);
+            Drop(ref fine); Drop(ref off); Drop(ref trails[0]); Drop(ref trails[1]);
             flecks?.Dispose();
             flecks = null;
             nudge = 0;
@@ -246,7 +278,7 @@ namespace NJFLab.Viewer
 
         public void Dispose()
         {
-            Drop(ref fine); Drop(ref off); Drop(ref drawn);
+            Drop(ref fine); Drop(ref off); Drop(ref drawn); Drop(ref trails[0]); Drop(ref trails[1]);
             foreach (var made in new[] { flecks, Shown.Bits, Shown.Args }) made?.Dispose();
             foreach (var made in spare) UnityEngine.Object.DestroyImmediate(made);
             foreach (var made in new[] { flow, flowWas }) if (made != null) UnityEngine.Object.DestroyImmediate(made);

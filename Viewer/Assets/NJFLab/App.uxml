@@ -67,6 +67,7 @@
                     <ui:Label text="Inspector" class="title" />
                     <ui:VisualElement name="inspector" />
                     <ui:Foldout text="Look" name="looks" />
+                    <ui:Foldout text="Grit" name="grits" />
                     <ui:Foldout text="Camera" name="cameras" />
                 </ui:ScrollView>
             </ui:VisualElement>

@@ -6,6 +6,14 @@ using Object = UnityEngine.Object;
 
 namespace NJFLab.Viewer
 {
+    /// <summary>Small variations with contrast, see Grit.hlsl. The size is that of the largest ones (m), and with patches some places get more of it than others.</summary>
+    [Serializable]
+    public struct Grit
+    {
+        public float strength, size, patches;
+        public Grit(float size) => (strength, this.size, patches) = (0, size, 0.5f);
+    }
+
     /// <summary>What can be changed about the picture without calculating the explosion again.</summary>
     [Serializable]
     public sealed class Look
@@ -29,6 +37,8 @@ namespace NJFLab.Viewer
         /// <summary>See Shell.cs for these.</summary>
         public float breading = 0, crisp = 4, crumbs = 8, loose = 2, uneven = 0, bits = 0, fleck = 4;
         public int finer = 2;
+        public Grit gritFire = new(0.6f), gritSmoke = new(0.8f), gritDust = new(0.8f), gritFog = new(1.5f);
+        public bool Gritty => gritFire.strength + gritSmoke.strength + gritDust.strength + gritFog.strength > 0;
         /// <summary>Layers that can be left out of the picture.</summary>
         public bool dust = true, fog = true, solids = true, detail = true;
         /// <summary>How long the shutter is open (ms). Bits get a streak as long as the way they go in that time.</summary>
@@ -41,7 +51,7 @@ namespace NJFLab.Viewer
         public Look Copy() => (Look)MemberwiseClone();
         /// <summary>The same look without the fine detail.</summary>
         public Look Plain() { var plain = (Look)MemberwiseClone(); plain.detail = false; return plain; }
-        public bool SameShell(Look other) => (detail, breading, crisp, crumbs, loose, uneven, finer, bits, fleck) == (other.detail, other.breading, other.crisp, other.crumbs, other.loose, other.uneven, other.finer, other.bits, other.fleck);
+        public bool SameShell(Look other) => Gritty == other.Gritty && (detail, breading, crisp, crumbs, loose, uneven, finer, bits, fleck) == (other.detail, other.breading, other.crisp, other.crumbs, other.loose, other.uneven, other.finer, other.bits, other.fleck);
     }
 
     /// <summary>Where the camera is. It looks at a place above the middle.</summary>
@@ -74,7 +84,21 @@ namespace NJFLab.Viewer
         readonly VolumeProfile adjusts;
         readonly ComputeShader shell;
         readonly Light sun;
+        readonly Texture3D dice;
         Look look;
+
+        /// <summary>Random numbers around 0 for the grit, the same ones each time.</summary>
+        static Texture3D Dice()
+        {
+            const int Wide = 64;
+            var random = new System.Random(1);
+            var values = new ushort[Wide * Wide * Wide];
+            for (int n = 0; n < values.Length; n++) values[n] = Mathf.FloatToHalf((float)(Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) * Math.Cos(2 * Math.PI * random.NextDouble())));
+            var made = new Texture3D(Wide, Wide, Wide, TextureFormat.RHalf, true) { filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Repeat };
+            made.SetPixelData(values, 0);
+            made.Apply(true);
+            return made;
+        }
 
         /// <param name="asset">Gives a material, shader or so by its file name.</param>
         public Stage(Func<string, Object> asset)
@@ -98,7 +122,7 @@ namespace NJFLab.Viewer
             camera.clearFlags = CameraClearFlags.Skybox;
             camera.enabled = false; // it only draws when it's asked to
             var more = camera.GetUniversalAdditionalCameraData();
-            (more.renderPostProcessing, more.requiresDepthTexture) = (true, true);
+            (more.renderPostProcessing, more.requiresDepthTexture, more.antialiasing) = (true, true, AntialiasingMode.SubpixelMorphologicalAntiAliasing);
 
             Transform Shape(PrimitiveType kind, string name, Vector3 size, Material of)
             {
@@ -123,6 +147,7 @@ namespace NJFLab.Viewer
             (player.glow, player.haze, player.fire, player.solid, player.smoke) = (glow, air, Copy("Fire.mat"), (Material)asset("Concrete.mat"), (ComputeShader)asset("Smoke.compute"));
             shell = (ComputeShader)asset("Shell.compute");
             player.bits = new Material((Shader)asset("Bits.shader"));
+            player.fire.SetTexture("_Dice", dice = Dice());
             player.Begin();
 
             Part<Volume>("Look").sharedProfile = (VolumeProfile)asset("Look.asset");
@@ -156,7 +181,11 @@ namespace NJFLab.Viewer
             glare.intensity.Override(0.35f + to.glare);
             glare.scatter.Override(Mathf.Lerp(0.7f, 0.95f, to.glare * 4));
             glare.maxIterations.Override(to.glare > 0 ? 8 : 6);
-            if (shellChanged) player.SetShell(to.detail && (to.breading > 0 || to.bits > 0) ? new Shell(shell, to.breading, to.crisp, to.crumbs, to.loose, to.finer, to.uneven, to.bits, to.fleck / 100) : null);
+            if (shellChanged) player.SetShell(to.detail && (to.breading > 0 || to.bits > 0 || to.Gritty) ? new Shell(shell, to.breading, to.crisp, to.crumbs, to.loose, to.finer, to.uneven, to.bits, to.fleck / 100, to.Gritty) : null);
+            Vector4 Each(Func<Grit, float> what) => new(what(to.gritFire), what(to.gritSmoke), what(to.gritDust), what(to.gritFog));
+            player.fire.SetVector("_GritStrong", Each(g => g.strength));
+            player.fire.SetVector("_GritSize", Each(g => Mathf.Max(g.size, 0.02f)));
+            player.fire.SetVector("_GritPatches", Each(g => g.patches));
             player.bits.SetFloat("_Shutter", to.shutter / 1000);
             (player.showDust, player.showFog, player.showSolids) = (to.dust, to.fog, to.solids);
             player.Relight();
@@ -166,7 +195,7 @@ namespace NJFLab.Viewer
         {
             player.SetShell(null);
             Object.DestroyImmediate(root);
-            foreach (Object made in new Object[] { sky, ground, haze, adjusts }) Object.DestroyImmediate(made);
+            foreach (Object made in new Object[] { sky, ground, haze, adjusts, dice }) Object.DestroyImmediate(made);
         }
     }
 }

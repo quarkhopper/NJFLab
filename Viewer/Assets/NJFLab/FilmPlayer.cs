@@ -179,6 +179,11 @@ namespace NJFLab.Viewer
             fire.SetVector("_Cells", cells * (drawn.width / frame.Wide));
             fire.SetInteger("_Steps", 500 * (drawn.width / frame.Wide)); // too few shows as a hatch pattern
             fire.SetVector("_Size", cells * frame.Cell);
+            var trails = shell != null && shellAt == n && drawn != cloud ? shell.Trails : default;
+            bool gritty = trails.First != null && trails.Second != null && trails.Moved != null;
+            fire.SetVector("_GritLow", frame.Low);
+            fire.SetVector("_GritNow", gritty ? shell.TrailsNow : Vector4.zero);
+            if (gritty) foreach (var (name, what) in new[] { ("_Trail", trails.First), ("_Trail2", trails.Second), ("_Moved", trails.Moved) }) fire.SetTexture(name, what);
             Shine(frame);
         }
 

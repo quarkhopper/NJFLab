@@ -32,6 +32,7 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs 
 
 # Change the look
 - Everything under **Look** only changes the picture, so nothing has to be calculated again.
+- **Grit** gives dust, smoke, fire and fog small variations with contrast, each with its own sliders. They move along with the wind. Start with a strength of about 0.5 to 1.
 - Is the fire all white? Turn up **Exposure**. Do you want a flash that floods the picture? Turn up **Glare**. Is the smoke a flat black shape? Turn up **Sky brightness**.
 - **Fine detail** gives the edge of the fire and smoke small folds. **Detail strength** makes them smaller and wilder.
 - The **View** menu hides layers like the fine detail or the dust, also in the film, and lays the grid or the outlines of the scene over the explosion.
@@ -39,4 +40,5 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs 
 # Play it and save stills
 - **Space** plays and pauses, and the **left and right arrows** go one frame back or forward. While a film is being made, most of the window is off. Press **Stop** if you want to change something.
 - The explosion plays slowly the first time, because every frame has to be drawn.
+- Your project saves automatically, and so does each finished film. Export only puts a copy somewhere else.
 - **File > Save still** saves the moment you're looking at as a picture, as large as the film. **File > Show in folder** opens the folder where it is.

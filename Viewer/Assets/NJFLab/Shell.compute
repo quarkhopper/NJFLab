@@ -12,6 +12,7 @@
 #pragma kernel Bread
 #pragma kernel Carry
 #pragma kernel Gather
+#pragma kernel Trace
 #include "Bits.hlsl"
 
 Texture3D<float2> _Fire;    // temperature (K) and soot (g/m3) of the simulation
@@ -283,6 +284,20 @@ void Push(uint3 group : SV_GroupID, uint3 inside : SV_GroupThreadID)
     if (Wall(at + off)) off = 0;
     _To[id] = float4(off, 0);
 }
+// How far away the air here was when its trail started (m), so grit can go along with it. And in w how much that got squeezed, because
+// grit that's squeezed gets too fine to draw
+[numthreads(4, 4, 4)]
+void Trace(int3 id : SV_DispatchThreadID)
+{
+    id.z += _From;
+    if (any(id >= _Count)) return;
+    float3 at = At(id), back = at - Wind(at - Wind(at) * _Step / 2) * _Step;
+    float3 x = float3(_Cell, 0, 0);
+    float3x3 turned = (float3x3)float3x3((Before(_Was, back + x.xyy) - Before(_Was, back - x.xyy)).xyz, (Before(_Was, back + x.yxy) - Before(_Was, back - x.yxy)).xyz,
+        (Before(_Was, back + x.yyx) - Before(_Was, back - x.yyx)).xyz) / (2 * _Cell) + float3x3(1, 0, 0, 0, 1, 0, 0, 0, 1);
+    _To[id] = float4(Before(_Was, back).xyz + back - at, max(sqrt(dot(turned[0], turned[0]) + dot(turned[1], turned[1]) + dot(turned[2], turned[2]) - 2), 1));
+}
+
 // Smooth between the cells (cubic), like in Fire.shader
 float2 Look(float3 uv)
 {

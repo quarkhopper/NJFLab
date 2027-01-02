@@ -7,6 +7,10 @@ Shader "NJFLab/Fire"
         [NoScaleOffset] _Fire ("Temperature (K) and soot (g/m3)", 3D) = "" {}
         [NoScaleOffset] _Fog ("Drops of water (g/m3)", 3D) = "black" {}
         [NoScaleOffset] _Dust ("Dust (g/m3)", 3D) = "black" {}
+        [NoScaleOffset] _Trail ("Where the air came from (m)", 3D) = "black" {}
+        [NoScaleOffset] _Trail2 ("And its other trail", 3D) = "black" {}
+        [NoScaleOffset] _Moved ("From where the shell moved the fire (m)", 3D) = "black" {}
+        [NoScaleOffset] _Dice ("Random numbers", 3D) = "black" {}
         [NoScaleOffset] _Light ("Light on the soot", 3D) = "" {}
         _Exposure ("Exposure", Float) = 1
         _WhiteHot ("Temperature that fills the picture (K)", Float) = 1100
@@ -35,16 +39,21 @@ Shader "NJFLab/Fire"
             TEXTURE3D(_Fog);
             TEXTURE3D(_Dust);
             TEXTURE3D(_Light); // what gets to the soot in each place, from Smoke.compute
+            TEXTURE3D(_Trail); TEXTURE3D(_Trail2); TEXTURE3D(_Moved); TEXTURE3D(_Dice); // for the grit, from Shell.cs
             SAMPLER(sampler_linear_clamp);
+            SAMPLER(sampler_trilinear_repeat);
             CBUFFER_START(UnityPerMaterial)
                 float4 _Size;      // m
                 float4 _Cells;
                 float _Gives, _Exposure, _WhiteHot, _Sees;
                 int _Steps;
+                float4 _GritLow, _GritNow;                // m, and how much both trails show and their numbers
+                float4 _GritStrong, _GritSize, _GritPatches; // of fire, smoke, dust and fog. The size is in m
             CBUFFER_END
 
             #include "Haze.hlsl"
             #include "Smoke.hlsl"
+            #include "Grit.hlsl"
 
             struct Varyings { float4 clip : SV_POSITION; float3 world : TEXCOORD0; };
 
@@ -87,19 +96,39 @@ Shader "NJFLab/Fire"
                 float3 light = 0, through = 1;
                 // Of the lit air the blend keeps as much as gets through everything. What's closer gets through better, so that's missing
                 float3 lit = HazeUpTo(eye, way, near, _Sees), air = lit;
+                float pixel = 2 / (abs(UNITY_MATRIX_P._m11) * _ScaledScreenParams.y); // how wide one is at 1 m
+                bool4 gritty = _GritStrong > 0 && dot(_GritNow.xy, 1) > 0;
                 for (int n = 0; n < _Steps; n++, at += step)
                 {
                     float3 uv = from + dir * at;
                     float2 fire = Look(uv);
+                    float fine = max(step, at * pixel), sheen = 1;
+                    if (any(gritty.xy) && fire.y > 1e-4)
+                    {
+                        // Fire and smoke are both soot, and only differ in how hot it is
+                        float hot = smoothstep(700, 1100, fire.x);
+                        Place place = PlaceOf(uv, _Moved.SampleLevel(sampler_linear_clamp, uv, 0).xyz);
+                        float flames = gritty.x && hot > 0 ? hot * Grit(place, 0, fine) : 0, smoke = gritty.y && hot < 1 ? (1 - hot) * Grit(place, 1, fine) : 0;
+                        fire.x *= 1 + 0.06 * clamp(flames, -3, 3);
+                        fire.y *= Clumps(flames + smoke);
+                        sheen = Sheen(smoke);
+                    }
                     float3 shade = ShadeOf(fire.y, step);
                     float4 here = SAMPLE_TEXTURE3D_LOD(_Light, sampler_linear_clamp, uv, 0); // its last number is 0 where nothing was worked out
-                    light += through * shade * (GlowOf(fire.x, _WhiteHot) + _Gives * here.rgb / max(here.a, 0.01));
+                    light += through * shade * (GlowOf(fire.x, _WhiteHot) + _Gives * sheen * here.rgb / max(here.a, 0.01));
                     through *= 1 - shade;
-                    float veil = VeilOf(SAMPLE_TEXTURE3D_LOD(_Fog, sampler_linear_clamp, uv, 0).r, step);
-                    light += through * veil * here.rgb / max(here.a, 0.01);
+                    float fog = SAMPLE_TEXTURE3D_LOD(_Fog, sampler_linear_clamp, uv, 0).r, dust = SAMPLE_TEXTURE3D_LOD(_Dust, sampler_linear_clamp, uv, 0).r, mist = 0, grain = 0;
+                    if (gritty.z && dust > 1e-3 || gritty.w && fog > 1e-4)
+                    {
+                        Place place = PlaceOf(uv, 0);
+                        if (gritty.z && dust > 1e-3) grain = Grit(place, 2, fine);
+                        if (gritty.w && fog > 1e-4) mist = Grit(place, 3, fine);
+                    }
+                    float veil = VeilOf(fog * Clumps(mist), step);
+                    light += through * veil * Sheen(mist) * here.rgb / max(here.a, 0.01);
                     through *= 1 - veil;
-                    float grains = DustOf(SAMPLE_TEXTURE3D_LOD(_Dust, sampler_linear_clamp, uv, 0).r, step);
-                    light += through * grains * Grain * here.rgb / max(here.a, 0.01);
+                    float grains = DustOf(dust * Clumps(grain), step);
+                    light += through * grains * Sheen(grain) * Grain * here.rgb / max(here.a, 0.01);
                     through *= 1 - grains;
                     if (n % 10 == 9)
                     {
