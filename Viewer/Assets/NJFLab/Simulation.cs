@@ -76,14 +76,23 @@ namespace NJFLab.Viewer
             });
         }
 
-        public void Start(SceneInfo scene, IEnumerable<Turned> turned)
+        /// <param name="home">The folder in Runs, if that isn't the name of the scene.</param>
+        /// <param name="things">What was placed in the scene, as JSON.</param>
+        public void Start(SceneInfo scene, IEnumerable<Turned> turned, string home = null, string things = null)
         {
             if (Running) throw new InvalidOperationException("An explosion is still being calculated. Stop it first");
             var mine = turned.Where(t => t.scene == scene.name && scene.dials.Any(d => d.name == t.name)).ToArray();
             double Of(string name) => mine.LastOrDefault(t => t.name == name)?.value ?? scene.dials.FirstOrDefault(d => d.name == name)?.value ?? 0;
-            Folder = Path.Combine(root, "Runs", scene.name, "run-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-app");
+            Folder = Path.Combine(root, "Runs", home ?? scene.name, "run-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) + "-app");
             Expected = (int)Math.Round(Of("duration") * Of("framesPerSecond")) + 1;
             string dials = string.Concat(mine.Select(t => $" --{t.name} {t.value.ToString("R", CultureInfo.InvariantCulture)}"));
+            if (things != null)
+            {
+                Directory.CreateDirectory(Folder);
+                string file = Path.Combine(Folder, "things.json");
+                File.WriteAllText(file, things);
+                dials += $" --things \"{file}\"";
+            }
             process = Launch(Copy(), $"run {scene.name}{dials} --out \"{Folder}\"", false);
         }
 
@@ -99,6 +108,6 @@ namespace NJFLab.Viewer
             catch (ArgumentException) { } // it's done
         }
 
-        public void Stop() { if (Running) process.Kill(); }
+        public void Stop() { if (Running) { process.Kill(); process.WaitForExit(2000); } }
     }
 }

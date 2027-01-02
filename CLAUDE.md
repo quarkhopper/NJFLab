@@ -1,8 +1,10 @@
-# NJFLab
+# Porkshop (the code still says NJFLab)
 
 A Windows program in C# that calculates how things blow up, saves every frame, and films the result. Models are imported, a bomb goes off, and stress decides what breaks. Dan makes cinematic videos with it.
 
-It is named after Nuclear Jet Fuel (NJF), the Teardown mod that came before it, with an air simulation in Lua (github.com/quarkhopper/Nuclear-Jet-Fuel, private). Its `DEVELOPERS.md` says how that works and what went wrong before it worked. Read it before you design the air here.
+**Porkshop** is the name of the whole project (Dan, 2027-01-01): a typo of pork chop that stuck. The window and the guide have it. The repo, this folder, the .exe and the code still say NJFLab, and the extension .njf stays. Jokes go in the name, and controls say exactly what they do.
+
+NJFLab was named after Nuclear Jet Fuel (NJF), the Teardown mod that came before it, with an air simulation in Lua (github.com/quarkhopper/Nuclear-Jet-Fuel, private). Its `DEVELOPERS.md` says how that works and what went wrong before it worked. Read it before you design the air here.
 
 The mod isn't called that because it simulates fuel for a nuclear jet engine, but because it looks so damn cool. That's the point of this one too. When accuracy and looks compete for computing time, looks win.
 
@@ -152,7 +154,13 @@ From this folder. Ladder pages go in `Runs/` (not in git), the kept numbers in `
 - **One seed is one roll of the dice.** Use the same seed on both sides to see what a change does. But before calling something an effect or a bias, like one side that burns longer, repeat it with about five seeds. In Dan's earlier project a seed that never changed looked like biases that didn't exist.
 
 ## The app
-`Viewer/Build/NJFLab.exe` (not in git). Build it with Unity: `-batchmode -quit -projectPath Viewer -executeMethod NJFLab.Viewer.AppMaker.All`. It opens saved explosions, plays them, changes their look and camera, starts the simulator and shows its frames while they come in, and makes films.
+`Viewer/Build/NJFLab.exe` (not in git). Build it with Unity: `-batchmode -quit -projectPath Viewer -executeMethod NJFLab.Viewer.AppMaker.All`. It's an editor: you place bombs and boxes, see a preview while you do, render a film, and export it.
+
+- **A project** is a folder in `Runs/` with a `project.json` (`Project.cs`): what's in the scene, the dials, the look, the camera, and how long the film is. Its runs are next to it. Older runs and test scenes open without one, and then only their look can change.
+- **Three tabs.** Scene is where things are placed (`Schematic.cs` draws the lines from the same camera as the picture), Explosion is the real one, and Film is the finished mp4.
+- **The film comes first and export after it** (Dan). Render film only calculates when something in the scene changed since the last run (`UpToDate`), and then makes the mp4. Export only copies it.
+- **The preview** calculates the scene again in at most 200,000 cells, half a second after a change, and shows it behind the lines. About 6 s for 10 kg and for a ton with dust. It has no fine detail. Its frames are in `Runs/.preview`.
+- **Layers** in the View menu, like the fine detail, can be left out. The film leaves them out too.
 
 **Work on the explosion with the app open**, so Dan can watch. What a change needs:
 
@@ -168,6 +176,11 @@ From this folder. Ladder pages go in `Runs/` (not in git), the kept numbers in `
 |---|---|
 | `GET state`, `scenes`, `runs` | What's open and what went wrong, the scenes with their dials, and the saved explosions |
 | `GET picture`, `view` | The window as a PNG, and only the explosion. `view` needs `ready` to be true in the state |
+| `POST project` | `{"name":"mushroom-cloud"}` opens it, or makes it |
+| `POST things` | `{"things":[{"kind":"bomb","name":"Bomb","x":0,"y":11,"z":0,"fuel":1000},{"kind":"box","x":-5,"y":0,"z":0,"wide":1,"high":5,"deep":8,"turn":0}]}` |
+| `POST tab`, `preview` | `{"tab":0}` is the scene, 1 the explosion and 2 the film. `{"on":true}` |
+| `POST simulate`, `render` | `render` takes `seconds`, `filmSpeed` and `size` (places in the lists of `Project.cs`), and makes the whole film |
+| `POST still`, `export` | A picture of this moment, and `{"file":"C:/.../film.mp4"}` |
 | `POST open` | `{"run":"room/run-..."}` |
 | `POST play` | `{"playing":0,"frame":20,"speed":0.5}` |
 | `POST look`, `view` | The fields of `Look` and `View` in `Stage.cs`, like `{"breading":1,"white":1500}`. Each explosion remembers its own, in `app.json` in its folder |
@@ -180,7 +193,7 @@ From this folder. Ladder pages go in `Runs/` (not in git), the kept numbers in `
 - Each frame is drawn once and kept, until the look, the camera or the size of the window changes. So the first time it plays slowly, and after that at its real speed.
 - Breading needs all frames in order. After a jump it has to catch up first, and says so at the bottom.
 - Solid things without a fire get daylight (`sun`). For fires the sun is off, so the look that Dan approved is the same.
-- `POST click` with `x` and `y` clicks in the window without the real mouse, `toX` and `toY` drag, and `scroll` scrolls. In pixels of `GET picture`, to test the buttons.
+- `POST click` with `x` and `y` clicks in the window without the real mouse, `toX` and `toY` drag, `scroll` scrolls, and `right` and `shift` hold those. It goes straight to the layout, so it also works while Dan does something else on the PC. In pixels of `GET picture`, to test the buttons.
 - `Mp4.cs` writes films with what's in Windows, without the Unity editor.
 
 ## Tests with a known answer
@@ -212,15 +225,9 @@ Don't start a step before the one before it holds on the ladder.
 Dan's plans for when the steps above work and are dialed in, in this order:
 - Check in the Claude skills that are crucial to the design
 - The app with its UI, and an API in it. **Built**, see [The app](#the-app). From now on the work on the explosion goes on inside it (Dan, 2027-01-01): the app stays open while Claude changes things, and Claude calls the API to load a scene, turn dials and refresh the viewport. Still missing in it: ladders, the second pass, and comparing two looks next to each other
-- **The next stage of the app** (Dan, 2027-01-01), after the dust and a pause. Nothing of it is built:
-  - A toolbar at the top, for things like exporting and help
-  - An editing view that shows the scene as schematic data. You turn the camera with the mouse there, and then go on to render
-  - Stills at any stage, that can be saved
-  - Overlays and layers that can be switched on and off, as far as possible
-  - How it gets used: you place objects and bombs in the scene, right-click one to see its parameters in an inspector, and start the render from there
-  - Smaller controls, and laid out more like the Unity editor
-  - You work in a project that's open, and that replaces the list of saved explosions. Export goes in the File menu
-  - Making a film: you choose how many seconds of finished video you want and at what resolution, and start it with the simulation parameters and render settings of that moment. Export mp4 only becomes available after that
+- **The next stage of the app: built** (the editor, see [The app](#the-app)). Still missing of what Dan asked: bombs that go off later than others, and objects that can break or have a material
+- **An installer** (Dan, 2027-01-01), after the editor: desktop shortcut, Start menu, uninstaller and an icon. First the app has to work outside of this folder: now it looks for `NJFLab.slnx` and keeps everything in `Runs/`, and the simulator needs .NET
+- Compress the frames. They're binary already (`Frame.cs`), one file for each, so they can be shown while the rest is calculated. Most of it is still air
 - Air at rest that can be set: its temperature and pressure, and so its density. They can change gradually, like with height, and there can be zones, like a cold cellar or a room under pressure. Two things to solve: air that gets thinner with height has to carry itself and stay at rest (test that first), and a zone with another pressure needs walls around it. `Gas.Still` is that air now, the same everywhere. Lift, the edges of the scene and covered cells count on it. The temperature and the glow in `Fire.cs` have their own fixed 288.15 K
   - In the full version the air settles by itself before the bomb goes off. Constant sources (heat, cold, pressure, wind, a fan) keep pumping at the edges and at surfaces, and go on during the explosion. What's set by hand is then only where it starts from
   - It's settled when the averages don't change anymore. Warm air keeps swirling, so it never stands completely still. Say in the output how far it got

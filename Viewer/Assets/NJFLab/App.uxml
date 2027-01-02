@@ -1,43 +1,77 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
     <ui:VisualElement name="app">
+        <ui:VisualElement name="menus" class="bar">
+            <ui:Button name="file" text="File" class="menu" />
+            <ui:Button name="edit" text="Edit" class="menu" />
+            <ui:Button name="add" text="Add" class="menu" />
+            <ui:Button name="show" text="View" class="menu" />
+            <ui:Button name="helps" text="Help" class="menu" />
+            <ui:Label name="title" />
+        </ui:VisualElement>
+        <ui:VisualElement name="tools" class="bar">
+            <ui:Button name="addbomb" text="+ Bomb" />
+            <ui:Button name="addbox" text="+ Box" />
+            <ui:VisualElement class="gap" />
+            <ui:Button name="preview" text="Preview" />
+            <ui:Button name="simulate" text="Simulate" />
+            <ui:VisualElement class="space" />
+            <ui:Label name="progress" />
+            <ui:VisualElement name="filmsettings" class="bar">
+                <ui:Label text="Film length (s)" />
+                <ui:FloatField name="seconds" is-delayed="true" />
+                <ui:DropdownField name="filmspeed" />
+                <ui:DropdownField name="filmsize" />
+            </ui:VisualElement>
+            <ui:Button name="render" text="Render film" class="main" />
+        </ui:VisualElement>
         <ui:VisualElement name="columns">
-            <ui:VisualElement class="panel">
-                <ui:Label text="New explosion" class="title" />
-                <ui:DropdownField name="scene" />
+            <ui:VisualElement name="left" class="panel">
+                <ui:Label text="Scene" class="title" />
+                <ui:ListView name="things" />
+                <ui:Label name="nothings" class="quiet" />
+                <ui:Label text="Simulation" class="title" />
+                <ui:Label name="cost" class="quiet" />
+                <ui:Button name="fit" text="Fit detail to the largest bomb" />
                 <ui:ScrollView name="dials" />
-                <ui:Button name="start" text="Start" class="main" />
-                <ui:Label name="progress" />
-                <ui:Label name="says" class="quiet" />
-                <ui:Label text="Saved explosions" class="title" />
-                <ui:ListView name="runs" />
             </ui:VisualElement>
             <ui:VisualElement name="middle">
-                <ui:VisualElement name="view" />
-                <ui:ScrollView name="guide" />
+                <ui:VisualElement name="tabs">
+                    <ui:Button name="tab0" text="Scene" class="tab" />
+                    <ui:Button name="tab1" text="Explosion" class="tab" />
+                    <ui:Button name="tab2" text="Film" class="tab" />
+                </ui:VisualElement>
+                <ui:VisualElement name="view">
+                    <ui:Label name="empty" />
+                </ui:VisualElement>
                 <ui:VisualElement name="timeline">
                     <ui:Button name="play" text="Play" />
                     <ui:SliderInt name="frames" />
                     <ui:Label name="time" />
                     <ui:DropdownField name="speed" />
                 </ui:VisualElement>
+                <ui:ScrollView name="guide" class="over" />
+                <ui:VisualElement name="start" class="over">
+                    <ui:Label text="New project" class="title" />
+                    <ui:VisualElement class="row">
+                        <ui:TextField name="newname" />
+                        <ui:Button name="make" text="Make it" />
+                    </ui:VisualElement>
+                    <ui:Label text="Your projects" class="title" />
+                    <ui:ListView name="projects" />
+                    <ui:Label text="Older explosions, without a project" class="title" />
+                    <ui:ListView name="runs" />
+                    <ui:Button name="closestart" text="Close" />
+                </ui:VisualElement>
             </ui:VisualElement>
-            <ui:VisualElement class="panel">
+            <ui:VisualElement name="right" class="panel">
                 <ui:ScrollView>
-                    <ui:Label text="Look" class="title" />
-                    <ui:VisualElement name="looks" />
-                    <ui:Label text="Camera" class="title" />
-                    <ui:VisualElement name="cameras" />
+                    <ui:Label text="Inspector" class="title" />
+                    <ui:VisualElement name="inspector" />
+                    <ui:Foldout text="Look" name="looks" />
+                    <ui:Foldout text="Camera" name="cameras" />
                 </ui:ScrollView>
-                <ui:Label text="Export video" class="title" />
-                <ui:VisualElement name="exportsize" class="row"><ui:Label text="Size" /><ui:DropdownField name="size" /></ui:VisualElement>
-                <ui:VisualElement name="exportspeed" class="row"><ui:Label text="Speed" /><ui:DropdownField name="filmspeed" /></ui:VisualElement>
-                <ui:Label name="becomes" class="quiet" />
-                <ui:Button name="film" text="Export mp4" class="main" />
             </ui:VisualElement>
         </ui:VisualElement>
-        <ui:VisualElement name="bottom">
-            <ui:Label name="help" />
-            <ui:Button name="open" text="Guide (F1)" />
-        </ui:VisualElement>
+        <ui:VisualElement name="bottom"><ui:Label name="help" /></ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

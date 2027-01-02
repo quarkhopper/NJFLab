@@ -44,7 +44,7 @@ namespace NJFLab.Viewer
         [MenuItem("NJFLab/Build the app")]
         public static void All()
         {
-            (PlayerSettings.companyName, PlayerSettings.productName) = ("NJFLab", "NJFLab");
+            (PlayerSettings.companyName, PlayerSettings.productName) = ("Porkshop", "Porkshop");
             (PlayerSettings.runInBackground, PlayerSettings.resizableWindow, PlayerSettings.fullScreenMode) = (true, true, FullScreenMode.Windowed);
             (PlayerSettings.defaultScreenWidth, PlayerSettings.defaultScreenHeight) = (1600, 900);
             PlayerSettings.SplashScreen.show = false;

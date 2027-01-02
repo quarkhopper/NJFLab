@@ -30,6 +30,8 @@ namespace NJFLab.Viewer
         Transform box;
         Texture3D cloud, walls;
         Texture3D fog, dust;
+        /// <summary>Layers that can be left out of the picture.</summary>
+        public bool showDust = true, showFog = true, showSolids = true;
         RenderTexture lit, wide, wideNext, wideFirst;
         Texture drawn; // the fire with its shell
         int shown = -1;
@@ -79,6 +81,13 @@ namespace NJFLab.Viewer
             if (shellAt + 1 < shown) Skip(shellAt + 1, ready);
             else Show(shown, current, again: true);
         }
+        /// <summary>Nothing is open anymore.</summary>
+        public void Close()
+        {
+            (files, times, shown, current, shellAt) = (Array.Empty<string>(), Array.Empty<double>(), -1, null, -1);
+            shell?.Reset();
+        }
+
         static double TimeOf(string file)
         {
             using var from = new BinaryReader(File.OpenRead(file));
@@ -109,7 +118,7 @@ namespace NJFLab.Viewer
             }
             cloud.SetPixelData(frame.Tets.Length > 0 ? WarmWalls(frame) : frame.Fire, 0);
             cloud.Apply(false);
-            (fog, dust) = (Veil(fog, frame.Fog), Veil(dust, frame.Dust));
+            (fog, dust) = (Veil(fog, showFog ? frame.Fog : null), Veil(dust, showDust ? frame.Dust : null));
             Texture3D Veil(Texture3D had, byte[] values)
             {
                 if (had != null) DestroyImmediate(had);
@@ -133,6 +142,7 @@ namespace NJFLab.Viewer
             shown = n;
             var frame = current = ready ?? FrameFile.Load(files[n]);
             ShowSolids(frame);
+            if (solids != null) solids.gameObject.SetActive(showSolids);
             if (box == null)
             {
                 box = GameObject.CreatePrimitive(PrimitiveType.Cube).transform;
@@ -351,7 +361,7 @@ namespace NJFLab.Viewer
             var sky = RenderSettings.skybox;
             Vector4 level = sky.GetColor("_Horizon").linear, up = (sky.GetColor("_Clouds").linear + sky.GetColor("_Gaps").linear) / 2;
             // Fog and dust without soot get its light in cells that are 4 times as wide
-            bool foggy = frame.Fog != null || frame.Dust != null;
+            bool dusty = showDust && frame.Dust != null, foggy = dusty || showFog && frame.Fog != null;
             var far = foggy ? new Vector3Int((frame.Wide + 3) / 4, (frame.High + 3) / 4, (frame.Deep + 3) / 4) : Vector3Int.one;
             if (wide == null || wide.width != far.x || wide.height != far.y || wide.volumeDepth != far.z)
             {
@@ -387,7 +397,7 @@ namespace NJFLab.Viewer
             Layers(0);
             // From grain to grain. After six times there's hardly any light left to add
             var (now, next) = (wideFirst, wide);
-            for (int turn = 0; turn < 6 && frame.Dust != null; turn++)
+            for (int turn = 0; turn < 6 && dusty; turn++)
             {
                 smoke.SetTexture(2, "_WideLight", now);
                 smoke.SetTexture(2, "_Wide", next);

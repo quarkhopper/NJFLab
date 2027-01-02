@@ -5,8 +5,6 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using UnityEngine;
-using UnityEngine.InputSystem;
-using UnityEngine.InputSystem.LowLevel;
 
 namespace NJFLab.Viewer
 {
@@ -21,19 +19,23 @@ namespace NJFLab.Viewer
         [Serializable]
         public sealed class State
         {
-            public string run = "", scene = "fireball", calculating = "";
-            public int frame, process, expected, filmSize, filmSpeed;
+            public string project = "", run = "", scene = "fireball", calculating = "";
+            /// <summary>Which tab is open: 0 is the scene, 1 the explosion and 2 the film.</summary>
+            public int tab = 1, overlays;
+            public bool preview = true;
+            public int frame, process, expected;
             public bool playing = true, sized;
             public float speed = 1;
             public List<Turned> dials = new();
         }
         /// <summary>Each explosion remembers its own look and camera, in a file with its frames.</summary>
         [Serializable] public sealed class Remembered { public Look look; public View view; }
-        [Serializable] sealed class Asked { public string run, scene; public int frame = -1, playing = -1, width = 1920, height = 1080; public float speed = -1, x, y, toX = -1, toY = -1, scroll; public List<Turned> dials = new(); }
+        [Serializable] sealed class Asked { public string run, scene; public string name, file; public bool right, shift, on; public int tab = -1, size = -1, filmSpeed = -1; public float seconds = -1; public List<Thing> things;
+            public int frame = -1, playing = -1, width = 1920, height = 1080; public float speed = -1, x, y, toX = -1, toY = -1, scroll; public List<Turned> dials = new(); }
         [Serializable]
         sealed class Told
         {
-            public State state; public Look look; public View view;
+            public State state; public Look look; public View view; public Project project; public string film;
             public int frames, drawn, done; public double time; public bool calculating, ready; public string status, wrong, says;
         }
 
@@ -43,9 +45,13 @@ namespace NJFLab.Viewer
         public Look look = new();
         public View view = new();
         public SceneList scenes = new();
-        public Simulation simulation;
+        public Simulation simulation, previewer;
         public string[] runs = Array.Empty<string>();
         public string status = "";
+        /// <summary>What's open, or null while an older explosion is.</summary>
+        public Project project;
+        /// <summary>The finished film, or empty. Only that can be exported.</summary>
+        public string filmFile = "";
         public int Frames => stage?.player.Count ?? 0;
         public double Time => state.frame < Frames ? stage.player.Times[state.frame] : 0;
         public double Length => Frames > 0 ? stage.player.Length : 0;
@@ -80,8 +86,7 @@ namespace NJFLab.Viewer
             if (root == null) throw new InvalidOperationException("The app has to be in the folder of NJFLab");
             Application.logMessageReceived += (what, _, kind) => { if (kind is LogType.Exception or LogType.Error) status = wrong = what; };
             QualitySettings.vSyncCount = 1;
-            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus; // for POST /click
-            simulation = new Simulation(root);
+            (simulation, previewer) = (new Simulation(root), new Simulation(root));
             if (File.Exists(StateFile)) JsonUtility.FromJsonOverwrite(File.ReadAllText(StateFile), state);
             if (!state.sized) // the first time. After that Windows remembers how large you made it
             {
@@ -97,6 +102,7 @@ namespace NJFLab.Viewer
         public void Refresh()
         {
             StopFilm();
+            if (stage != null) Save();
             Forget();
             screen?.Dispose();
             stage?.Dispose();
@@ -108,16 +114,246 @@ namespace NJFLab.Viewer
             (status, wrong) = ("", "");
             FindRuns();
             describing = simulation.Describe();
+            standing = "";
             string was = state.run;
-            int frame = state.frame;
-            if (was != "" && Directory.Exists(OpenFolder) && Directory.EnumerateFiles(OpenFolder, "*.njf").Any()) { Open(was); Seek(frame); }
-            else if (runs.Length > 0) Open(runs[0]);
+            int frame = state.frame, tab = state.tab;
+            if (state.project != "" && File.Exists(FileOf(Home))) { string name = state.project; project = null; OpenProject(name, false); Seek(frame); ShowTab(tab); }
+            else if (was != "" && Directory.Exists(OpenFolder) && Directory.EnumerateFiles(OpenFolder, "*.njf").Any()) { Open(was); Seek(frame); }
+            else screen.ShowStart(true);
         }
+
+        static string FileOf(string folder) => Path.Combine(folder, "project.json");
+        string Home => Path.Combine(RunsFolder, state.project);
+        public string[] Projects => !Directory.Exists(RunsFolder) ? Array.Empty<string>() : Directory.GetDirectories(RunsFolder).Where(f => File.Exists(FileOf(f)))
+            .OrderByDescending(f => File.GetLastWriteTimeUtc(FileOf(f))).Select(Path.GetFileName).ToArray();
+
+        /// <summary>Opens a project, or makes one with this name.</summary>
+        public void OpenProject(string name, bool mayMake)
+        {
+            name = (name ?? "").Trim();
+            if (name == "" || name.StartsWith(".", StringComparison.Ordinal) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) throw new ArgumentException("A project needs a name that Windows can use for a folder");
+            string folder = Path.Combine(RunsFolder, name);
+            bool there = File.Exists(FileOf(folder));
+            if (!there && !mayMake) throw new ArgumentException($"There's no project called {name}");
+            if (!there && Directory.Exists(folder)) throw new ArgumentException($"{name} is already the name of something else. Choose another one");
+            StopFilm();
+            Save();
+            var opened = there ? JsonUtility.FromJson<Project>(File.ReadAllText(FileOf(folder))) : Project.New();
+            Directory.CreateDirectory(folder);
+            (project, state.project, selected) = (opened, name, null);
+            (look, view) = (opened.look, opened.view);
+            undo.Clear();
+            previewer.Stop();
+            (previewShown, previewKey, previewing) = ("", "", false);
+            (autoLook, autoView, unsaved, lookChanged, viewChanged, filmNext) = (false, false, true, true, true, false);
+            string run = Path.Combine(RunsFolder, opened.run), made = Path.Combine(RunsFolder, opened.film);
+            filmFile = opened.film != "" && File.Exists(made) ? made : "";
+            Forget();
+            if (opened.run != "" && Directory.Exists(run) && Directory.EnumerateFiles(run, "*.njf").Any()) Open(opened.run);
+            else { stage.player.Close(); reading.Clear(); standing = ""; (state.run, state.frame, clock) = ("", 0, 0); }
+            ShowTab(filmFile != "" ? 2 : Frames > 1 ? 1 : 0);
+            status = exported = "";
+            Save();
+        }
+
+        public Thing selected;
+        readonly List<string> undo = new();
+        /// <summary>Changes the project, in a way that can be undone.</summary>
+        public void Edit(Action change)
+        {
+            if (project == null) throw new InvalidOperationException("Open or make a project first");
+            Remember();
+            change();
+            unsaved = true;
+        }
+        /// <summary>Undo comes back to how it is now.</summary>
+        public void Remember()
+        {
+            undo.Add(JsonUtility.ToJson(project));
+            if (undo.Count > 200) undo.RemoveAt(0);
+            unsaved = true;
+        }
+        public void Undo()
+        {
+            if (undo.Count == 0 || project == null) return;
+            var was = JsonUtility.FromJson<Project>(undo[^1]);
+            undo.RemoveAt(undo.Count - 1);
+            int at = project.things.IndexOf(selected);
+            (project.things, project.dials, project.seconds, project.speed, project.size) = (was.things, was.dials, was.seconds, was.speed, was.size);
+            selected = at >= 0 && at < project.things.Count ? project.things[at] : null;
+            unsaved = true;
+        }
+        public void Add(string kind) => Edit(() =>
+        {
+            string name = kind == "bomb" ? "Bomb" : "Box";
+            for (int n = 2; project.things.Any(t => t.name == name); n++) name = (kind == "bomb" ? "Bomb " : "Box ") + n;
+            project.things.Add(selected = new Thing { kind = kind, name = name, x = Mathf.Round(view.x), y = kind == "bomb" ? 4 : 0, z = Mathf.Round(view.z) });
+            ShowTab(0);
+        });
+        public void Delete(Thing t) => Edit(() => { project.things.Remove(t); if (selected == t) selected = null; });
+        public void Duplicate(Thing t) => Edit(() => { var made = t.Copy(); made.name += " copy"; made.x += Mathf.Max(1, t.IsBomb ? 2 : t.wide); project.things.Add(made); selected = made; });
+        /// <summary>Cells and fingers that go with the largest bomb: about two million cells for one in the open.</summary>
+        public void FitDetail() => Edit(() =>
+        {
+            float large = Mathf.Pow(Mathf.Max(1, project.things.Where(t => t.IsBomb).Select(t => t.fuel).DefaultIfEmpty(10).Max()), 1 / 3f);
+            Turn(Project.Scene, "airCell", Math.Round(0.08 * large, 2));
+            Turn(Project.Scene, "fingers", Math.Round(0.035 * large, 2));
+        });
+
+        public SceneInfo Placed => scenes.scenes.FirstOrDefault(s => s.name == Project.Scene);
+        public double DialOf(string name) => project?.dials.LastOrDefault(d => d.name == name)?.value ?? Placed?.dials.FirstOrDefault(d => d.name == name)?.value ?? 1;
+
+        [Serializable] sealed class Recipe { public List<Thing> things; public List<Turned> dials; }
+        string Inputs() => JsonUtility.ToJson(new Recipe { things = project.things, dials = project.Dials().OrderBy(d => d.name, StringComparer.Ordinal).ToList() }, true);
+        /// <summary>If the explosion that's open is finished, and made from exactly this scene.</summary>
+        public bool UpToDate
+        {
+            get
+            {
+                if (project == null || state.run == "" || simulation.Running && Path.GetFullPath(simulation.Folder) == Path.GetFullPath(OpenFolder)) return false;
+                string file = Path.Combine(OpenFolder, "things.json");
+                return File.Exists(file) && File.ReadAllText(file) == Inputs() && Finished(OpenFolder);
+            }
+        }
+        static bool Finished(string folder)
+        {
+            string said = Path.Combine(folder, "run.txt");
+            return File.Exists(said) && File.ReadAllText(said).Contains("\nTook ");
+        }
+
+        bool filmNext, watching;
+        /// <summary>Calculates the scene of the project. The frames show up while it does.</summary>
+        public void Simulate()
+        {
+            if (project == null) throw new InvalidOperationException("Open or make a project first");
+            if (film != null) throw new InvalidOperationException("A film is being made. Stop it first");
+            if (Placed == null) throw new InvalidOperationException("The simulator is still starting. Try again in a moment");
+            if (!project.things.Any(t => t.IsBomb)) throw new InvalidOperationException("There's no bomb in the scene yet. Add one first");
+            previewer.Stop(); // the graphics card does one thing at a time
+            previewing = false;
+            simulation.Start(Placed, project.Dials(), state.project, Inputs());
+            (state.calculating, state.process, state.expected) = (simulation.Folder, simulation.Id, simulation.Expected);
+            (watching, status, exported, wrong) = (true, "", "", "");
+            Save();
+        }
+        /// <summary>Makes the whole film. It only calculates when something changed in the scene since the last time.</summary>
+        public void RenderFilm()
+        {
+            if (project == null) { Film(); return; }
+            if (!UpToDate) Simulate();
+            filmNext = true;
+        }
+        /// <summary>Stops the calculation and the film.</summary>
+        public void Stop()
+        {
+            (filmNext, watching) = (false, false);
+            if (film != null) StopFilm();
+            simulation.Stop();
+            status = exported = "Stopped";
+        }
+        public bool Busy => film != null || filmNext || simulation.Running;
+        /// <summary>After a calculation: goes on with the film, or says what went wrong.</summary>
+        void Follow()
+        {
+            if (simulation.Running || film != null || !filmNext && !watching) return;
+            if (watching)
+            {
+                watching = false;
+                if (!Finished(simulation.Folder))
+                {
+                    filmNext = false;
+                    string said = simulation.Says.Trim();
+                    status = exported = wrong = said == "" ? "The simulator stopped" : said.Split('\n')[^1].Trim();
+                    return;
+                }
+                LookForFrames();
+                string run = Path.GetRelativePath(RunsFolder, simulation.Folder).Replace('\\', '/');
+                if (state.run != run && filmNext) Open(run);
+            }
+            if (!filmNext) return;
+            filmNext = false;
+            Film(project.Size.Wide, project.Size.High, project.Slow);
+        }
+
+        public void ShowTab(int tab)
+        {
+            state.tab = Mathf.Clamp(tab, 0, 2);
+            Stand();
+            screen?.Show(null);
+            if (state.tab == 2) OpenFilm(); else if (cinema != null) cinema.Pause();
+        }
+
+        UnityEngine.Video.VideoPlayer cinema; // plays the finished film
+        void OpenFilm()
+        {
+            if (filmFile == "") return;
+            if (cinema == null)
+            {
+                cinema = gameObject.AddComponent<UnityEngine.Video.VideoPlayer>();
+                (cinema.playOnAwake, cinema.isLooping, cinema.renderMode, cinema.audioOutputMode) = (false, true, UnityEngine.Video.VideoRenderMode.APIOnly, UnityEngine.Video.VideoAudioOutputMode.None);
+                cinema.errorReceived += (_, what) => status = what;
+            }
+            string url = Path.GetFullPath(filmFile);
+            if (cinema.url != url) { cinema.Stop(); cinema.url = url; }
+            cinema.Prepare();
+        }
+        void ShowFilm()
+        {
+            if (cinema == null || !cinema.isPrepared) return;
+            if (state.playing != cinema.isPlaying) { if (state.playing) cinema.Play(); else cinema.Pause(); }
+            cinema.playbackSpeed = state.speed;
+            screen.Show(cinema.texture);
+        }
+        bool OnFilm => state.tab == 2;
+        public int ShownFrames => OnFilm ? cinema != null && cinema.isPrepared ? (int)cinema.frameCount : 0 : Frames;
+        public int ShownFrame => OnFilm ? cinema != null ? (int)Math.Max(cinema.frame, 0) : 0 : state.frame;
+        public double ShownTime => OnFilm ? cinema != null ? cinema.time : 0 : Time;
+        public double ShownLength => OnFilm ? cinema != null && cinema.isPrepared ? cinema.length : 0 : Length;
+
+        /// <summary>Saves the finished film somewhere else. Without a place it asks for one.</summary>
+        public void Export(string to = null)
+        {
+            if (filmFile == "" || !File.Exists(filmFile)) throw new InvalidOperationException("There's no finished film yet. Press Render film first");
+            to ??= SaveDialog.Ask("Export the film", Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), (project != null ? state.project : "film") + ".mp4", "mp4");
+            if (to == null) return;
+            if (!to.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) to += ".mp4";
+            if (Path.GetFullPath(to) != Path.GetFullPath(filmFile)) File.Copy(filmFile, to, true);
+            status = exported = $"Exported to {to}";
+        }
+
+        /// <summary>Saves the picture that's open, as large as the film.</summary>
+        public string Still()
+        {
+            if (state.tab == 0) throw new InvalidOperationException("Open the explosion or the film first, and go to the moment you want");
+            if (film != null) throw new InvalidOperationException("A film is being made. Wait until it's done");
+            RenderTexture made;
+            if (OnFilm)
+            {
+                if (cinema == null || cinema.texture == null) throw new InvalidOperationException("There's no film to take a still from");
+                made = RenderTexture.GetTemporary(cinema.texture.width, cinema.texture.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                Graphics.Blit(cinema.texture, made);
+            }
+            else
+            {
+                if (Frames == 0 || !stage.player.ShellReady || stage.player.Shown != state.frame) throw new InvalidOperationException("This frame is still being drawn. Try again in a moment");
+                made = Render(project != null ? new Vector2Int(project.Size.Wide, project.Size.High) : new Vector2Int(1920, 1080));
+            }
+            string folder = Path.Combine(project != null ? Home : OpenFolder, "stills");
+            Directory.CreateDirectory(folder);
+            string file = Path.Combine(folder, "still-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".png");
+            File.WriteAllBytes(file, Png(made));
+            RenderTexture.ReleaseTemporary(made);
+            status = exported = $"Saved {file}";
+            return file;
+        }
+
+        /// <summary>Opens the folder with everything of this project.</summary>
+        public void ShowFolder() => System.Diagnostics.Process.Start("explorer.exe", $"\"{Path.GetFullPath(project != null ? Home : state.run != "" ? OpenFolder : RunsFolder)}\"");
 
         public void FindRuns()
         {
             looked = UnityEngine.Time.unscaledTime;
-            runs = !Directory.Exists(RunsFolder) ? Array.Empty<string>() : Directory.GetDirectories(RunsFolder).SelectMany(Directory.GetDirectories)
+            runs = !Directory.Exists(RunsFolder) ? Array.Empty<string>() : Directory.GetDirectories(RunsFolder).Where(f => !Path.GetFileName(f).StartsWith(".", StringComparison.Ordinal)).SelectMany(Directory.GetDirectories)
                 .Where(f => Path.GetFileName(f).StartsWith("run-", StringComparison.Ordinal) && Directory.EnumerateFiles(f, "*.njf").Any())
                 .OrderByDescending(Path.GetFileName, StringComparer.Ordinal).Select(f => Path.GetRelativePath(RunsFolder, f).Replace('\\', '/')).ToArray();
         }
@@ -130,9 +366,21 @@ namespace NJFLab.Viewer
                 throw new ArgumentException($"There's no explosion called {run}");
             StopFilm();
             Save();
+            bool mine = project != null && run.StartsWith(state.project + "/", StringComparison.Ordinal);
+            if (!mine && File.Exists(FileOf(Path.GetDirectoryName(folder)))) { OpenProject(run.Split('/')[0], false); mine = true; }
             stage.player.Open(folder);
+            (standing, standsPreview, mainFrame) = (folder, false, 0);
             reading.Clear();
             (state.run, state.frame, clock) = (run, 0, 0);
+            if (mine)
+            {
+                project.run = run;
+                (unsaved, lookChanged, viewChanged) = (true, true, true);
+                Forget();
+                return;
+            }
+            (project, state.project, selected) = (null, "", null);
+            filmFile = Directory.GetFiles(folder, "*.mp4").OrderBy(File.GetLastWriteTimeUtc).LastOrDefault() ?? "";
             string file = Path.Combine(folder, "app.json");
             (autoLook, autoView, size3) = (!File.Exists(file), !File.Exists(file), Vector3.zero);
             if (File.Exists(file))
@@ -173,19 +421,105 @@ namespace NJFLab.Viewer
             viewChanged = true;
         }
 
+        public void OpenOld(string run) { Open(run); ShowTab(1); }
+
         public void LookChanged() => (lookChanged, unsaved, autoLook) = (true, true, false);
         public void ViewChanged() => (viewChanged, unsaved, autoView) = (true, true, false);
-        public void Play(bool on) { state.playing = on; if (on && state.frame >= Frames - 1 && !simulation.Running) Seek(0); }
+        public void Play(bool on) { state.playing = on; if (on && !OnFilm && state.frame >= Frames - 1 && !simulation.Running) Seek(0); }
         public void Seek(int frame)
         {
+            if (OnFilm) { if (cinema != null && cinema.isPrepared) cinema.frame = frame; return; }
             state.frame = Mathf.Clamp(frame, 0, Mathf.Max(Frames - 1, 0));
             clock = Time;
+            if (standsPreview && project != null) (project.moment, unsaved) = ((float)Time, true);
+        }
+
+        // ---------------------------------------------------------------- the preview
+
+        string standing = "", previewShown = "", previewKey = "", previewNext = "";
+        bool standsPreview, previewing;
+        int mainFrame;
+        float previewSince, previewLooked;
+        double previewRate;
+        public bool Previewing => previewing;
+
+        /// <summary>Puts the frames of this tab in the player: the preview in the scene, and the real explosion everywhere else.</summary>
+        void Stand()
+        {
+            if (stage == null || film != null) return;
+            bool preview = state.tab == 0;
+            string want = preview ? state.preview && project != null ? previewShown : "" : state.run != "" ? OpenFolder : "";
+            if (want == standing && preview == standsPreview) return;
+            if (!standsPreview && standing != "") mainFrame = state.frame;
+            (standing, standsPreview) = (want, preview);
+            reading.Clear();
+            if (want == "") stage.player.Close(); else stage.player.Open(want);
+            state.frame = Mathf.Clamp(preview ? FrameAt(project?.moment ?? 0) : mainFrame, 0, Mathf.Max(Frames - 1, 0));
+            if (preview) state.playing = false;
+            clock = Time;
+            (lookChanged, viewChanged) = (true, true);
+            Forget();
+            if (want == "") screen?.Show(null);
+        }
+        int FrameAt(double time)
+        {
+            int n = Frames - 1;
+            while (n > 0 && stage.player.Times[n] > time + 1e-6) n--;
+            return n;
+        }
+
+        /// <summary>
+        /// Calculates the scene in large cells, half a second after something in it changed. The picture that was there stays until the
+        /// new one has got to the moment that's shown.
+        /// </summary>
+        void Preview()
+        {
+            float now = UnityEngine.Time.unscaledTime;
+            if (now - previewLooked < 0.2f || project == null) return;
+            previewLooked = now;
+            if (previewing)
+            {
+                string folder = previewer.Folder;
+                int got = Directory.Exists(folder) ? Directory.GetFiles(folder, "*.njf").Length : 0;
+                bool done = !previewer.Running, good = done && Finished(folder);
+                if (done) previewing = false;
+                if (done && !good) status = "Preview: " + (previewer.Says.Trim() is { Length: > 0 } said ? said.Split('\n')[^1].Trim() : "the simulator stopped");
+                else if (got > 0 && (good || (got - 1) / previewRate >= project.moment)) previewShown = folder;
+                if (standing == folder) stage.player.Open(folder, more: true);
+            }
+            if (state.tab != 0 || !state.preview || simulation.Running || Placed == null || !project.things.Any(t => t.IsBomb)) return;
+
+            const double Cells = 2e5;
+            var size = project.Air((float)DialOf("airCell"), (float)DialOf("space")).size;
+            double length = project.seconds * project.Slow, rate = Math.Round(Math.Min(Project.FilmRate / project.Slow, 60 / length), 3);
+            var dials = project.Dials().Where(d => d.name is not ("airCell" or "fuelBits" or "framesPerSecond")).ToList();
+            void Add(string name, double value) => dials.Add(new Turned { scene = Project.Scene, name = name, value = value });
+            Add("airCell", Math.Max(DialOf("airCell"), Math.Round(Math.Pow(size.x * size.y * size.z / Cells, 1 / 3.0), 3)));
+            Add("fuelBits", Math.Min(DialOf("fuelBits"), 1e5));
+            Add("framesPerSecond", rate);
+            string key = JsonUtility.ToJson(new Recipe { things = project.things, dials = dials });
+            if (key == previewKey) return;
+            if (key != previewNext) { (previewNext, previewSince) = (key, now); return; }
+            if (now - previewSince < 0.5f) return;
+            previewer.Stop();
+            string home = Path.Combine(RunsFolder, ".preview");
+            if (Directory.Exists(home))
+                foreach (string old in Directory.GetDirectories(home).Where(f => Path.GetFullPath(f) != (previewShown == "" ? "" : Path.GetFullPath(previewShown))))
+                    try { Directory.Delete(old, true); } catch (IOException) { } // still being read
+            (previewKey, previewRate, previewing, status) = (key, rate, true, "");
+            previewer.Start(Placed, dials, ".preview", key);
+        }
+        public void SetPreview(bool on)
+        {
+            (state.preview, previewKey) = (on, "");
+            if (!on) { previewer.Stop(); previewing = false; }
         }
 
         public void StartScene()
         {
             var scene = scenes.scenes.FirstOrDefault(s => s.name == state.scene) ?? throw new ArgumentException($"There's no scene called {state.scene}");
             simulation.Start(scene, state.dials);
+            watching = true;
             (state.calculating, state.process, state.expected) = (simulation.Folder, simulation.Id, simulation.Expected);
             status = exported = "";
             Save();
@@ -194,15 +528,22 @@ namespace NJFLab.Viewer
         /// <summary>Turns a dial of a scene. Null puts it back to the standard.</summary>
         public void Turn(string scene, string dial, double? value)
         {
-            state.dials.RemoveAll(t => t.scene == scene && t.name == dial);
-            if (value is { } to) state.dials.Add(new Turned { scene = scene, name = dial, value = to });
+            var dials = project != null && scene == Project.Scene ? project.dials : state.dials;
+            dials.RemoveAll(t => t.scene == scene && t.name == dial);
+            unsaved = true;
+            if (value is { } to) dials.Add(new Turned { scene = scene, name = dial, value = to });
         }
 
         void Save()
         {
             Directory.CreateDirectory(RunsFolder);
             File.WriteAllText(StateFile, JsonUtility.ToJson(state, true));
-            if (unsaved && state.run != "" && Directory.Exists(OpenFolder))
+            if (project != null && unsaved)
+            {
+                (project.look, project.view) = (look, view);
+                File.WriteAllText(FileOf(Home), JsonUtility.ToJson(project, true));
+            }
+            else if (unsaved && state.run != "" && Directory.Exists(OpenFolder))
                 File.WriteAllText(Path.Combine(OpenFolder, "app.json"), JsonUtility.ToJson(new Remembered { look = look, view = view }, true));
             unsaved = false;
         }
@@ -218,7 +559,20 @@ namespace NJFLab.Viewer
                 screen.ShowScenes();
             }
             if (UnityEngine.Time.unscaledTime - looked > 1) LookForFrames();
-            if (film == null) { Go(); Draw(); }
+            if (film == null)
+            {
+                Try(Preview);
+                Stand();
+                if (state.tab == 1 || state.tab == 0 && standing != "")
+                {
+                    Go();
+                    Draw();
+                    if (standsPreview && state.playing) project.moment = (float)Time;
+                    else if (standsPreview && FrameAt(project.moment) is var at && at > state.frame) state.frame = at; // it wasn't there yet
+                }
+                else if (OnFilm) ShowFilm();
+                Try(Follow);
+            }
             screen.Update();
             while (api != null && api.Next(out var request)) Handle(request);
         }
@@ -233,8 +587,8 @@ namespace NJFLab.Viewer
             if (film != null || simulation.Folder == "") return;
             string run = Path.GetRelativePath(RunsFolder, simulation.Folder).Replace('\\', '/');
             if (!runs.Contains(run)) return;
-            if (state.run != run && waitFor != run && simulation.Running) { waitFor = run; Open(run); state.playing = true; }
-            else if (state.run == run) stage.player.Open(simulation.Folder, more: true);
+            if (state.run != run && waitFor != run && (simulation.Running || watching)) { waitFor = run; Open(run); ShowTab(1); state.playing = true; }
+            else if (state.run == run && !standsPreview) stage.player.Open(simulation.Folder, more: true);
         }
         string waitFor; // the run that was already shown by itself, so it doesn't pull you back when you look at another one
 
@@ -275,7 +629,7 @@ namespace NJFLab.Viewer
             var now = screen.ViewSize;
             if (Frames == 0 || now.x < 16 || now.y < 16) return;
             if (now != size) { size = now; Forget(); }
-            if (lookChanged) { stage.Set(look); Forget(); }
+            if (lookChanged) { stage.Set(standsPreview ? look.Plain() : look); Forget(); }
             if (viewChanged) { stage.Set(view); Forget(); moved = UnityEngine.Time.unscaledTime; }
             lookChanged = viewChanged = false;
             var player = stage.player;
@@ -334,31 +688,35 @@ namespace NJFLab.Viewer
             stale = true;
         }
 
-        /// <param name="show">Shows the mp4 in its folder when it's done.</param>
-        public void Film(int width = 1920, int height = 1080, float speed = 1, bool show = false)
+        public void Film(int width = 1920, int height = 1080, float speed = 1)
         {
             if (film != null) throw new InvalidOperationException("A film is already being made");
+            ShowTab(1);
             if (Frames < 2) throw new InvalidOperationException("There's nothing to film");
             if (!(speed is >= 0.05f and <= 1)) throw new ArgumentException("The speed of a film has to be from 0.05 to 1");
             if (width < 64 || height < 64 || width > 7680 || height > 4320 || width % 2 + height % 2 > 0) throw new ArgumentException("The width and the height have to be even, and at most 7680 x 4320");
-            film = StartCoroutine(MakeFilm(new Vector2Int(width, height), speed, show));
+            film = StartCoroutine(MakeFilm(new Vector2Int(width, height), speed));
         }
 
         /// <summary>How many frames a film shows each second.</summary>
         public int FilmRate(float speed) => Math.Max(1, (int)Math.Round((Frames - 1) / Length * speed));
 
+        public (int Done, int All) filming;
         string exported = ""; // what it says until another explosion opens
         Mp4 video;
+        string beingMade;
         Texture2D page;
-        IEnumerator MakeFilm(Vector2Int of, float speed, bool show)
+        IEnumerator MakeFilm(Vector2Int of, float speed)
         {
             string file = Path.Combine(OpenFolder, "film-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".mp4");
+            beingMade = file;
             stage.Set(look);
             stage.Set(view);
             stage.player.Open(OpenFolder);
             reading.Clear();
             page = new Texture2D(of.x, of.y, TextureFormat.BGRA32, false);
             video = new Mp4(file, of.x, of.y, FilmRate(speed), Math.Clamp(24.0 * of.x * of.y / (1920 * 1080), 12, 80));
+            filming = (0, Frames);
             for (int n = 0, all = Frames; n < all; n++)
             {
                 FrameFile frame;
@@ -370,21 +728,26 @@ namespace NJFLab.Viewer
                 RenderTexture.active = null;
                 video.Add(page);
                 screen.Show(made);
-                status = $"Exporting the mp4: {n + 1} of {all}";
+                filming = (n + 1, all);
                 yield return null;
                 screen.Show(null);
                 RenderTexture.ReleaseTemporary(made);
             }
-            StopFilm();
-            status = exported = $"The mp4 is ready: {file}";
-            if (show) System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{Path.GetFullPath(file)}\"");
+            StopFilm(true);
+            filmFile = file;
+            if (project != null) (project.film, unsaved) = (Path.GetRelativePath(RunsFolder, file).Replace('\\', '/'), true);
+            status = exported = "The film is done. Export it with File > Export mp4";
+            state.playing = true;
+            ShowTab(2);
         }
 
-        public void StopFilm()
+        /// <param name="done">All of it is there. Otherwise the piece that was made gets thrown away.</param>
+        public void StopFilm(bool done = false)
         {
             if (film != null) StopCoroutine(film);
             film = null;
             video?.Dispose();
+            if (video != null && !done) File.Delete(beingMade);
             video = null;
             if (page != null) Destroy(page);
             stale = true;
@@ -404,7 +767,7 @@ namespace NJFLab.Viewer
                     case "GET /runs": request.Answer("[" + string.Join(",", runs.Select(r => $"\"{r}\"")) + "]"); return;
                     case "GET /view": request.Answer(Png(pictures.TryGetValue(state.frame, out var now) ? now : throw new InvalidOperationException("It's still being drawn")), "image/png"); return;
                     case "GET /picture": StartCoroutine(Picture(request)); return;
-                    case "POST /open": FindRuns(); Open(asked.run ?? throw new ArgumentException("Which run?")); break;
+                    case "POST /open": FindRuns(); OpenOld(asked.run ?? throw new ArgumentException("Which run?")); break;
                     case "POST /play":
                         if (asked.speed > 0) state.speed = asked.speed;
                         if (asked.playing >= 0) Play(asked.playing > 0);
@@ -422,20 +785,36 @@ namespace NJFLab.Viewer
                                 if (scene.dials.All(d => d.name != dial.name)) throw new ArgumentException($"{scene.name} has no dial called {dial.name}");
                             state.scene = scene.name;
                             foreach (var dial in asked.dials) Turn(scene.name, dial.name, dial.value);
-                            screen.ShowScenes();
                         }
                         if (request.what == "POST /run") StartScene();
                         break;
-                    case "POST /stop": simulation.Stop(); break;
-                    case "POST /click": StartCoroutine(Click(asked)); break;
+                    case "POST /stop": Stop(); break;
+                    case "POST /project": OpenProject(asked.name, true); break;
+                    case "POST /things": Edit(() => { project.things = asked.things ?? throw new ArgumentException("Which things?"); selected = null; }); break;
+                    case "POST /tab": ShowTab(asked.tab); break;
+                    case "POST /simulate": Simulate(); break;
+                    case "POST /preview": SetPreview(asked.on); break;
+                    case "POST /render":
+                        if (project != null)
+                            Edit(() =>
+                            {
+                                if (asked.seconds > 0) project.seconds = asked.seconds;
+                                if (asked.filmSpeed >= 0) project.speed = asked.filmSpeed;
+                                if (asked.size >= 0) project.size = asked.size;
+                            });
+                        RenderFilm();
+                        break;
+                    case "POST /still": Still(); break;
+                    case "POST /export": Export(asked.file ?? throw new ArgumentException("To which file?")); break;
+                    case "POST /click": StartCoroutine(screen.Click(new Vector2(asked.x, asked.y), asked.toX < 0 ? new Vector2(asked.x, asked.y) : new Vector2(asked.toX, asked.toY), asked.right, asked.shift, asked.scroll)); break;
                     case "POST /film": Film(asked.width, asked.height, asked.speed > 0 ? asked.speed : 1); break;
                     case "POST /refresh": Refresh(); break;
                     case "POST /quit": request.Answer("{}"); Application.Quit(); return;
-                    default: request.Answer("{\"wrong\":\"GET state, scenes, runs, picture (the window) or view (only the explosion). POST open, play, look, view, dials, run, stop, click, film, refresh or quit\"}", 404); return;
+                    default: request.Answer("{\"wrong\":\"GET state, scenes, runs, picture (the window) or view (only the explosion). POST project, things, tab, preview, simulate, render, still, export, open, play, look, view, dials, run, stop, click, film, refresh or quit\"}", 404); return;
                 }
                 request.Answer(JsonUtility.ToJson(new Told
                 {
-                    state = state, look = look, view = view, frames = Frames, drawn = Drawn, time = Time, calculating = simulation.Running, ready = fresh,
+                    state = state, look = look, view = view, project = project, film = filmFile, frames = Frames, drawn = Drawn, time = Time, calculating = simulation.Running, ready = fresh,
                     done = simulation.Folder != "" && Directory.Exists(simulation.Folder) ? Directory.GetFiles(simulation.Folder, "*.njf").Length : 0, status = status, wrong = wrong, says = simulation.Says,
                 }, true));
             }
@@ -443,21 +822,6 @@ namespace NJFLab.Viewer
             {
                 status = e.Message;
                 request.Answer(JsonUtility.ToJson(new Told { wrong = e.Message }), 400);
-            }
-        }
-
-        /// <summary>Clicks in the window, or drags from one place to another, without the real mouse. In pixels of GET /picture.</summary>
-        static IEnumerator Click(Asked at)
-        {
-            var mouse = Mouse.current ?? InputSystem.AddDevice<Mouse>();
-            Vector2 from = new(at.x, Screen.height - at.y), to = at.toX < 0 ? from : new Vector2(at.toX, Screen.height - at.toY), was = from;
-            for (int n = 0; n <= 12; n++) // there, press, drag, let go
-            {
-                var now = Vector2.Lerp(from, to, (n - 2) / 8f);
-                InputSystem.QueueStateEvent(mouse, new MouseState { position = now, delta = now - was, scroll = new Vector2(0, n == 1 ? at.scroll : 0) }
-                    .WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left, at.scroll == 0 && n is > 1 and < 11));
-                was = now;
-                yield return null;
             }
         }
 
@@ -489,6 +853,7 @@ namespace NJFLab.Viewer
 
         void OnApplicationQuit()
         {
+            previewer?.Stop();
             StopFilm();
             api?.Dispose();
             Save();

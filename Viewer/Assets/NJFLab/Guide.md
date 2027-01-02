@@ -1,31 +1,41 @@
-# What NJFLab does
-NJFLab calculates how things blow up and saves every frame. After that you can play the explosion, change how it looks, move the camera, and export a video. Point at anything in the window to see at the bottom what it does.
+# What Porkshop does
+Porkshop calculates how things blow up, and makes a film of it. You place bombs and boxes, choose how long the film is, and press Render film. Point at anything in the window to see at the bottom what it does.
 
-# Make an explosion
-- Choose a scene under **New explosion**. A **fireball** is burning fuel in the open, a **room** is the same inside a building with windows, and a **wall** is concrete that a bomb breaks.
-- Change the dials you want. An orange border means it's not at its standard value anymore.
-- Press **Start**. The frames show up while they're calculated. You can keep using the app, and the calculation goes on if you close it.
-- **Air cell** decides how fine it is, and how long it takes. Cells half as large need about 16 times as much work, so try ideas with large cells first.
+# Make a film
+- Choose **File > New or open project** and give it a name. It starts with one bomb.
+- Place things in the **Scene** tab, and turn the camera to where you want it.
+- With **Preview** on, the Scene tab shows a quick version of the explosion behind the lines, at the moment you choose at the bottom. It follows every change after a few seconds. It shows the shape, the dust and the fog, but not the fine folds.
+- Press **Simulate** to see the real explosion. The frames show up while they're calculated.
+- Choose the length, the speed and the size of the film at the top right, and press **Render film**. It only calculates again if something in the scene has changed.
+- The finished film plays in the **Film** tab. Now **File > Export mp4** saves it where you want it.
 
-# For a larger explosion
-- Turn up **Fuel**, and give it larger **air cells**, wider **fingers** and a longer **duration** too. One ton works well with 1000 kg, cells of 0.75 m, fingers of 0.3 m and 5 s. That takes a few minutes.
-- For a mushroom cloud, set **Height** to 0.35 and **Dust** to 300. The fire then sucks dust up from the ground.
+# Place things
+- **Click** something to select it, and **drag** it to move it. Hold **Shift** to move it up or down.
+- **Right-click** it for more, like duplicating and deleting it. Its settings are in the **Inspector** on the right.
+- The circle around a bomb is about how wide its fire gets in the open. The blue lines are the air that's calculated. What gets there leaves the scene.
+- Boxes can't move or break. Make them flat for walls and roofs. Leave space between them for windows and doors.
+- **Ctrl+Z** undoes, **Ctrl+D** duplicates, and **Delete** deletes.
+
+# Move the camera
+- **Drag** where there's nothing, or anywhere in the explosion, to go around it. **Scroll** to get closer. Drag with the **right button** to look higher or lower.
+
+# Choose how fine it is
+- **Cell size** decides how much detail the explosion has and how long it takes. Cells half as large need about 16 times as much work.
+- **Fit detail to the largest bomb** chooses it for you. Do that again after you change the fuel.
+- An orange border means that something isn't at its standard value anymore.
+
+# Ideas
+- For a mushroom cloud, use 1000 kg of fuel at a **height** of 11 m, set **Dust** to 300 and **Extra air** to 1.5, and make the film 5 seconds long.
 - **Humidity** makes fog behind the shock wave. Above 90% it starts to show.
 - Percentages above 100 are for the look, and go further than reality.
 
-# Play it
-- **Space** plays and pauses, and the **left and right arrows** go one frame back or forward. Click in the picture first.
-- The first time it plays slowly, because every frame has to be drawn. After that it plays at its real speed.
-
-# Move the camera
-- **Drag** to go around it, and up and down. **Scroll** to get closer. Drag with the **right button** to look higher or lower.
-
 # Change the look
-- These sliders only change the picture, so nothing has to be calculated again. Each explosion remembers its own look and camera.
-- **Breading** gives the edge of the fire and smoke fine folds. Start with 1, and then try **Crispness**.
-- Is the fire all white? Turn up **Exposure**. Is the smoke a flat black shape? Turn up **Sky**.
+- Everything under **Look** only changes the picture, so nothing has to be calculated again.
+- Is the fire all white? Turn up **Exposure**. Is the smoke a flat black shape? Turn up **Sky brightness**.
+- **Fine detail** gives the edge of the fire and smoke small folds. **Detail strength** makes them smaller and wilder.
+- The **View** menu hides layers like the fine detail or the dust, also in the film, and lays the grid or the outlines of the scene over the explosion.
 
-# Export a video
-- Choose a size and a speed under **Export video**, and press **Export mp4**. It films the whole explosion with the look and camera you have now.
-- Slow motion shows the same frames for longer. If that looks choppy, calculate the explosion again with more **frames per second**.
-- The mp4 goes in the folder of that explosion, and the folder opens when it's done.
+# Play it and save stills
+- **Space** plays and pauses, and the **left and right arrows** go one frame back or forward.
+- The explosion plays slowly the first time, because every frame has to be drawn.
+- **File > Save still** saves the moment you're looking at as a picture, as large as the film. **File > Show in folder** opens the folder where it is.
