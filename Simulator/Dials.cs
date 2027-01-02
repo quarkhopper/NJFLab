@@ -25,6 +25,7 @@ public sealed class Dials
         new("backscatter", "", 0, "how much of the energy that small eddies lose comes back as swirls. Those make smooth jets and flames break up. 0 is nothing, 1 is a start, and 4 tears them up"),
         new("slowSound", "", 0, "once the shock wave is gone, sound slows down until the wind goes at this part of its speed, so steps get longer. 0 is real sound, and 0.3 is a lot faster"),
         new("graphics", "", 0, "1 works it out on the graphics card, and 0 on the processor. The card is a lot faster, and gives nearly the same. It only does one size of cells for now, so with more sizes it's always the processor"),
+        new("breaks", "", 0, "1 lets imported buildings break: walls, roofs and windows come apart where the blast is stronger than their material, and fire gets in through the holes. 0 makes them unbreakable. Only on the graphics card"),
         new("dustBits", "", 10000, "how many light particles of debris"),
         new("couplingEvery", "", 1, "steps of the solid between exchanges with the air"),
         new("duration", "s", 1, "how much time is calculated"),
@@ -65,6 +66,7 @@ public sealed class Dials
     public double Dust => values["dust"] / 100;
     public double Height => values["height"];
     public bool OnGraphics => values["graphics"] > 0 && Coarser == 1;
+    public bool Breaks => values["breaks"] > 0;
     public double SlowSound => values["slowSound"];
     public double StepSafety => values["stepSafety"];
     public double Duration => values["duration"];
@@ -79,15 +81,15 @@ public sealed class Dials
     public Dials With(string name, double value)
     {
         _ = this[name];
-        bool zeroAllowed = name is "slice" or "seed" or "fuelBits" or "dustBits" or "soot" or "sootBurns" or "humidity" or "dust" or "flight" or "slowSound" or "backscatter" or "graphics";
+        bool zeroAllowed = name is "slice" or "seed" or "fuelBits" or "dustBits" or "soot" or "sootBurns" or "humidity" or "dust" or "flight" or "slowSound" or "backscatter" or "graphics" or "breaks";
         if (!double.IsFinite(value) || value < 0 || (value == 0 && !zeroAllowed))
             throw new ArgumentException($"{name} can't be {Text(value)}");
         if (name == "soot" && value > 0.5)
             throw new ArgumentException("soot can't be more than 0.5");
         if (name == "sizes" && value is not (1 or 2 or 3 or 4 or 5 or 6))
             throw new ArgumentException("sizes can only be a whole number from 1 to 6");
-        if (name == "graphics" && value > 1)
-            throw new ArgumentException("graphics can only be 0 or 1");
+        if (name is "graphics" or "breaks" && value is not (0 or 1))
+            throw new ArgumentException($"{name} can only be 0 or 1");
         if (name == "slowSound" && value > 0.5)
             throw new ArgumentException("slowSound can't be more than 0.5, or the wind itself presses the air together");
         if (name == "stepSafety" && value > 1)

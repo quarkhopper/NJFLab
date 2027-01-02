@@ -102,7 +102,7 @@ namespace NJFLab.Viewer
                 Fill(t, a);
                 return $"{t.name} is now {Json.Write(Of(t))}";
             });
-            Now("set_material", "Says what a part of an imported model is made of. The parts and the guesses are in get_project. Glass doesn't stop the explosion, and Left out takes the part away. The others act the same for now.", true,
+            Now("set_material", "Says what a part of an imported model is made of. The parts and the guesses are in get_project. That decides how heavy and strong its walls are, so how they break. Glass breaks first, and Left out takes the part away.", true,
                 Json.Of(("name", Text("What the model is called")), ("part", Number("The number of the part", 1, 1000)), ("material", OneOf("What it's made of", ModelFile.Stuffs))), new[] { "name", "part", "material" }, a =>
             {
                 var t = Find(a);

@@ -35,6 +35,7 @@ namespace NJFLab.Viewer
         RenderTexture lit, wide, wideNext, wideFirst;
         bool anyWalls; // there are cells in this frame that are blocked
         Transform models; // what was imported, drawn smooth
+        Shards shards;    // the same, for when it breaks
         Texture drawn; // the fire with its shell
         int shown = -1;
         double[] times = Array.Empty<double>();
@@ -59,6 +60,8 @@ namespace NJFLab.Viewer
             times = times.Take(had).Concat(files.Skip(had).Select(TimeOf)).ToArray();
             if (more) return;
             (shown, current) = (-1, null);
+            shards?.Hide(gone: true);
+            shards = Shards.Load(from);
             shell?.Reset();
             shellAt = -1;
         }
@@ -82,6 +85,7 @@ namespace NJFLab.Viewer
                 foreach (var had in models.GetComponentsInChildren<MeshRenderer>()) foreach (var paint in had.sharedMaterials) DestroyImmediate(paint);
                 DestroyImmediate(models.gameObject);
             }
+            shards?.Hide(gone: true); // it has the same materials
             models = new GameObject("Models").transform;
             models.SetParent(transform, false);
             foreach (var (t, file) in to)
@@ -145,6 +149,8 @@ namespace NJFLab.Viewer
         public void Close()
         {
             (files, times, shown, current, shellAt) = (Array.Empty<string>(), Array.Empty<double>(), -1, null, -1);
+            shards?.Hide(gone: true);
+            shards = null;
             shell?.Reset();
         }
 
@@ -204,7 +210,14 @@ namespace NJFLab.Viewer
             var frame = current = ready ?? FrameFile.Load(files[n]);
             ShowSolids(frame);
             if (solids != null) solids.gameObject.SetActive(showSolids);
-            if (models != null) models.gameObject.SetActive(showSolids);
+            bool breaks = shards != null && frame.Moved != null && models != null && models.childCount > 0;
+            if (models != null)
+            {
+                models.gameObject.SetActive(showSolids);
+                foreach (Transform model in models) model.gameObject.SetActive(!breaks);
+            }
+            if (breaks && showSolids) shards.Show(transform, frame.Moved, (model, part) => models.GetChild(Mathf.Min(model, models.childCount - 1)).GetComponent<MeshRenderer>().sharedMaterials[part]);
+            else shards?.Hide(gone: false);
             if (box == null)
             {
                 box = GameObject.CreatePrimitive(PrimitiveType.Cube).transform;

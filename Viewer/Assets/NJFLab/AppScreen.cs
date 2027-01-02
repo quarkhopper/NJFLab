@@ -622,7 +622,7 @@ namespace NJFLab.Viewer
                 pick.AddToClassList("wide");
                 row.Add(pick);
                 pick.RegisterValueChangedCallback(e => app.Try(() => app.Edit(() => t.SetStuff(part, e.newValue, file))));
-                Explain(row, $"What this part is made of, {file.parts[n].area * Mathf.Pow(t.high / Mathf.Max(file.size.y, 1e-4f), 2):0} m2 of it. Glass doesn't stop the explosion, and Left out is gone. The others all act the same for now, because nothing breaks yet");
+                Explain(row, $"What this part is made of, {file.parts[n].area * Mathf.Pow(t.high / Mathf.Max(file.size.y, 1e-4f), 2):0} m2 of it. That decides how heavy and strong it is, so how it breaks. Glass goes first, and Left out is gone");
                 inspect.Add(() => pick.SetValueWithoutNotify(t.StuffOf(part, file)));
             }
         }
@@ -790,7 +790,7 @@ namespace NJFLab.Viewer
         static string DialText(string name) => name switch
         {
             "airCell" => "Cell size", "stepSafety" => "Time step size", "fuelBits" => "Fuel particles", "fingers" => "Fuel finger width", "soot" => "Soot amount", "sootBurns" => "Soot burn rate",
-            "backscatter" => "Added turbulence", "slowSound" => "Slow sound down", "space" => "Extra air", "seed" => "Random seed", _ => Words(name),
+            "backscatter" => "Added turbulence", "slowSound" => "Slow sound down", "space" => "Extra air", "breaks" => "Buildings break", "seed" => "Random seed", _ => Words(name),
         };
 
         /// <summary>In pixels.</summary>

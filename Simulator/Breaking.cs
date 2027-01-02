@@ -1,0 +1,340 @@
+using System.Numerics;
+
+namespace NJFLab.Simulator;
+
+/// <summary>
+/// The outside of everything that can break, cut in shards that each belong to one piece. Three points for each triangle, as they were at the start.
+/// In a file: "NJS1", how many pieces, and where each of them was (3 floats). Then how many lists, and for each: which model and which part of it (int),
+/// how many points, how many of those are the surface of the model (int), and for each point x, y, z (float) and its piece (int, -1 if it never moves).
+/// The rest is the inside of the wall, that only shows once a piece has moved.
+/// </summary>
+public sealed record Shards(float[] Pieces, List<(int Model, int Part, int Surface, List<Vector3> Points, List<int> Piece)> Lists)
+{
+    public void Save(string file)
+    {
+        using var to = new BinaryWriter(File.Create(file));
+        to.Write("NJS1"u8);
+        to.Write(Pieces.Length / 3);
+        foreach (float x in Pieces) to.Write(x);
+        to.Write(Lists.Count);
+        foreach (var (model, part, surface, points, piece) in Lists)
+        {
+            foreach (int n in new[] { model, part, points.Count, surface }) to.Write(n);
+            for (int n = 0; n < points.Count; n++) { to.Write(points[n].X); to.Write(points[n].Y); to.Write(points[n].Z); to.Write(piece[n]); }
+        }
+    }
+}
+
+/// <summary>
+/// Buildings that can break, and the air that pushes on them. Each cell that a model blocks is a piece of wall (Pieces.cs). The air pushes on both
+/// sides of it, and when it's out of the way its cell opens, so the air and the fire flow through the hole.
+/// Nothing here knows about rooms, doors or windows. Glass is only a thin material.
+/// </summary>
+public sealed class Breaking
+{
+    sealed class Wall { public double Area, X, Y, Z, Nx, Ny, Nz; public int Model, Part; public Stuff Of = null!; public int Piece = -1; }
+
+    readonly Air air;
+    readonly Vec3 zero;
+    readonly double cell;
+    readonly int[] size, stride;
+    readonly SortedDictionary<int, Wall> walls = [];
+    readonly List<(Model Model, Func<Vector3, Vec3> Place, Func<int, string> StuffOf)> models = [];
+    Pieces pieces = null!;
+    int[] cells = [];               // of each piece
+    bool[] open = [];               // it's out of the way, and its cell is open
+    bool changed = true;
+
+    /// <summary>The energy (J) of the air in cells that opened.</summary>
+    public double Freed { get; private set; }
+    public Pieces Pieces => pieces;
+    public int Opened => open.Count(o => o);
+    public int[] Cells => [.. walls.Keys];
+
+    /// <param name="zero">Where the middle of the scene is, from the corner of the air.</param>
+    public Breaking(Air air, Vec3 zero)
+    {
+        (this.air, this.zero, cell) = (air, zero, air.Cell);
+        size = [air.Wide, air.High, air.Deep];
+        stride = [1, air.Wide, air.Wide * air.High];
+    }
+
+    /// <param name="place">Where a point of the model is, in meters from the corner of the cells.</param>
+    public void Add(Model model, Func<Vector3, Vec3> place, Func<int, string> stuffOf)
+    {
+        int mine = models.Count;
+        models.Add((model, place, stuffOf));
+        var made = new Dictionary<int, Wall>();
+        model.Mark(new bool[size[0] * size[1] * size[2]], size[0], size[1], size[2], cell, place, n => stuffOf(n) != Profile.Open, (n, part, area, normal, at) =>
+        {
+            var of = Stuff.Of(stuffOf(part));
+            if (!made.TryGetValue(n, out var w)) made[n] = w = new() { Model = mine, Part = part, Of = of };
+            // Models often have a pane on a wall that goes on behind it. Glass is only there where a wall is open, so the glass counts
+            bool glass = of.Name == Profile.Glass, had = w.Of.Name == Profile.Glass;
+            if (glass && !had || glass == had && of.Strength * of.Thick > w.Of.Strength * w.Of.Thick) (w.Of, w.Part) = (of, part);
+            double side = w.Nx * normal.X + w.Ny * normal.Y + w.Nz * normal.Z < 0 ? -area : area;
+            (w.Nx, w.Ny, w.Nz) = (w.Nx + side * normal.X, w.Ny + side * normal.Y, w.Nz + side * normal.Z);
+            (w.X, w.Y, w.Z, w.Area) = (w.X + area * at.X, w.Y + area * at.Y, w.Z + area * at.Z, w.Area + area);
+        });
+        // The same for a wall one cell further in
+        foreach (var (n, w) in made.Where(m => m.Value.Of.Name == Profile.Glass).ToList())
+        {
+            double[] across = [Math.Abs(w.Nx), Math.Abs(w.Ny), Math.Abs(w.Nz)];
+            int axis = Array.IndexOf(across, across.Max());
+            for (int side = -1; side <= 1; side += 2)
+                if (Next(n, axis, side) is >= 0 and var o && made.TryGetValue(o, out var behind) && behind.Of.Name != Profile.Glass && behind.Of.Thick + w.Of.Thick >= 0.1
+                    && Math.Abs(new[] { behind.Nx, behind.Ny, behind.Nz }[axis]) > 0.7 * behind.Area) behind.Of = w.Of;
+        }
+        foreach (var (n, w) in made) walls.TryAdd(n, w);
+    }
+
+    int Next(int n, int axis, int side)
+    {
+        int at = n / stride[axis] % size[axis] + side;
+        return at < 0 || at >= size[axis] ? -1 : n + side * stride[axis];
+    }
+
+    /// <summary>After the last model. The cells have to be blocked by then.</summary>
+    /// <param name="strength">How strong it is at each place, compared with the average.</param>
+    public void Stand(Func<Vec3, double> strength)
+    {
+        var lowest = walls.GroupBy(w => w.Value.Model).ToDictionary(g => g.Key, g => g.Min(w => w.Key / stride[1] % size[1]));
+        cells = [.. walls.Keys];
+        pieces = new(air.OwnCard(), cell);
+        foreach (var (n, w) in walls)
+        {
+            Vec3 normal = new(w.Nx, w.Ny, w.Nz);
+            double length = Math.Sqrt(Vec3.Dot(normal, normal));
+            // A model can have two layers in one cell, or hardly any. The piece fills the cell in both cases
+            w.Piece = pieces.Add(Middle(n) - zero, length > 1e-9 ? normal * (1 / length) : new(0, 1, 0), w.Of, Math.Clamp(w.Area, 0.5 * cell * cell, 2 * cell * cell), n / stride[1] % size[1] <= lowest[w.Model]);
+        }
+        foreach (var (n, w) in walls)
+        {
+            for (int axis = 0; axis < 3; axis++)
+            {
+                if (Of(Next(n, axis, 1)) is { } next) Join(w, next);
+                // Walls at an angle go from cell to cell over an edge
+                for (int other = axis + 1; other < 3; other++)
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        int a = Next(n, axis, 1), b = Next(n, other, side);
+                        if (a >= 0 && b >= 0 && Of(a) == null && Of(b) == null && Of(Next(a, other, side)) is { } over) Join(w, over);
+                    }
+            }
+        }
+        pieces.Stand();
+        open = new bool[pieces.Count];
+
+        Wall? Of(int n) => n >= 0 && walls.TryGetValue(n, out var w) ? w : null;
+        void Join(Wall a, Wall b) => pieces.Join(a.Piece, b.Piece, strength((pieces.Place(a.Piece) + pieces.Place(b.Piece)) * 0.5));
+    }
+
+    Vec3 Middle(int n) => new((n % size[0] + 0.5) * cell, (n / stride[1] % size[1] + 0.5) * cell, (n / stride[2] + 0.5) * cell);
+
+    /// <summary>Goes on to where the air is.</summary>
+    public void Advance()
+    {
+        if (changed)
+        {
+            var sides = new int[6 * cells.Length];
+            for (int p = 0; p < cells.Length; p++)
+                for (int n = 0; n < 6; n++) sides[6 * p + n] = open[p] ? -2 : pieces.Held(p) || Next(cells[p], n / 2, n % 2 * 2 - 1) is not (>= 0 and var o) || air.IsBlocked(o) ? -1 : o;
+            pieces.SendSides(sides);
+            changed = false;
+        }
+        air.Push(pieces, zero);
+        pieces.Advance(air.Time);
+        if (!pieces.SomeLeft()) return;
+        pieces.Fetch();
+        OpenCells();
+    }
+
+    /// <summary>Opens the cells of pieces that are out of the way.</summary>
+    void OpenCells()
+    {
+        List<int>? opens = null;
+        for (int p = 0; p < cells.Length; p++)
+            if (!open[p] && pieces.Away(p) > 0.4 * cell) { open[p] = true; (opens ??= []).Add(cells[p]); }
+        if (opens == null) return;
+        Freed += air.Open(opens);
+        changed = true;
+    }
+
+    /// <summary>Where each piece is and how it turned: x, y and z, and then the x, y, z and w of a quaternion.</summary>
+    public float[] Moved()
+    {
+        pieces.Fetch();
+        var all = new float[7 * pieces.Count];
+        for (int p = 0; p < pieces.Count; p++)
+        {
+            // How it sank under its own weight isn't a part of the film
+            Vec3 at = pieces.Place(p) + pieces.Moved(p);
+            (all[7 * p], all[7 * p + 1], all[7 * p + 2]) = ((float)at.X, (float)at.Y, (float)at.Z);
+            (all[7 * p + 3], all[7 * p + 4], all[7 * p + 5], all[7 * p + 6]) = pieces.Turn(p);
+        }
+        return all;
+    }
+
+    // ---------------------------------------------------------------- the picture
+
+    readonly record struct Skin(List<Vector3> Points, List<int> Piece);
+
+    /// <summary>
+    /// Cuts the models in shards. Each place on the surface goes along with the piece that's closest, counted from a spot in the cell that's a bit
+    /// random. So the shards have straight sides at any angle, and don't look like cells.
+    /// </summary>
+    public Shards Cut(int seed)
+    {
+        var random = new Random(seed);
+        var spots = new Dictionary<(int, int, int), List<(Vector3 At, int Piece)>>();
+        (int, int, int) CellOf(Vector3 p) => ((int)MathF.Floor(p.X / (float)cell), (int)MathF.Floor(p.Y / (float)cell), (int)MathF.Floor(p.Z / (float)cell));
+        foreach (var (n, w) in walls)
+        {
+            Vector3 Around() => new(random.NextSingle() - 0.5f, random.NextSingle() - 0.5f, random.NextSingle() - 0.5f);
+            Vector3 at = new Vector3((float)(w.X / w.Area), (float)(w.Y / w.Area), (float)(w.Z / w.Area)) + Around() * (float)(0.7 * cell);
+            var key = CellOf(at);
+            if (!spots.TryGetValue(key, out var list)) spots[key] = list = [];
+            list.Add((at, w.Piece));
+        }
+        var outside = Outside();
+        var of = walls.Values.ToDictionary(w => w.Piece);
+        float one = (float)cell;
+        Vector3 back = new((float)zero.X, (float)zero.Y, (float)zero.Z);
+
+        var lists = new List<(int, int, int, List<Vector3>, List<int>)>();
+        for (int m = 0; m < models.Count; m++)
+        {
+            var (model, place, stuffOf) = models[m];
+            Vector3[] at = [.. model.Points.Select(p => { var q = place(p); return new Vector3((float)q.X, (float)q.Y, (float)q.Z); })];
+            var done = new (Skin Surface, Skin Inside)[model.Of.Length];
+            Parallel.For(0, model.Of.Length, t =>
+            {
+                done[t] = (new([], []), new([], []));
+                if (stuffOf(model.Of[t]) == Profile.Open) return;
+                Shatter([at[model.Corners[3 * t]], at[model.Corners[3 * t + 1]], at[model.Corners[3 * t + 2]]], done[t].Surface, done[t].Inside);
+            });
+            for (int part = 0; part < model.Parts.Length; part++)
+            {
+                var mine = done.Where((_, t) => model.Of[t] == part).ToList();
+                var all = mine.Select(x => x.Surface).Concat(mine.Select(x => x.Inside)).ToList();
+                if (all.Sum(a => a.Points.Count) > 0) lists.Add((m, part, mine.Sum(x => x.Surface.Points.Count), [.. all.SelectMany(a => a.Points)], [.. all.SelectMany(a => a.Piece)]));
+            }
+        }
+        return new([.. Enumerable.Range(0, pieces.Count).SelectMany(p => { var q = pieces.Place(p); return new[] { (float)q.X, (float)q.Y, (float)q.Z }; })], lists);
+
+        List<(Vector3 At, int Piece)> Near(Vector3 low, Vector3 high, int around)
+        {
+            var found = new List<(Vector3, int)>();
+            var (a, b, c) = CellOf(low);
+            var (d, e, f) = CellOf(high);
+            for (int i = a - around; i <= d + around; i++) for (int j = b - around; j <= e + around; j++) for (int k = c - around; k <= f + around; k++)
+                if (spots.TryGetValue((i, j, k), out var list)) found.AddRange(list);
+            return found;
+        }
+
+        void Shatter(Vector3[] face, Skin surface, Skin inside)
+        {
+            Vector3 normal = Vector3.Cross(face[1] - face[0], face[2] - face[0]);
+            if (normal.LengthSquared() < 1e-14f) return;
+            normal = Vector3.Normalize(normal);
+            Vector3 low = Vector3.Min(face[0], Vector3.Min(face[1], face[2])), high = Vector3.Max(face[0], Vector3.Max(face[1], face[2]));
+            bool any = false;
+            foreach (var (spot, p) in Near(low, high, 1))
+            {
+                if (Math.Abs(Vector3.Dot(spot - face[0], normal)) > 2 * one) continue;
+                List<(Vector3 At, bool Cut)> shard = [.. face.Select(f => (f, false))];
+                foreach (var (other, q) in Near(spot, spot, 3).OrderBy(o => Vector3.DistanceSquared(o.At, spot)))
+                {
+                    if (q == p) continue;
+                    shard = Cut(shard, (spot + other) / 2, other - spot);
+                    if (shard.Count < 3) break;
+                }
+                if (shard.Count < 3) continue;
+                any = true;
+                Thicken(shard, normal, p, surface, inside);
+            }
+            if (any) return;
+            // Small things that stick out go along with what's closest, and what's far from everything stays
+            Vector3 middle = (face[0] + face[1] + face[2]) / 3;
+            int closest = Near(middle, middle, 4).OrderBy(o => Vector3.DistanceSquared(o.At, middle)).Select(o => o.Piece).FirstOrDefault(-1);
+            Thicken([.. face.Select(f => (f, false))], normal, closest, surface, inside);
+        }
+
+        // What's left of a shape on this side of a plane. Each corner knows if the side after it was made by a cut
+        static List<(Vector3 At, bool Cut)> Cut(List<(Vector3 At, bool Cut)> shape, Vector3 on, Vector3 away)
+        {
+            var left = new List<(Vector3, bool)>(shape.Count + 1);
+            for (int n = 0; n < shape.Count; n++)
+            {
+                var (a, cut) = shape[n];
+                Vector3 b = shape[(n + 1) % shape.Count].At;
+                float x = Vector3.Dot(a - on, away), y = Vector3.Dot(b - on, away);
+                if (x <= 0) left.Add((a, cut || x == 0 && y > 0));
+                if (x < 0 && y > 0 || x > 0 && y < 0) left.Add((a + (b - a) * (x / (x - y)), cut || x < 0));
+            }
+            return left;
+        }
+
+        bool Open(Vector3 p)
+        {
+            var (i, j, k) = CellOf(p);
+            return i < 0 || j < 0 || k < 0 || i >= size[0] || j >= size[1] || k >= size[2] || outside[i + stride[1] * j + stride[2] * k];
+        }
+
+        // The model is only a surface. A broken wall shows how thick it is, to the inside
+        void Thicken(List<(Vector3 At, bool Cut)> shape, Vector3 normal, int p, Skin surface, Skin inside)
+        {
+            float thick = p < 0 ? 0 : (float)of[p].Of.Thick;
+            List<Vector3> shard = [.. shape.Select(c => c.At)];
+            List<bool> cut = [.. shape.Select(c => c.Cut)];
+            void Triangle(Skin to, Vector3 a, Vector3 b, Vector3 c)
+            {
+                to.Points.Add(a - back); to.Points.Add(b - back); to.Points.Add(c - back);
+                for (int n = 0; n < 3; n++) to.Piece.Add(p);
+            }
+            // From both sides, because not every model has its outside on the outside
+            for (int n = 2; n < shard.Count; n++) { Triangle(surface, shard[0], shard[n - 1], shard[n]); Triangle(surface, shard[0], shard[n], shard[n - 1]); }
+            Vector3 middle = default;
+            foreach (var c in shard) middle += c / shard.Count;
+            bool front = Open(middle + normal * (1.2f * one)), behind = Open(middle - normal * (1.2f * one));
+            // Only where there's open air on one side and something closed on the other. What's open on both sides, like the roof of a porch, has its
+            // own thickness in the model. And only where it broke, because small things on a wall are only their own surface
+            if (thick < 0.02f || front == behind || !cut.Contains(true)) return;
+            if (behind)
+            {
+                shard.Reverse();
+                normal = -normal;
+                // The side after a corner is now the one that was before it
+                cut.Reverse();
+                cut.Add(cut[0]);
+                cut.RemoveAt(0);
+            }
+            Vector3 deep = normal * -thick;
+            for (int n = 2; n < shard.Count; n++) Triangle(inside, shard[0] + deep, shard[n] + deep, shard[n - 1] + deep);
+            for (int n = 0; n < shard.Count; n++)
+            {
+                if (!cut[n]) continue;
+                Vector3 a = shard[n], b = shard[(n + 1) % shard.Count];
+                Triangle(inside, a, a + deep, b);
+                Triangle(inside, b, a + deep, b + deep);
+            }
+        }
+    }
+
+    /// <summary>The cells that air can reach from the outside, when nothing is broken yet.</summary>
+    bool[] Outside()
+    {
+        var seen = new bool[size[0] * size[1] * size[2]];
+        var next = new Stack<int>();
+        int start = stride[1] * (size[1] - 1);
+        if (!walls.ContainsKey(start)) { seen[start] = true; next.Push(start); }
+        while (next.Count > 0)
+        {
+            int n = next.Pop();
+            for (int axis = 0; axis < 3; axis++)
+                for (int side = -1; side <= 1; side += 2)
+                    if (Next(n, axis, side) is >= 0 and var o && !seen[o] && !walls.ContainsKey(o)) { seen[o] = true; next.Push(o); }
+        }
+        return seen;
+    }
+}

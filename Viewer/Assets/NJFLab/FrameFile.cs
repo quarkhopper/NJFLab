@@ -21,6 +21,8 @@ namespace NJFLab.Viewer
         public byte[] Fog;
         /// <summary>Dust (g/m3, as if all of it was fine), as half floats. Null if there is none.</summary>
         public byte[] Dust;
+        /// <summary>Where the pieces of broken buildings are: x, y and z, and then the x, y, z and w of a quaternion. Null if nothing can break.</summary>
+        public float[] Moved;
 
         /// <param name="flow">Without the wind it's faster, and takes half the memory.</param>
         public static FrameFile Load(string file, bool flow = true)
@@ -31,6 +33,13 @@ namespace NJFLab.Viewer
             var f = new FrameFile { Time = from.ReadDouble(), Points = new Vector3[from.ReadInt32()], Tets = new int[from.ReadInt32() * 4] };
             for (int i = 0; i < f.Points.Length; i++) f.Points[i] = new Vector3(from.ReadSingle(), from.ReadSingle(), from.ReadSingle());
             Buffer.BlockCopy(from.ReadBytes(f.Tets.Length * 4), 0, f.Tets, 0, f.Tets.Length * 4);
+            string pieces = Path.ChangeExtension(file, ".njp");
+            if (File.Exists(pieces))
+            {
+                byte[] all = File.ReadAllBytes(pieces);
+                f.Moved = new float[all.Length / 4];
+                Buffer.BlockCopy(all, 0, f.Moved, 0, all.Length);
+            }
             if (kind == "NJF1") return f;
             (f.Wide, f.High, f.Deep) = (from.ReadInt32(), from.ReadInt32(), from.ReadInt32());
             f.Low = new Vector3(from.ReadSingle(), from.ReadSingle(), from.ReadSingle());

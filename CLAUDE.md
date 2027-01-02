@@ -94,6 +94,7 @@ Each one can be changed alone, from the command line and in Unity:
 | `height` | How high above the ground `fireball` goes off. 1 is normal (7 m for 10 kg), and 0.35 is close enough that the fire sucks up dust |
 | `slowSound` | An optimization, off at 0. Once the shock wave is gone, sound slows down until the wind goes at this part of its speed (`SlowSound.cs`). 0.3 works well |
 | `graphics` | 1 works it out on the graphics card, and 0 on the processor. 1 is the standard for `fireball`, `room` and `blast`. On the card there's one size of cells, and walls stand still. So with more `sizes`, and for a round slice (`blast --slice 1`), it's always the processor |
+| `breaks` | 1 lets imported buildings break, and 0 doesn't. See [Buildings that break](#buildings-that-break) |
 | `dustBits` | How many light particles of debris |
 | `couplingEvery` | How many steps of the solid go by between exchanges with the air |
 | `duration`, `framesPerSecond` | How much is calculated, and how much of it is saved |
@@ -216,8 +217,21 @@ From this folder. Ladder pages go in `Runs/` (not in git), the kept numbers in `
 - **The air gets cells that are blocked** (`Mark`): where the surface crosses the line between the middles of two neighbors. So a wall has no holes however thin it is, it never gets thicker than a cell, and the model doesn't have to be closed. Most of the models that Dan has aren't. The frames only have those cells, and the app draws the model itself, so there are no voxels.
 - **Drops used to slip through walls that aren't straight**, where two blocked cells only touch with an edge. The fire in a closed room that was turned 30 degrees came out. `Reaches` in `Fire.cs` and `Air.hlsl` stops that, and `FireOnlyComesOutOfTheWindow` tests it.
 - **The profiler** (`Profile.cs`) goes by the name of the material, its color, and the size, slope and place of each loose piece. So one gray material becomes a stone part and a roof part. It's only a guess, and the Inspector shows it before anything is calculated. The height comes from the door, that it takes as 2.3 m (an assumption). The colors and sizes it goes by are made up, and were only tried on nine buildings of one maker.
-- **Not in it yet:** models that break, textures, other formats like GLB, and materials that do something. Only glass and what's left out let the air through, from the start. Glass is still drawn then.
-- In Dan's buildings the windows are panes on a closed wall. So no fire gets in until walls can break.
+- **Not in it yet:** textures, and other formats like GLB. With `breaks` at 0 only glass and what's left out let the air through, from the start.
+- Dan's buildings are from Quaternius. The [license](https://quaternius.com/license.html) (QAL 1.0, read on 2027-01-01) allows films and screenshots, also commercially and without credit, but the models can't be passed on. So never in the repo or the installer.
+
+### Buildings that break
+The dial `breaks`, 1 in `placed` and only on the graphics card. `Breaking.cs` connects a building with the air, `Pieces.cs` and `Pieces.hlsl` are the walls. Boxes still can't break.
+- **The wall of `wall` was far too slow for a building**: 9 m2 of it takes 50 s for 0.01 s. So here each blocked cell is one stiff piece, and where two of them touch, four springs hold them together. Those crack by the same law as `Cracks.cs`: they let go at the strength of the material, and opening takes its crack energy. Which ones go follows from the forces.
+- **The air pushes on both sides of each piece**, with the pressure of the open cells next to it. A piece that's 0.4 cell out of its place opens its cell (`Fill` and `Free` in `Air.hlsl`), and from then on the wind drags it along. So fire gets in through the holes, and nothing knows what a window is.
+- **On the card**, one step of 10,000 pieces takes 0.033 ms, and 0.56 ms on the processor. Until pieces hit the ground both gave the same numbers, so the processor version is gone (Dan). The card keeps how far a piece is from its place and not where it is, because a wall cracks after about 0.02 mm and 7 digits can't hold that at 20 m.
+- **The energy adds up** within 2% in `PiecesTests`, and within 0.5% for a whole house that comes down. Two mistakes showed up there: a wall that folds open like a hinge has to let go (like in `Cracks.cs`), and pieces may not start to bump when they're already in each other.
+- **The building first sinks in to its own weight.** Joints that carry more than they can are made strong enough for 1.5 times that, so it stands until something hits it.
+- **What you see** is the model itself, cut in shards with straight sides at any angle (`Cut`). Until a piece moves it's exactly the original surface (`CuttingChangesNothing`), and only then its shard shows how thick the wall is. At first the thickness was always there, and the porch looked jagged before anything happened (Dan).
+- **Glass over a wall counts as a window**, because models often have a pane on a wall that goes on behind it.
+- **Assumptions:** everything in `Stuff`: how thick a wall of each material is, and its strength and crack energy, in round numbers from memory. Also sliding two pieces apart is twice as hard as pulling them, rubbing 0.6, bouncing 0.2, and the drag of a loose piece.
+- **Given up, or not in it yet:** no piece is smaller than a cell, and glass takes more energy to break than in reality. What the walls take from the air stays in the air, loose pieces don't stop any air, and a cell that opened stays open. Walls have no inside, so no floors or furniture. No dust from walls and no small debris.
+- **How it depends on the size of the cells hasn't been on a ladder yet.** A flat wall breaks at about the same push with cells of 0.5 and 0.25 m. One house with 0.4 and 0.3 m had 78 and 79% of its wall out of place after 0.5 s, next to 100 kg. One seed.
 
 ### The installer
 `Setup\Make.ps1` makes `Setup\Out\Porkshop Setup.exe` (not in git) from what's built. `Setup.cs` is both the installer and the uninstaller, in C# 5, because the compiler for it is the one in Windows.
@@ -258,7 +272,7 @@ Don't start a step before the one before it holds on the ladder.
 Dan's plans for when the steps above work and are dialed in, in this order:
 - Check in the Claude skills that are crucial to the design
 - The app with its UI, and an API in it. **Built**, see [The app](#the-app). From now on the work on the explosion goes on inside it (Dan, 2027-01-01): the app stays open while Claude changes things, and Claude calls the API to load a scene, turn dials and refresh the viewport. Still missing in it: ladders, the second pass, and comparing two looks next to each other
-- **The next stage of the app: built** (the editor, see [The app](#the-app)). Bombs can go off later than others. Still missing of what Dan asked: objects that can break or have a material
+- **The next stage of the app: built** (the editor, see [The app](#the-app)). Bombs can go off later than others. Still missing of what Dan asked: boxes that can break or have a material
 - **An installer: built**, see [The installer](#the-installer)
 - **The camera as an object in the Scene tab: built**, with a free view next to it. Moving the camera during the film (a dolly) comes later
 - **Light sources in the scene: built**. They only change the picture. At `reach` meters a light makes something white completely white (so its intensity is the square of that)

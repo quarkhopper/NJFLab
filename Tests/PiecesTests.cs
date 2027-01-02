@@ -1,0 +1,119 @@
+using NJFLab.Simulator;
+using Xunit;
+
+namespace NJFLab.Tests;
+
+/// <summary>Walls of stiff pieces against known answers.</summary>
+public class PiecesTests
+{
+    static readonly Graphics Card = new(Air.Programs());
+    static void Go(Pieces p, double until)
+    {
+        p.SendLoad();
+        p.Advance(until);
+        p.Fetch();
+    }
+    static readonly Stuff Wall = new("Test", 6e9, 1800, 0.4e6, 40, 0.25);
+
+    /// <summary>A strip of wall that lies flat, held on one side.</summary>
+    static Pieces Strip(double size, int length, int wide, Stuff of, bool bothEnds = false, double high = 10)
+    {
+        var p = new Pieces(Card, size);
+        for (int z = 0; z < wide; z++)
+            for (int x = 0; x < length; x++) p.Add(new(x * size, high, z * size), new(0, 1, 0), of, size * size, x == 0 || bothEnds && x == length - 1);
+        for (int z = 0; z < wide; z++)
+            for (int x = 0; x < length; x++)
+            {
+                if (x < length - 1) p.Join(x + length * z, x + 1 + length * z);
+                if (z < wide - 1) p.Join(x + length * z, x + length * (z + 1));
+            }
+        return p;
+    }
+
+    /// <summary>It sinks by w L^4 / 8 E I under its own weight.</summary>
+    [Theory, InlineData(0.25, 13, 0.1), InlineData(0.125, 25, 0.06)]
+    public void BendsAsMuchAsABeam(double size, int count, double off)
+    {
+        var strong = Wall with { Strength = 1e12 };
+        var p = Strip(size, count, 1, strong);
+        p.Stand();
+        // The first piece is held in its middle, and the last half sticks out
+        double length = (count - 1) * size, weight = 1800 * 0.25 * size * 9.81, bends = 6e9 * size * Math.Pow(0.25, 3) / 12, exact = weight * Math.Pow(length, 4) / (8 * bends);
+        Assert.InRange((10 - p.Was(count - 1).Y) / exact, 1 - off, 1 + 3 * off);
+    }
+
+    /// <summary>It breaks at its strength, and takes the energy of one crack.</summary>
+    [Theory, InlineData(0.25), InlineData(0.125)]
+    public void BreaksAtItsStrength(double size)
+    {
+        // It hangs straight down, so its weight only pulls and doesn't bend it
+        int count = (int)(1 / size) + 1;
+        var p = new Pieces(Card, size);
+        for (int n = 0; n < count; n++) p.Add(new(0, 10 - n * size, 0), new(0, 0, 1), Wall, size * size, n == 0);
+        for (int n = 1; n < count; n++) p.Join(n - 1, n);
+        p.Stand();
+        double area = size * 0.25, highest = 0;
+        // Pulled harder and harder, slowly enough that it's the same everywhere
+        for (double pull = 0; p.Broken == 0 && pull < 1e6; pull += 1e3)
+        {
+            p.ClearLoad();
+            p.AddLoad(count - 1, new(0, -pull * area, 0));
+            Go(p, p.Time + 2e-4);
+            highest = pull;
+        }
+        Assert.InRange(highest + 1800 * 9.81, 0.38e6, 0.44e6);
+        Assert.Equal(1, p.Broken);
+        Assert.InRange(p.Cracked, 0.9 * 40 * area, 1.6 * 40 * area);
+    }
+
+    /// <summary>What carries itself stands still, and what's thrown around keeps its energy.</summary>
+    [Theory, InlineData(5e4), InlineData(1e5), InlineData(2e5), InlineData(1e6)]
+    public void EnergyAddsUp(double blast)
+    {
+        var p = Strip(0.25, 17, 9, Wall, bothEnds: true, high: 3);
+        p.Stand();
+        Assert.InRange(p.Unsettled, 0, 0.01);
+        Go(p, 0.05);
+        Assert.Equal(0, p.Broken);
+        Assert.All(Enumerable.Range(0, p.Count), n => Assert.InRange(p.Away(n), 0, 1e-4));
+        // A blast of 5 ms from below
+        for (int n = 0; n < p.Count; n++) p.AddLoad(n, new(0, blast * 0.0625, 0));
+        Go(p, p.Time + 0.005);
+        p.ClearLoad();
+        Check(0.02);
+        Go(p, 3);
+        Check(0.02);
+        Assert.True(p.Broken > 50);
+        // By now it lies on the ground, and doesn't go through it
+        for (int n = 0; n < p.Count; n++) if (!p.Held(n)) Assert.True(p.At(n).Y > -0.02);
+
+        void Check(double off)
+        {
+            double went = p.Pushed + p.Fell, has = p.Moving + p.StretchedMore + p.Cracked + p.Faded;
+            Assert.InRange(has / went, 1 - off, 1 + off);
+        }
+    }
+
+    /// <summary>The same wall with pieces half as large breaks at about the same push.</summary>
+    [Fact]
+    public void HardlyDependsOnTheSize()
+    {
+        double Breaks(double size)
+        {
+            int across = (int)Math.Round(3 / size) + 1;
+            double low = 1e3, high = 2e5;
+            for (int n = 0; n < 7; n++)
+            {
+                double push = Math.Sqrt(low * high);
+                var p = Strip(size, across, across, Wall, bothEnds: true, high: 20);
+                p.Stand();
+                for (int i = 0; i < p.Count; i++) p.AddLoad(i, new(0, push * size * size, 0));
+                Go(p, 0.1);
+                if (p.Away(across / 2 + across * (across / 2)) > 0.1) high = push; else low = push;
+            }
+            return Math.Sqrt(low * high);
+        }
+        double coarse = Breaks(0.5), fine = Breaks(0.25);
+        Assert.InRange(coarse / fine, 0.6, 1.7);
+    }
+}

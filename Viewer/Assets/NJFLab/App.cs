@@ -269,8 +269,7 @@ namespace NJFLab.Viewer
             foreach (var t in recipe.things)
             {
                 (t.name, t.reach, t.hue, t.tint) = ("", 0, 0, 0);
-                // For now a material only matters for the air if it lets that through
-                if (ModelOf(t) is { } file) t.stuffs = file.parts.Select((_, n) => ModelFile.Stops(t.StuffOf(n, file)) ? "1" : "0").ToArray();
+                if (ModelOf(t) is { } file) t.stuffs = file.parts.Select((_, n) => t.StuffOf(n, file)).ToArray();
             }
             return JsonUtility.ToJson(recipe);
         }
@@ -283,6 +282,8 @@ namespace NJFLab.Viewer
                 if (project == null || state.run == "" || simulation.Running && Path.GetFullPath(simulation.Folder) == Path.GetFullPath(OpenFolder)) return false;
                 string file = Path.Combine(OpenFolder, "things.json");
                 if (!File.Exists(file)) return false;
+                // From before buildings could break
+                if (DialOf("breaks") > 0 && project.things.Any(t => ModelOf(t) != null) && !File.Exists(Path.Combine(OpenFolder, "shards.njs"))) return false;
                 if (sameFile != file) (sameFile, sameText) = (file, Same(File.ReadAllText(file)));
                 return sameText == Same(Inputs()) && Finished(OpenFolder);
             }

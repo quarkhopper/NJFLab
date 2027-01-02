@@ -91,10 +91,7 @@ static int Run(string[] args)
     {
         Directory.CreateDirectory(frames);
         (solid, fire) = (solid || frame.Tets.Length > 0, fire || frame.Fire != null);
-        // Somebody may be watching, so a frame only gets its name once all of it is there
-        string file = Path.Combine(frames, $"{saved++:00000}.njf");
-        frame.Save(file + ".part");
-        File.Move(file + ".part", file, overwrite: true);
+        frame.SaveAll(Path.Combine(frames, $"{saved++:00000}.njf"));
     });
     foreach (var n in result.Numbers)
         Console.WriteLine($"{n.Name}: {Dials.Text(n.Value)} {n.Unit}{(n.Exact is { } exact ? $" (exact: {Dials.Text(exact)})" : "")}");

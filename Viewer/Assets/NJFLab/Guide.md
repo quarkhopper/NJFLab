@@ -23,8 +23,9 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs,
 - **Add > Import model (FBX)** puts a model from another program in the scene, like a house. Programs like Blender can save those. It has to be a binary FBX, and pictures on its surface don't come along.
 - It looks for a door to guess how high the building is in reality. Check **Height** in the Inspector, because many models are made small.
 - Under that is what each part is made of. Those are guesses from its name, its color, its shape and where it is. Change what's wrong.
-- **Glass** doesn't stop the explosion, and **Left out** takes a part away. In many models the windows are only panes on a closed wall, and then no fire gets in.
-- The other materials all act the same for now. Nothing breaks yet, so they only matter later.
+- **Buildings break** where the blast is stronger than their walls. The material decides how heavy, thick and strong a wall is. Windows usually go first, and then the fire gets in through the holes. **Left out** takes a part away.
+- A wall breaks in pieces as large as a **cell**. Smaller cells give smaller pieces, and take longer.
+- To make buildings unbreakable, set **Buildings break** to 0 in the simulation settings.
 - The explosion sees a wall as at least one cell thick, and it's drawn smooth. With large **cells**, small openings can be closed.
 
 # Look around and place the camera

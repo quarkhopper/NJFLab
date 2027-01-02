@@ -137,7 +137,9 @@ public sealed class Model
     /// </summary>
     /// <param name="place">Where a point of the model is, in meters from the corner of the cells.</param>
     /// <param name="has">Which parts are there.</param>
-    public void Mark(bool[] cells, int wide, int high, int deep, double cell, Func<Vector3, Vec3> place, Func<int, bool> has)
+    /// <param name="found">Hears of each place where it crosses a line: the cell, the part, how much of the surface that stands for (m2), which way it
+    /// faces, and where it is. All of them together are the whole surface, at any angle.</param>
+    public void Mark(bool[] cells, int wide, int high, int deep, double cell, Func<Vector3, Vec3> place, Func<int, bool> has, Action<int, int, double, Vec3, Vec3>? found = null)
     {
         int[] size = [wide, high, deep], stride = [1, wide, wide * high];
         double[][] at = [.. Points.Select(p => { var q = place(p); return new[] { q.X / cell, q.Y / cell, q.Z / cell }; })];
@@ -150,6 +152,9 @@ public sealed class Model
                 int u = (axis + 1) % 3, v = (axis + 2) % 3;
                 double area = (b[u] - a[u]) * (c[v] - a[v]) - (b[v] - a[v]) * (c[u] - a[u]);
                 if (Math.Abs(area) < 1e-12) continue;
+                Vec3 e = new(b[0] - a[0], b[1] - a[1], b[2] - a[2]), f = new(c[0] - a[0], c[1] - a[1], c[2] - a[2]), normal = Vec3.Cross(e, f);
+                normal *= 1 / Math.Sqrt(Vec3.Dot(normal, normal));
+                double faces = Math.Abs(axis == 0 ? normal.X : axis == 1 ? normal.Y : normal.Z);
                 // A bit next to the middle, so an edge of two triangles is never exactly on the line and missed by both
                 const double Mid = 0.5 + 1.3e-7;
                 int From(int k) => Math.Max(0, (int)Math.Ceiling(Math.Min(a[k], Math.Min(b[k], c[k])) - Mid));
@@ -161,7 +166,10 @@ public sealed class Model
                         double p = (x * (c[v] - a[v]) - y * (c[u] - a[u])) / area, q = ((b[u] - a[u]) * y - (b[v] - a[v]) * x) / area;
                         if (p < 0 || q < 0 || p + q > 1) continue;
                         int n = (int)Math.Floor(a[axis] + p * (b[axis] - a[axis]) + q * (c[axis] - a[axis]));
-                        if (n >= 0 && n < size[axis]) cells[n * stride[axis] + i * stride[u] + j * stride[v]] = true;
+                        if (n < 0 || n >= size[axis]) continue;
+                        int at1 = n * stride[axis] + i * stride[u] + j * stride[v];
+                        cells[at1] = true;
+                        found?.Invoke(at1, Of[t], faces * cell * cell, normal, (new Vec3(a[0], a[1], a[2]) + e * p + f * q) * cell);
                     }
             }
         }

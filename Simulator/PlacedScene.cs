@@ -33,9 +33,9 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>
     sealed record Saved(List<Thing>? Things);
 
     public string Name => "placed";
-    public string What => "Bombs and boxes that were placed in the app. Bombs can go off at different moments, and the boxes can't break";
-    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "fuelBits", "fingers", "soot", "sootBurns", "backscatter", "humidity", "dust", "slowSound", "graphics", "stepSafety", "duration", "framesPerSecond", "space", "seed" };
-    public Dials Standard { get; } = new(("airCell", 0.25), ("fuelBits", 1e6), ("backscatter", 1), ("graphics", 1), ("duration", 1.5), ("framesPerSecond", 30));
+    public string What => "Bombs and boxes that were placed in the app. Bombs can go off at different moments, and the boxes can't break. Imported buildings can";
+    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "fuelBits", "fingers", "soot", "sootBurns", "backscatter", "humidity", "dust", "slowSound", "graphics", "stepSafety", "duration", "framesPerSecond", "space", "seed", "breaks" };
+    public Dials Standard { get; } = new(("airCell", 0.25), ("fuelBits", 1e6), ("backscatter", 1), ("graphics", 1), ("breaks", 1), ("duration", 1.5), ("framesPerSecond", 30));
 
     /// <summary>How many cells there are below and above 0 in x and z, and how many up.</summary>
     (int LowX, int HighX, int Up, int LowZ, int HighZ) Size(Dials dials)
@@ -82,6 +82,7 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>
         bool[] drawn = new bool[wide * up * deep], walls = drawn;
         if (boxes.Length > 0)
             Parallel.For(0, drawn.Length, i => drawn[i] = boxes.Any(b => In(b, new Vec3((i % wide + 0.5) * cell, (i / wide % up + 0.5) * cell, (i / wide / up + 0.5) * cell) - zero)));
+        var breaking = dials.Breaks && dials.OnGraphics && shapes.Length > 0 ? new Breaking(air, zero) : null;
         if (shapes.Length > 0)
         {
             walls = [.. drawn];
@@ -89,15 +90,26 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>
             {
                 var model = (models ?? throw new ArgumentException($"{t.Name} is a model, and there are none"))(t.Model);
                 double turn = t.Turn * Math.PI / 180, cos = Math.Cos(turn), sin = Math.Sin(turn);
-                model.Mark(walls, wide, up, deep, cell, p =>
+                Vec3 Place(System.Numerics.Vector3 p)
                 {
                     double x = p.X * t.Wide / Math.Max(model.Size.X, 1e-6), z = p.Z * t.Deep / Math.Max(model.Size.Z, 1e-6);
                     return zero + new Vec3(t.X + cos * x - sin * z, t.Y + p.Y * t.High / Math.Max(model.Size.Y, 1e-6), t.Z + sin * x + cos * z);
-                }, n => Profile.Stops(t.Stuffs is { } own && n < own.Length && own[n] != "" ? own[n] : model.Parts[n].Stuff));
+                }
+                string StuffOf(int n) => t.Stuffs is { } own && n < own.Length && own[n] != "" ? own[n] : model.Parts[n].Stuff;
+                // A window only stops the air if it can break
+                if (breaking != null) breaking.Add(model, Place, StuffOf);
+                else model.Mark(walls, wide, up, deep, cell, Place, n => Profile.Stops(StuffOf(n)));
             }
         }
+        foreach (int n in breaking?.Cells ?? []) walls[n] = true;
         if (boxes.Length + shapes.Length > 0) air.Block(at => walls[CellOf(at)]);
+        breaking?.Stand(new WeakSpots(dials.Seed).Strength);
+        var shards = save == null ? null : breaking?.Cut(dials.Seed);
+
         var (points, tets) = boxes.Length > 0 ? air.Blocks(zero, drawn) : ([], []);
+
+        // The first frame says how everything is cut
+        Frame Look() { var cut = shards; shards = null; return new(air.Time, points, tets, air.Picture(zero), cut, breaking?.Moved()); }
 
         // Anything thinner than a cell would have holes
         bool In(Thing b, Vec3 at)
@@ -159,29 +171,46 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>
                 GoOff(now, gone);
                 gone += now.Length;
             }
-            frames.Tick(air.Time, () => new(air.Time, points, tets, air.Picture(zero)));
+            frames.Tick(air.Time, Look);
             double before = air.Time;
             air.Advance(dials.StepSafety, gone < bombs.Length ? Math.Min(bombs[gone].Delay, dials.Duration) : dials.Duration);
             foreach (var bits in flying) bits.Advance(air.Time - before);
+            breaking?.Advance();
         }
-        frames.Tick(air.Time, () => new(air.Time, points, tets, air.Picture(zero)));
+        frames.Tick(air.Time, Look);
 
+        breaking?.Pieces.Fetch();
         var (moving, heat) = air.Energy();
         return new(
             [
                 new("Burned", "%", 100 * air.Burned / kilos, Enough: 0.05),
                 new("Part of the heat that's light and rays", "%", 100 * air.Glowed / air.BurnedHeat, Enough: 0.1),
                 new("Fuel that got lost", "%", 100 * (1 - (air.FuelLeft() + air.Burned + flying.Sum(b => b.Mass + b.Gone)) / kilos), Settles: false),
+                .. Broken(),
                 new("Cells", "", many, Settles: false),
                 new("Steps", "", air.Steps, Settles: false),
             ],
-            thrown + air.BurnedHeat + air.Lifted + flying.Sum(b => b.Fell),
+            thrown + air.BurnedHeat + air.Lifted + flying.Sum(b => b.Fell) + (breaking?.Freed ?? 0),
             [("Movement", moving - moving0), ("Movement of the drops", flying.Sum(b => b.Moving + b.MovingGone)), ("Heat", heat - heat0), ("Light and rays", air.Glowed), ("Left the scene", air.Left)],
             [],
             [
-                "The boxes and models never move, never break and take no heat from the air. What's thinner than a cell is made as thick as one.",
+                breaking == null ? "The boxes and models never move, never break and take no heat from the air. What's thinner than a cell is made as thick as one."
+                    : "Walls break between pieces as large as a cell. The air pushes them, but what they take from it stays in the air, and pieces that fly don't stop any air.",
+                .. breaking?.Pieces.TooLarge.Count > 0 ? [$"The pieces are too large to follow the cracks in: {string.Join(", ", breaking.Pieces.TooLarge)}. Those take more energy to break than they really do."] : Array.Empty<string>(),
                 .. late && dials.SlowSound > 0 ? ["Sound wasn't slowed down, because there are bombs that go off later."] : Array.Empty<string>(),
                 .. !late && dials.SlowSound > 0 ? [$"Sound was slowed down {Dials.Text(Math.Round(air.Slower, 1))} times at the end. Heat that left the scene since then partly counts as still there."] : Array.Empty<string>(),
             ]);
+
+        IEnumerable<Number> Broken()
+        {
+            if (breaking == null) yield break;
+            var p = breaking.Pieces;
+            double went = p.Pushed + p.Fell, has = p.Moving + p.StretchedMore + p.Cracked + p.Faded;
+            yield return new("Pieces of wall", "", p.Count, Settles: false);
+            yield return new("Wall that's gone from its place", "%", 100.0 * breaking.Opened / p.Count, Settles: false);
+            yield return new("Energy of the cracks", "kJ", p.Cracked / 1000, Settles: false);
+            yield return new("Push of the air on the walls", "kJ", p.Pushed / 1000, Settles: false);
+            yield return new("Energy of the walls that got lost", "%", went > 0 ? 100 * (1 - has / went) : 0, Settles: false);
+        }
     }
 }

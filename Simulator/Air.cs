@@ -220,6 +220,24 @@ public sealed partial class Air
     /// <summary>If there's a wall at this place.</summary>
     public bool Blocked(Vec3 at) => fine != null ? fine.Blocked(at) : Walls != null && CellAt(at) is >= 0 and var i && i < count && Walls.Covered[i];
 
+    internal bool IsBlocked(int cell) => Covered(cell);
+
+    /// <summary>A wall isn't in these cells anymore. They get the same air as their neighbors, and it gives the energy (J) of that.</summary>
+    internal double Open(List<int> cells)
+    {
+        double energy = 0;
+        int[] stride = [1, Wide, Wide * High];
+        // What was deep in a wall gets its air from what opened next to it
+        while (cells.Count > 0)
+        {
+            var ready = cells.Where(i => Enumerable.Range(0, 6).Any(n => i / stride[n / 2] % size[n / 2] + n % 2 * 2 - 1 is var at && at >= 0 && at < size[n / 2] && !Covered(i + (n % 2 * 2 - 1) * stride[n / 2]))).ToList();
+            if (ready.Count == 0) break;
+            energy += OpenOnCard(ready);
+            cells = [.. cells.Except(ready)];
+        }
+        return energy;
+    }
+
     /// <summary>The cells in a wall as tetrahedra, to draw them: as few blocks as fit, and five in each.</summary>
     /// <param name="only">If it's given, only these cells.</param>
     public (float[] Points, int[] Tets) Blocks(Vec3 zero, bool[]? only = null)

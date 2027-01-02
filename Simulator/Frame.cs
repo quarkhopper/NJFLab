@@ -20,8 +20,20 @@ public sealed record Volume(Vec3 Low, double Cell, int Wide, int High, int Deep,
 /// the flow (half) after it. "NJF4" has the fog (half) after that, and "NJF5" always has the fog and then the dust (half).
 /// After all that come the ends of the scene (6 floats), if they're known.
 /// </summary>
-public sealed record Frame(double Time, float[] Points, int[] Tets, Volume? Fire = null)
+/// <param name="Shards">How buildings are cut, only with the first frame.</param>
+/// <param name="Moved">Where their pieces are now (Breaking.Moved).</param>
+public sealed record Frame(double Time, float[] Points, int[] Tets, Volume? Fire = null, Shards? Shards = null, float[]? Moved = null)
 {
+    /// <summary>Saves it, with what broke in files next to it: "shards.njs" once, and a ".njp" for each frame. The frame itself only gets its name
+    /// once all of it is there, because somebody may be watching.</summary>
+    public void SaveAll(string file)
+    {
+        Shards?.Save(Path.Combine(Path.GetDirectoryName(file)!, "shards.njs"));
+        if (Moved != null) File.WriteAllBytes(Path.ChangeExtension(file, ".njp"), System.Runtime.InteropServices.MemoryMarshal.AsBytes(Moved.AsSpan()).ToArray());
+        Save(file + ".part");
+        File.Move(file + ".part", file, overwrite: true);
+    }
+
     public void Save(string file)
     {
         using var to = new BinaryWriter(File.Create(file));

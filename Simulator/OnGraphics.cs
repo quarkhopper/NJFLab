@@ -38,6 +38,60 @@ public sealed partial class Air
         return [.. places.Select((_, n) => Enumerable.Range(8 * n, 8).Sum(k => around[k].Part * found[k]))];
     }
 
+    /// <summary>Everything that runs on the card.</summary>
+    public static string Programs() => string.Concat(new[] { "Air.hlsl", "Pieces.hlsl" }.Select(name => { using var file = typeof(Air).Assembly.GetManifestResourceStream(name)!; return new StreamReader(file).ReadToEnd(); }));
+
+    /// <summary>For walls that break, next to the air.</summary>
+    internal Graphics OwnCard()
+    {
+        if (changed) SendAir();
+        return card!.Graphics;
+    }
+    internal void Push(Pieces walls, Vec3 zero)
+    {
+        if (changed) SendAir();
+        walls.Blow(card!.Now[0], card.Now[1], slow, Cell, Wide, High, Deep, zero);
+    }
+
+    Graphics.List? asked, answers;
+    Graphics.List Ask(int[] cells)
+    {
+        if (changed) SendAir();
+        var c = card!;
+        if (asked == null || asked.Bytes < 4 * cells.Length)
+        {
+            asked?.Dispose();
+            answers?.Dispose();
+            int room = cells.Length + cells.Length / 4 + 64;
+            (asked, answers) = (c.Graphics.Make<int>(room), c.Graphics.Make<float>(5 * room));
+        }
+        var all = new int[asked.Bytes / 4];
+        cells.CopyTo(all, 0);
+        c.Graphics.Send<int>(asked, all);
+        c.Values.Places = cells.Length;
+        c.Graphics.Set(c.Values);
+        return asked;
+    }
+    float[] Answers()
+    {
+        var all = new float[answers!.Bytes / 4];
+        card!.Graphics.Fetch<float>(answers, all);
+        return all;
+    }
+
+    /// <summary>Cells that each have an open one next to them.</summary>
+    double OpenOnCard(List<int> cells)
+    {
+        var list = Ask([.. cells]);
+        var c = card!;
+        // First all of them get their air, and only then they count as open, so none gets it from another one that isn't ready
+        c.Graphics.Run("Fill", [c.Stirs, c.Stirs, c.Stirs, c.Covered, list], [.. c.Now, null, answers], (cells.Count + 63) / 64);
+        c.Graphics.Run("Free", [c.Stirs, c.Stirs, c.Stirs, c.Stirs, list], [null, null, null, null, null, c.Covered], (cells.Count + 63) / 64);
+        foreach (int i in cells) Walls!.Covered[i] = false;
+        ahead = true;
+        return Answers().Take(cells.Count).Sum(e => (double)e) * Room(0);
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     struct Values
     {
@@ -72,8 +126,7 @@ public sealed partial class Air
 
         public Card(Air air)
         {
-            using var file = typeof(Air).Assembly.GetManifestResourceStream("Air.hlsl")!;
-            Graphics = new(new StreamReader(file).ReadToEnd());
+            Graphics = new(Programs());
             (X, Y, Z) = ((air.Wide + 7) / 8, (air.High + 7) / 8, (air.Deep + 3) / 4);
             Groups = X * Y * Z;
             Lines = Math.Max(air.Wide * Math.Max(air.High, air.Deep), air.High * air.Deep);

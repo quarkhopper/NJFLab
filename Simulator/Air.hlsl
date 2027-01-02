@@ -242,6 +242,39 @@ void Measure(uint id : SV_DispatchThreadID)
     Pressures[id] = Slow * (G - 1) * (B[i].x - Moving(A[i]));
 }
 
+// A wall is gone from these cells, and they get the air of their open neighbors. Then Free opens them
+[numthreads(64, 1, 1)]
+void Fill(uint id : SV_DispatchThreadID)
+{
+    if (id >= (uint)Places) return;
+    int i = Cells[id];
+    int3 at = int3(i % Wide, i / Wide % High, i / (Wide * High));
+    float4 a = 0, b = 0;
+    float c = 0, count = 0;
+    for (int n = 0; n < 6; n++)
+    {
+        int side = n % 2 * 2 - 1;
+        int3 next = at + int3(n / 2 == 0, n / 2 == 1, n / 2 == 2) * side;
+        if (!Inside(next) || Covered[Index(next)] != 0) continue;
+        int o = Index(next);
+        a += ToA[o];
+        b += ToB[o];
+        c += ToC[o];
+        count++;
+    }
+    if (count == 0) return;
+    ToA[i] = a / count;
+    ToB[i] = b / count;
+    ToC[i] = c / count;
+    Pressures[id] = (b.x + b.w) / count;
+}
+RWStructuredBuffer<uint> Opens : register(u5);
+[numthreads(64, 1, 1)]
+void Free(uint id : SV_DispatchThreadID)
+{
+    if (id < (uint)Places) Opens[Cells[id]] = 0;
+}
+
 // Slower sound: takes a part of the heat out
 [numthreads(8, 8, 4)]
 void Divide(int3 at : SV_DispatchThreadID, uint3 group : SV_GroupID, uint n : SV_GroupIndex)

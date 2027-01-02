@@ -173,4 +173,64 @@ public class ModelTests
         Assert.InRange(around, -2, 0.2);
         Assert.True(Far(Profile.Glass).Front > 1);
     }
+
+    /// <summary>A building is cut in shards, and until it breaks that's exactly the model: as much surface in each part, in the same places.</summary>
+    [Theory, InlineData(0, 0.25), InlineData(25, 0.2)]
+    public void CuttingChangesNothing(double turn, double cell)
+    {
+        var m = Room(false);
+        int n = (int)(6 / cell);
+        var air = new Air(n, n, n, cell, [Edge.Still, Edge.Wall, Edge.Still], [Edge.Still, Edge.Still, Edge.Still], fuel: Fuel.Kerosene) { OnGraphics = true };
+        double cos = Math.Cos(turn * Math.PI / 180), sin = Math.Sin(turn * Math.PI / 180);
+        Vec3 zero = new(3, 0, 3);
+        Vec3 Place(Vector3 p) => zero + new Vec3(cos * p.X - sin * p.Z, 0.05 + p.Y, sin * p.X + cos * p.Z);
+        var breaking = new Breaking(air, zero);
+        breaking.Add(m, Place, part => m.Parts[part].Stuff);
+        var walls = breaking.Cells.ToHashSet();
+        air.Block(at => walls.Contains((int)(at.X / cell) + n * ((int)(at.Y / cell) + n * (int)(at.Z / cell))));
+        breaking.Stand(_ => 1);
+        var shards = breaking.Cut(1);
+        Assert.Equal(7 * shards.Pieces.Length / 3, breaking.Moved().Length);
+        foreach (var (_, part, surface, points, piece) in shards.Lists)
+        {
+            double area = 0;
+            for (int i = 0; i < surface; i += 3) area += Vector3.Cross(points[i + 1] - points[i], points[i + 2] - points[i]).Length() / 2;
+            Assert.Equal(2 * m.Parts[part].Area, area, 2e-3 * area); // from both sides
+            Assert.True(piece.Distinct().Count() > 5);
+            Assert.All(points.Take(surface), p =>
+            {
+                double x = cos * p.X + sin * p.Z, z = cos * p.Z - sin * p.X;
+                Assert.InRange(Math.Max(Math.Abs(x) - 1, Math.Max(Math.Abs(z) - 1.5, Math.Abs(p.Y - 0.55) - 0.5)), -1e-3, 1e-3);
+            });
+        }
+    }
+
+    /// <summary>A bomb in a closed brick room blows out the window first, and the fire follows. A weak one leaves the walls standing, and a strong one doesn't.</summary>
+    [Fact]
+    public void WindowsGoFirst()
+    {
+        var model = Room(false);
+        var dials = new PlacedScene().Standard.With("airCell", 0.25).With("duration", 0.15).With("fuelBits", 5000).With("framesPerSecond", 100);
+        // How much of the glass and of the walls has moved half a meter, and how far soot gets in front of the window
+        (double Glass, double Brick, double Soot) After(double fuel)
+        {
+            Frame? last = null;
+            Shards? cut = null;
+            new PlacedScene([new("bomb", "Bomb", Y: 1.5, Fuel: fuel), new("model", "House", Wide: 4, High: 3, Deep: 5, Model: "room")], _ => model).Run(dials, f => (last, cut) = (f, cut ?? f.Shards));
+            double[] gone = new double[2];
+            foreach (var (_, part, _, _, piece) in cut!.Lists)
+            {
+                int[] mine = [.. piece.Where(p => p >= 0).Distinct()];
+                gone[part] = mine.Count(p => Enumerable.Range(0, 3).Sum(a => Math.Pow(last!.Moved![7 * p + a] - cut.Pieces[3 * p + a], 2)) > 0.25) / (double)mine.Length;
+            }
+            var fire = last!.Fire!;
+            double far = Enumerable.Range(0, fire.Values.Length / 2).Where(i => (double)fire.Values[2 * i + 1] > 1e-3).Max(i => -(fire.Low.Z + (i / fire.Wide / fire.High + 0.5) * fire.Cell) - 2.5);
+            return (gone[1], gone[0], far);
+        }
+        var weak = After(0.3);
+        Assert.InRange(weak.Glass, 0.5, 1);
+        Assert.InRange(weak.Brick, 0, 0.4);
+        Assert.True(weak.Soot > 0.5);
+        Assert.True(After(5).Brick > weak.Brick);
+    }
 }
