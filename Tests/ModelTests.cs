@@ -200,18 +200,28 @@ public class ModelTests
         breaking.Stand(_ => 1);
         var shards = breaking.Cut(1);
         Assert.Equal(7 * shards.Pieces.Length / 3, breaking.Moved().Length);
+        // Nobody can look in to a loose piece: where its surface ends, there's a side. A piece can have faces of more than one part, that close each other off
+        List<((int, int, int, int), (int, int, int, int))> outer = [], inner = [];
+        foreach (var (_, _, surface, points, piece) in shards.Lists)
+        {
+            (int, int, int, int) Key(int i) => (piece[i] & ~Shards.Late, (int)MathF.Round(points[i].X * 2000), (int)MathF.Round(points[i].Y * 2000), (int)MathF.Round(points[i].Z * 2000));
+            for (int i = 0; i < points.Count; i++)
+            {
+                var (a, b) = (Key(i), Key(i % 3 == 2 ? i - 2 : i + 1));
+                (i < surface ? outer : inner).Add(a.CompareTo(b) < 0 ? (a, b) : (b, a));
+            }
+        }
+        var there = inner.ToHashSet();
+        // The surface is there from both sides, so where it ends a side of it is there twice, and else four times
+        var ends = outer.GroupBy(s => s).Where(s => s.Count() == 2).Select(s => s.Key).ToList();
+        Assert.True(ends.Count > 100);
+        Assert.InRange(ends.Count(s => !there.Contains(s)), 0, ends.Count / 200);
         foreach (var (_, part, surface, points, piece) in shards.Lists)
         {
             double area = 0;
             for (int i = 0; i < surface; i += 3) area += Vector3.Cross(points[i + 1] - points[i], points[i + 2] - points[i]).Length() / 2;
             Assert.Equal(2 * m.Parts[part].Area, area, 2e-3 * area); // from both sides
             Assert.True(piece.Distinct().Count() > 5);
-            // Loose pieces are closed all around: each side of a triangle inside has another one against it
-            (int, int, int, int) Key(int i) => (piece[i], (int)MathF.Round(points[i].X * 2000), (int)MathF.Round(points[i].Y * 2000), (int)MathF.Round(points[i].Z * 2000));
-            var sides = Enumerable.Range(0, points.Count()).Select(i => (Key(i), Key(i % 3 == 2 ? i - 2 : i + 1))).ToList();
-            var there = sides.ToHashSet();
-            Assert.True(points.Count() > surface);
-            Assert.InRange(sides.Skip(surface).Count(s => s.Item1 != s.Item2 && !there.Contains((s.Item2, s.Item1))), 0, sides.Count / 500);
             Assert.All(points.Take(surface), p =>
             {
                 double x = cos * p.X + sin * p.Z, z = cos * p.Z - sin * p.X;

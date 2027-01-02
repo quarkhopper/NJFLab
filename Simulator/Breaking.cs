@@ -11,6 +11,10 @@ namespace NJFLab.Simulator;
 /// </summary>
 public sealed record Shards(int First, float[] Pieces, List<(int Model, int Part, int Surface, List<Vector3> Points, List<int> Piece)> Lists)
 {
+    /// <summary>Added to the number of a piece, for what only shows once it's far from its place. Cornices and window frames aren't solid in a model, and as long as they sit
+    /// on a building that only cracks, what fills them would stick out in places.</summary>
+    public const int Late = 1 << 30;
+
     public void Save(string file)
     {
         using var to = new BinaryWriter(File.Create(file));
@@ -51,9 +55,11 @@ public sealed class Breaking
     bool changed = true;
 
     // The picture. What each piece has of the surface, and which pieces are new since the last shards
-    sealed record Face(int Model, int Part, Vector3 Normal, List<(Vector3 At, bool Cut)> Shape);
+    // Wide is how wide the triangle of the model was that it's from (m)
+    sealed record Face(int Model, int Part, Vector3 Normal, float Wide, List<(Vector3 At, bool Cut)> Shape);
     Dictionary<int, List<Face>>? faces;
     bool[] outside = [];
+    int whole; // how many pieces there were before anything split
     Vector3 back;
     int told;
     double looked;
@@ -297,6 +303,7 @@ public sealed class Breaking
             list.Add((at, w.Piece));
         }
         outside = Outside();
+        whole = pieces.Count;
         faces = Enumerable.Range(0, pieces.Count).ToDictionary(p => p, _ => new List<Face>());
         float one = (float)cell;
         back = new((float)zero.X, (float)zero.Y, (float)zero.Z);
@@ -322,10 +329,12 @@ public sealed class Breaking
             foreach (var (piece, face) in done.SelectMany(x => x)) if (piece >= 0) faces[piece].Add(face);
             // Only now, because the other faces of a piece say how thick it is
             var skins = new Skin[done.Length];
+            var shared = new HashSet<Side>[pieces.Count];
+            Parallel.For(0, pieces.Count, p => shared[p] = Shared(faces[p]));
             Parallel.For(0, done.Length, t =>
             {
                 skins[t] = new();
-                foreach (var (piece, face) in done[t]) Thicken(face, piece, skins[t]);
+                foreach (var (piece, face) in done[t]) Thicken(face, piece, skins[t], piece < 0 ? null : shared[piece]);
             });
             for (int part = 0; part < model.Parts.Length; part++)
             {
@@ -350,6 +359,7 @@ public sealed class Breaking
         {
             Vector3 normal = Vector3.Cross(face[1] - face[0], face[2] - face[0]);
             if (normal.LengthSquared() < 1e-14f) return;
+            float wide = normal.Length() / Math.Max(Vector3.Distance(face[0], face[1]), Math.Max(Vector3.Distance(face[1], face[2]), Vector3.Distance(face[2], face[0])));
             normal = Vector3.Normalize(normal);
             Vector3 low = Vector3.Min(face[0], Vector3.Min(face[1], face[2])), high = Vector3.Max(face[0], Vector3.Max(face[1], face[2]));
             bool any = false;
@@ -365,14 +375,14 @@ public sealed class Breaking
                 }
                 if (shard.Count < 3) continue;
                 any = true;
-                found.Add((p, new(model, part, normal, shard)));
+                found.Add((p, new(model, part, normal, wide, shard)));
             }
             if (any) return;
             // Small things that stick out go along with what's closest, and what's far from everything stays
             Vector3 middle = (face[0] + face[1] + face[2]) / 3;
             int closest = Near(middle, middle, 4).OrderBy(o => Vector3.DistanceSquared(o.At, middle)).Select(o => o.Piece).FirstOrDefault(-1);
             List<(Vector3, bool)> all = [.. face.Select(f => (f, false))];
-            found.Add((closest, new(model, part, normal, all)));
+            found.Add((closest, new(model, part, normal, wide, all)));
         }
     }
 
@@ -388,10 +398,11 @@ public sealed class Breaking
         for (int p = first; p < told; p++)
         {
             if (pieces.Split(p)) continue;
+            var shared = Shared(faces[p]);
             foreach (var f in faces[p])
             {
                 if (!made.TryGetValue((f.Model, f.Part), out var to)) made[(f.Model, f.Part)] = to = new();
-                Thicken(f, p, to);
+                Thicken(f, p, to, shared);
             }
         }
         return new(first, Places(first), [.. made.Select(m => Skin.Join(m.Key.Item1, m.Key.Item2, [m.Value]))]);
@@ -444,16 +455,37 @@ public sealed class Breaking
         return i < 0 || j < 0 || k < 0 || i >= size[0] || j >= size[1] || k >= size[2] || outside[i + stride[1] * j + stride[2] * k];
     }
 
+    // Two places on a surface, in either order, to half a millimeter
+    readonly record struct Side((int, int, int) A, (int, int, int) B)
+    {
+        static (int, int, int) Spot(Vector3 p) => ((int)MathF.Round(p.X * 2000), (int)MathF.Round(p.Y * 2000), (int)MathF.Round(p.Z * 2000));
+        public static Side Of(Vector3 a, Vector3 b) { var (p, q) = (Spot(a), Spot(b)); return p.CompareTo(q) < 0 ? new(p, q) : new(q, p); }
+    }
+
+    /// <summary>The sides where two faces of a piece meet. Nobody can look in there, and for a model with many triangles that's nearly all of them.</summary>
+    static HashSet<Side> Shared(List<Face> faces)
+    {
+        HashSet<Side> once = [], twice = [];
+        foreach (var f in faces)
+            for (int n = 0; n < f.Shape.Count; n++)
+            {
+                var side = Side.Of(f.Shape[n].At, f.Shape[(n + 1) % f.Shape.Count].At);
+                if (!f.Shape[n].Cut && !once.Add(side)) twice.Add(side);
+            }
+        return twice;
+    }
+
     // The model is only a surface. A broken wall shows how thick it is, to the inside
-    void Thicken(Face face, int p, Skin to)
+    void Thicken(Face face, int p, Skin to, HashSet<Side>? shared)
     {
         var (shape, normal) = (face.Shape, face.Normal);
         float thick = p < 0 ? 0 : (float)pieces.Thick(p), one = (float)cell;
         List<Vector3> shard = [.. shape.Select(c => c.At)];
+        int inside = p;
         void Triangle(List<Vector3> points, List<int> piece, Vector3 a, Vector3 b, Vector3 c)
         {
             points.Add(a - back); points.Add(b - back); points.Add(c - back);
-            for (int n = 0; n < 3; n++) piece.Add(p);
+            for (int n = 0; n < 3; n++) piece.Add(points == to.Inside ? inside : p);
         }
         // From both sides, because not every model has its outside on the outside
         for (int n = 2; n < shard.Count; n++) { Triangle(to.Surface, to.SurfaceOf, shard[0], shard[n - 1], shard[n]); Triangle(to.Surface, to.SurfaceOf, shard[0], shard[n], shard[n - 1]); }
@@ -462,9 +494,11 @@ public sealed class Breaking
         bool front = Open(middle + normal * (1.2f * one)), behind = Open(middle - normal * (1.2f * one));
         if (thick == 0) return;
         // The inside is where there's no open air. For what has air on both sides, like a cornice, and for small things on a wall, the model says which side it is
-        bool wall = front != behind && shape.Any(c => c.Cut);
+        // What's narrower than a wall is thick isn't a wall, but something like a windowsill
+        bool wall = front != behind && shape.Any(c => c.Cut) && face.Wide > 1.5f * thick;
         if (wall && behind) { shard.Reverse(); normal = -normal; }
-        // What has its own thickness in the model, like a window frame, is filled up to halfway to the face across from it. Otherwise a wall is as thick as its
+        if (!wall && p < whole) inside |= Shards.Late;
+        // What has its own thickness in the model, like a window frame, is filled up to halfway to the next face in there, or it would stick out. Otherwise a wall is as thick as its
         // material, and the rest as thick as fits its size
         float across = Across(normal, faces!.GetValueOrDefault(p) ?? [], middle, 1.5f * one);
         Vector3 deep = normal * -(across > 0 ? across / 2 : wall ? thick : Math.Min(thick, 0.5f * MathF.Sqrt(Area(shard))));
@@ -473,6 +507,7 @@ public sealed class Breaking
         {
             // All around, also where the model itself ends, like next to a window. Or you look right through it
             Vector3 a = shard[n], b = shard[(n + 1) % shard.Count];
+            if (shared != null && shared.Contains(Side.Of(a, b))) continue;
             Triangle(to.Inside, to.InsideOf, a, a + deep, b);
             Triangle(to.Inside, to.InsideOf, b, a + deep, b + deep);
         }
@@ -485,23 +520,24 @@ public sealed class Breaking
         return all.Length();
     }
 
-    /// <summary>How far it is (m), against the normal, to another face of the same piece that runs about the same way, or 0 if there's none.</summary>
+    /// <summary>How far it is (m), against the normal, to the next face of the same piece, or 0 if there's none.</summary>
     static float Across(Vector3 normal, List<Face> others, Vector3 middle, float most)
     {
         float closest = 0;
         foreach (var o in others)
         {
             float same = Vector3.Dot(normal, o.Normal);
-            if (Math.Abs(same) < 0.5f) continue;
+            if (Math.Abs(same) < 0.1f) continue;
             float far = Vector3.Dot(middle - o.Shape[0].At, o.Normal) / same;
             if (far < 0.002f || far > most || closest != 0 && far >= closest) continue;
-            // It doesn't have to be right across, because cuts run at any angle
+            // It doesn't have to be right across, because cuts run at any angle. For a steep one it does, or everything would be thin near a corner
+            float beside = Math.Abs(same) > 0.5f ? far : 0;
             Vector3 at = middle - normal * far;
             bool inside = true;
             for (int n = 0; n < o.Shape.Count && inside; n++)
             {
                 Vector3 a = o.Shape[n].At, along = o.Shape[(n + 1) % o.Shape.Count].At - a;
-                if (along.LengthSquared() > 1e-10f) inside = Vector3.Dot(Vector3.Cross(o.Normal, Vector3.Normalize(along)), at - a) > -far;
+                if (along.LengthSquared() > 1e-10f) inside = Vector3.Dot(Vector3.Cross(o.Normal, Vector3.Normalize(along)), at - a) >= -beside;
             }
             if (inside) closest = far;
         }

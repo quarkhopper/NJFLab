@@ -7,8 +7,9 @@ namespace NJFLab.Viewer
     /// <summary>Imported buildings that can break, cut in shards that each go along with a piece of wall. Breaking.cs in the simulator says what's in the file.</summary>
     public sealed class Shards
     {
-        sealed class Part { public int model, part, surface; public Vector3[] points, normals, at, facing; public int[] piece; public Vector2[] scorch; public Mesh mesh; public GameObject shown; }
+        sealed class Part { public int model, part, surface; public Vector3[] points, normals, at, facing; public int[] piece; public bool[] late; public Vector2[] scorch; public Mesh mesh; public GameObject shown; }
 
+        const int Late = 1 << 30; // the same as in Breaking.cs
         readonly List<Vector3> was = new();
         readonly List<Part> lists = new();
         readonly string folder;
@@ -46,6 +47,8 @@ namespace NJFLab.Viewer
                 l.surface = from.ReadInt32();
                 (l.points, l.normals, l.at, l.facing, l.piece) = (new Vector3[count], new Vector3[count], new Vector3[count], new Vector3[count], new int[count]);
                 for (int i = 0; i < count; i++) (l.points[i], l.piece[i]) = (Three(), from.ReadInt32());
+                l.late = new bool[count];
+                for (int i = l.surface; i < count; i++) if (l.piece[i] >= Late) (l.late[i], l.piece[i]) = (true, l.piece[i] - Late);
                 for (int i = 0; i < count; i += 3) l.normals[i] = l.normals[i + 1] = l.normals[i + 2] = Vector3.Cross(l.points[i + 1] - l.points[i], l.points[i + 2] - l.points[i]).normalized;
             }
         }
@@ -88,12 +91,14 @@ namespace NJFLab.Viewer
             var places = new Vector3[count];
             var gone = new bool[count];  // it split, and its bits are pieces of their own
             var whole = new bool[count]; // it's still where it was, so nobody sees how thick the wall is
+            var near = new bool[count];  // it moved, but it's still about there
             for (int p = 0; p < count; p++)
             {
                 places[p] = new Vector3(moved[7 * p], moved[7 * p + 1], moved[7 * p + 2]);
                 turns[p] = new Quaternion(moved[7 * p + 3], moved[7 * p + 4], moved[7 * p + 5], moved[7 * p + 6]);
                 gone[p] = turns[p].x == 0 && turns[p].y == 0 && turns[p].z == 0 && turns[p].w == 0;
                 whole[p] = (places[p] - was[p]).sqrMagnitude < 1e-4f && Mathf.Abs(turns[p].w) > 0.9998f;
+                near[p] = (places[p] - was[p]).sqrMagnitude < 0.09f;
             }
             foreach (var l in lists)
             {
@@ -107,7 +112,7 @@ namespace NJFLab.Viewer
                         int p = l.piece[i];
                         bool stays = p < 0;
                         if (!stays && gone[p]) { l.at[i] = Vector3.zero; continue; }
-                        l.at[i] = i >= l.surface && (stays || whole[p]) ? Vector3.zero : stays ? l.points[i] : places[p] + turns[p] * (l.points[i] - was[p]);
+                        l.at[i] = i >= l.surface && (stays || whole[p] || l.late[i] && near[p]) ? Vector3.zero : stays ? l.points[i] : places[p] + turns[p] * (l.points[i] - was[p]);
                         l.facing[i] = stays ? l.normals[i] : turns[p] * l.normals[i];
                     }
                 });
