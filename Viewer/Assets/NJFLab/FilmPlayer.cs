@@ -181,8 +181,7 @@ namespace NJFLab.Viewer
             fire.SetVector("_Size", cells * frame.Cell);
             var trails = shell != null && shellAt == n && drawn != cloud && shell.Moved != null ? shell.Trails : null;
             fire.SetVector("_GritLow", frame.Low);
-            fire.SetVector("_GritNow", trails != null ? shell.TrailsNow.Shows : Vector4.zero);
-            fire.SetVector("_GritNumbers", trails != null ? shell.TrailsNow.Numbers : Vector4.zero);
+            fire.SetVector("_GritNow", trails != null ? new Vector4(shell.TrailClock, 1, 0, 0) : Vector4.zero);
             if (trails != null)
             {
                 for (int t = 0; t < trails.Length; t++) fire.SetTexture("_Trail" + t, trails[t]);

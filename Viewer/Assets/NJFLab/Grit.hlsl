@@ -1,27 +1,6 @@
 // Grit: small variations with contrast in fire, smoke, dust and fog. They're made up, and only change the picture. They belong to the
 // air itself and not to the screen, so the wind carries, turns and stretches them.
 
-// Where this bit of air is in the grit of each trail of Shell.cs, how much it got squeezed since that one started, and how much it shows
-struct Place { float3 at[4]; float4 squeezed, show; };
-
-Place PlaceOf(float3 uv, float3 moved)
-{
-    uv += moved / _Size.xyz;
-    float3 here = _GritLow.xyz + uv * _Size.xyz;
-    float4 trail[4] = { _Trail0.SampleLevel(sampler_linear_clamp, uv, 0), _Trail1.SampleLevel(sampler_linear_clamp, uv, 0),
-        _Trail2.SampleLevel(sampler_linear_clamp, uv, 0), _Trail3.SampleLevel(sampler_linear_clamp, uv, 0) };
-    Place place;
-    for (int n = 0; n < 4; n++) place.at[n] = here + trail[n].xyz + 31.7 * _GritNumbers[n] + 17.3 * n; // each starts with other grit
-    place.squeezed = max(float4(trail[0].w, trail[1].w, trail[2].w, trail[3].w), 1);
-    // Grains that are pulled out far look like hair, so those fade. Where the slow ones do, the quick ones take over
-    float4 show = _GritNow * (1 - smoothstep(1.15, 1.8, place.squeezed));
-    float slow = dot(show.xy, show.xy) / dot(_GritNow.xy, _GritNow.xy);
-    show.xy /= length(_GritNow.xy);
-    show.zw *= sqrt(1 - slow) / length(_GritNow.zw);
-    place.show = show;
-    return place;
-}
-
 // Random numbers around 0, that are smooth over this many meters. What's finer than what can be drawn fades to 0, or it would flicker
 float Dice(float3 at, float meters, float fine)
 {
@@ -31,6 +10,37 @@ float Dice(float3 at, float meters, float fine)
     float3 whole = floor(at), part = at - whole;
     part = lerp(part * part * (3 - 2 * part), part, saturate(blur));
     return _Dice.SampleLevel(sampler_trilinear_repeat, (whole + part + 0.5) / Wide, blur).r;
+}
+
+// Where this bit of air is in the grit of each trail of Shell.cs, how much it got squeezed since that one started, and how much it shows
+#define TRAILS 8
+struct Place { float3 at[TRAILS]; float squeezed[TRAILS], show[TRAILS]; };
+
+#define TRAIL(n) _Trail##n.SampleLevel(sampler_linear_clamp, uv, 0)
+Place PlaceOf(float3 uv, float3 moved)
+{
+    uv += moved / _Size.xyz;
+    float3 here = _GritLow.xyz + uv * _Size.xyz;
+    float4 trail[TRAILS] = { TRAIL(0), TRAIL(1), TRAIL(2), TRAIL(3), TRAIL(4), TRAIL(5), TRAIL(6), TRAIL(7) };
+    Place place;
+    float all = 0, whole = 0;
+    for (int n = 0; n < TRAILS; n++)
+    {
+        float clock = _GritNow.x + n / 8.0, number = floor(clock), age = clock - number;
+        place.at[n] = here + trail[n].xyz + 31.7 * number + 17.3 * n; // each starts with other grit
+        place.squeezed[n] = max(trail[n].w, 1);
+        // Fades in, and out again before it ends. Some patches like one trail more and others another, so they don't all change at once
+        float show = smoothstep(0, 0.2, age) * smoothstep(1, 0.5, age) * exp(Dice(place.at[n], 5, 0));
+        whole += show * show;
+        float torn = (place.squeezed[n] - 1) / 0.4; // pulled out far it looks like hair
+        show *= exp(-torn * torn);
+        all += show * show;
+        place.show[n] = show;
+    }
+    // As strong as ever while there's one that's fit to see, and gone where all of them are torn
+    float strong = smoothstep(0, 0.1, sqrt(all / max(whole, 1e-6))) / sqrt(max(all, 1e-9));
+    for (int k = 0; k < TRAILS; k++) place.show[k] *= strong;
+    return place;
 }
 
 // Turned, so the rows of the numbers don't line up between sizes
@@ -53,9 +63,9 @@ float Rough(float3 at, float size, float fine)
 float Grit(Place place, int kind, float fine)
 {
     float size = _GritSize[kind], patches = _GritPatches[kind], rough = 0, wide = 0;
-    for (int n = 0; n < 4; n++)
+    for (int n = 0; n < TRAILS; n++)
     {
-        if (place.show[n] < 0.01) continue;
+        if (place.show[n] < 0.02) continue;
         rough += place.show[n] * Rough(place.at[n], size, fine * place.squeezed[n]);
         if (patches > 0) wide += place.show[n] * Dice(place.at[n], size * 7, fine);
     }

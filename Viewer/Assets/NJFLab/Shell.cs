@@ -45,30 +45,30 @@ namespace NJFLab.Viewer
         }
 
         /// <summary>
-        /// Where the air came from, so grit goes along with it. A trail that gets too old is pulled in to threads, so there are always two.
-        /// While one starts again the other one shows, and the grit turns in to other grit. Done fast, that makes calm dust look alive. So
-        /// there are two slow ones (0 and 1), and two quick ones for where the wind tears at it.
+        /// Where the air came from, so grit goes along with it. A trail that gets old is pulled in to threads, so there are eight that start
+        /// one after the other. Grit.hlsl lets each place use the ones that are stretched least there, so old grit fades where it's torn
+        /// and not everywhere at once.
         /// </summary>
-        readonly RenderTexture[] trails = new RenderTexture[4];
-        readonly Vector4[] trail = new Vector4[4];
-        static readonly double[] Lasts = { 4, 4, 0.7, 0.7 }; // s
+        readonly RenderTexture[] trails = new RenderTexture[8];
+        readonly int[] trail = new int[8];
+        const float Lasts = 6; // s
         /// <summary>All trails. Null without grit.</summary>
         public Texture[] Trails => grit && trails[0] != null ? trails : null;
         /// <summary>Where the shell moved the fire from.</summary>
         public Texture Moved => off;
-        /// <summary>How much each trail shows, and its number.</summary>
-        public (Vector4 Shows, Vector4 Numbers) TrailsNow => (new(trail[0].x, trail[1].x, trail[2].x, trail[3].x), new(trail[0].y, trail[1].y, trail[2].y, trail[3].y));
+        /// <summary>How many times the first trail started again, with its age as the part behind the point. Each next one is an eighth further.</summary>
+        public float TrailClock { get; private set; }
 
         void Trace(FrameFile frame, Action<int, RenderTexture, RenderTexture> run)
         {
+            TrailClock = (float)frame.Time / Lasts;
             for (int n = 0; n < trails.Length && grit; n++)
             {
-                double clock = frame.Time / Lasts[n] + n % 2 / 2.0;
-                float number = (float)Math.Floor(clock);
+                int number = Mathf.FloorToInt(TrailClock + n / 8f);
                 var to = Make(frame.Wide, frame.High, frame.Deep, GraphicsFormat.R16G16B16A16_SFloat);
-                if (trails[n] != null && trail[n].y == number) run(n, trails[n], to);
+                if (trails[n] != null && trail[n] == number) run(n, trails[n], to);
                 Drop(ref trails[n]);
-                (trails[n], trail[n]) = (to, new Vector4(1 - Math.Abs(2 * (float)(clock - number) - 1), number));
+                (trails[n], trail[n]) = (to, number);
             }
         }
 

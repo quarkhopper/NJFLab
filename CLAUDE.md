@@ -229,6 +229,7 @@ Dan's plans for when the steps above work and are dialed in, in this order:
 - **The next stage of the app: built** (the editor, see [The app](#the-app)). Still missing of what Dan asked: bombs that go off later than others, and objects that can break or have a material
 - **An installer** (Dan, 2027-01-01), after the editor: desktop shortcut, Start menu, uninstaller and an icon. First the app has to work outside of this folder: now it looks for `NJFLab.slnx` and keeps everything in `Runs/`, and the simulator needs .NET
 - **The camera as an object in the Scene tab** (Dan, 2027-01-01), that you drag and aim like a bomb. With a free view next to it to look around, where the right mouse button and W, A, S and D fly you through the scene, and a button to look through the film camera. Moving the camera during the film (a dolly) comes later
+- **Light sources in the scene** (Dan, 2027-01-01, for later): lamps that you place like bombs and boxes, and that light up smoke, dust and walls too
 - **A toolbox for post-processing** (Dan, 2027-01-01, for later): effects on the finished picture, in a place of their own in the app. Dust needs some of it. The first one is built, see [Grit](#grit). Which other effects isn't decided yet. The rules under [Effects in the renderer](#effects-in-the-renderer) go for these too
 - **An agent in the app** (Dan's idea, 2027-01-01, not decided): ask for things in words, like keeping the whole cloud in the picture. The API can already do most of what a user can. What it can't do is answer questions about an explosion, like how high the cloud gets, when, and if that's in the picture. Suggested order: those questions first, then an MCP server on top of the API so any agent can use it, and a chat in the window last. Dan sees that as an agent window you can open, that's only available with your own key in the settings or a back end that's set up. The key never goes in a project, a log or the repo. It can only do what the API can, and change no files outside of the app (Dan): so no shell and no file tools, and a list of its own of what's allowed. Not `export` as it is now, because that overwrites any file it's given, and not `click` or `quit`
 - **Materials that are guessed from a mesh** (Dan, 2027-01-01): a part of the agent looks at the names, textures, shapes and thickness of the parts of an imported model, and suggests a material for each. It shows its guesses before anything is simulated, so they can be corrected
@@ -303,8 +304,16 @@ Dan missed a flash in the first moments. The light for it was there already: aft
 ### Grit
 Small variations with contrast in dust, smoke, fire and fog (Dan, 2027-01-01), each with a strength, a size and patches (`gritDust` and so on in `Look`, `-gritDust 1 -gritDustSize 0.8 -gritDustPatches 0.5` of `FilmMaker`). It's made up, only changes the picture, and is off at 0. `Grit.hlsl` draws it, and it needs frames with the wind in them.
 - It belongs to the air and not to the screen. `Trace` in `Shell.compute` keeps for each place where the air there came from, and that says which grain it is. So the wind carries and turns the grains.
-- There are always two trails, because one that gets old is pulled in to threads: one starts again while the other shows. Grains that get pulled out far fade away, or it looks like dog hair (Dan).
-- **Grit that keeps turning in to other grit looks alive** (Dan), and a still doesn't show that. With one pair of 0.35 s the calm dust pulsed. Now a slow pair lasts 4 s, and a quick pair of 0.7 s only fills in where the wind tears the slow one apart. In the calm dust ring that takes away about 40% of the extra change from frame to frame, with as much texture (13 frames of the dust ring). So compare neighboring frames too, and not only stills.
+- **Grit that keeps turning in to other grit looks alive** (Dan), and a still doesn't show that. With one pair of trails of 0.35 s calm dust pulsed, and with a slow and a quick pair the stem still did, because everything swapped on the same clock.
+- Now eight trails of 6 s start one after the other. Each place leans to the ones that are stretched least there, and patches like one trail more than another, so old grit fades where it's torn and never everywhere at once. The strength stays the same as long as one of them is fit to see. Without that fade it looks like dog hair (Dan).
+- Measure it on frames in a row: follow each block of 24 pixels to where it fits best 3 frames later, and see what's gone, and how much the texture wobbles. Frames 70 to 82 of the dust ring:
+
+  | Grit | Gone in the ring | Gone in the stem | Wobble in the stem |
+  |---|---|---|---|
+  | None | 14% | 25% | 0.016 |
+  | One pair, 0.35 s | 45% | 56% | 0.067 |
+  | A slow and a quick pair | 30% | 49% | 0.071 |
+  | Eight of 6 s | 23% | 45% | 0.022 |
 - What's smaller than a pixel or a step through the smoke fades too, or it would flicker.
 - Clumps have a limit. Without it they looked like cut-out flakes, and smoke got bright worms from the light on them.
 - The dust ring has dust 1.1, smoke 0.5 and fire 0.8. The film took 158 s to draw.
