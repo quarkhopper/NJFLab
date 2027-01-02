@@ -74,7 +74,7 @@ namespace NJFLab.Viewer
             (PlayerSettings.runInBackground, PlayerSettings.resizableWindow, PlayerSettings.fullScreenMode) = (true, true, FullScreenMode.Windowed);
             (PlayerSettings.defaultScreenWidth, PlayerSettings.defaultScreenHeight) = (1600, 900);
             PlayerSettings.SplashScreen.show = false;
-            PlayerSettings.bundleVersion = "0.1.0";
+            PlayerSettings.bundleVersion = "0.1.1";
             var icon = AssetDatabase.LoadAssetAtPath<Texture2D>(FilmMaker.Home + "Icon.png");
             var to = UnityEditor.Build.NamedBuildTarget.Standalone;
             PlayerSettings.SetIcons(to, PlayerSettings.GetIconSizes(to, IconKind.Any).Select(_ => icon).ToArray(), IconKind.Any);

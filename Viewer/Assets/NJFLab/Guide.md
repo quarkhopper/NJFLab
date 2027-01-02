@@ -57,5 +57,6 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs,
 - **Space** plays and pauses, and the **left and right arrows** go one frame back or forward. While a film is being made, most of the window is off. Press **Stop** if you want to change something.
 - The explosion plays slowly the first time, because every frame has to be drawn.
 - **File > Project details** is where you change the name of a project, keep notes, or make a copy to try something else.
+- Only one Porkshop can be open. If you start it again, you get the window that's already there.
 - Your project saves automatically, and so does each finished film. Export only puts a copy somewhere else.
 - **File > Save still** saves the moment you're looking at as a picture, as large as the film. **File > Show in folder** opens the folder where it is.

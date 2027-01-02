@@ -213,6 +213,8 @@ From this folder. Ladder pages go in `Runs/` (not in git), the kept numbers in `
 - It installs for one user, in `%LOCALAPPDATA%\Programs\Porkshop`, without administrator rights. It only ever deletes files that it put there itself.
 - Installed, projects are in `Documents\Porkshop` instead of `Runs`. The app knows by looking for `NJFLab.slnx`.
 - The simulator brings its own .NET, in `Simulator\dotnet` (`AppHostRelativeDotNet`).
+- Only one Porkshop can be open (`OnlyOne.cs`), also if it's in two folders. So close the installed one before starting the one from `Viewer/Build`.
+- A new installer gets a new number, in `Setup.cs` and `AppMaker.cs`.
 - The publisher is Laceranima. It isn't signed, so Windows warns when somebody runs it.
 - The letters in the window are made while building (`Letters` in `AppMaker.cs`). When Unity made them at the start, 3 of 16 starts had no text at all, and after that none of 24.
 
