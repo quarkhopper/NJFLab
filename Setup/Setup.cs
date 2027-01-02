@@ -21,7 +21,7 @@ using Microsoft.Win32;
 
 static class Setup
 {
-    public const string Version = "0.1.1";
+    public const string Version = "0.1.2";
     const string Name = "Porkshop", Program = "NJFLab.exe", Remover = "Uninstall.exe", ListFile = "installed-files.txt";
     const string Key = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Porkshop";
 
