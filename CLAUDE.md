@@ -240,6 +240,8 @@ Dan's plans for when the steps above work and are dialed in, in this order:
   - It needs what isn't there yet: edges that hold a temperature, pressure or flow, heat that goes between air and walls, and small eddies everywhere instead of only near the fire
   - Settling takes minutes and not seconds. With a step that follows the speed of sound that's millions of steps, so it needs the first one of the [optimizations](#optimizations)
 - Real time: the optimizations, each with its own switch and strength. See [Optimizations](#optimizations)
+- **Locked and unlocked dials in real time** (Dan, 2027-01-01): each dial can be locked, and the ones that aren't get adjusted by themselves to keep the frame rate. Each needs a lowest and highest value, and changes slowly, so it doesn't show. Cell size can't simply change halfway, so that one is chosen when an explosion starts
+- **A module for games** (Dan's idea, 2027-01-01), once it runs in real time. Unity first, because the viewer is already there. So keep the simulation free of the app, and let the game say what's blocked and get back the pressure, heat and wind
 - Export videos. Both the app and `FilmMaker` make an mp4 with what's in Windows, so ffmpeg is only needed for other formats
 - For fun: import parts of VRChat avatars as models in a scene, and put textures on objects
 
