@@ -307,12 +307,17 @@ public sealed class Breaking
             var (model, place, stuffOf, _, _, _) = models[m];
             int m0 = m;
             Vector3[] at = [.. model.Points.Select(p => { var q = place(p); return new Vector3((float)q.X, (float)q.Y, (float)q.Z); })];
+            // Some models have their outside on the inside. Then the room in a part comes out below zero
+            var room = new double[model.Parts.Length];
+            for (int t = 0; t < model.Of.Length; t++)
+                room[model.Of[t]] += Vector3.Dot(at[model.Corners[3 * t]] - at[0], Vector3.Cross(at[model.Corners[3 * t + 1]] - at[0], at[model.Corners[3 * t + 2]] - at[0]));
             var done = new List<(int Piece, Face Face)>[model.Of.Length];
             Parallel.For(0, model.Of.Length, t =>
             {
                 done[t] = [];
                 if (stuffOf(model.Of[t]) == Stuff.LeftOut) return;
-                Shatter([at[model.Corners[3 * t]], at[model.Corners[3 * t + 1]], at[model.Corners[3 * t + 2]]], m0, model.Of[t], done[t]);
+                int over = room[model.Of[t]] < 0 ? 1 : 0;
+                Shatter([at[model.Corners[3 * t]], at[model.Corners[3 * t + 1 + over]], at[model.Corners[3 * t + 2 - over]]], m0, model.Of[t], done[t]);
             });
             foreach (var (piece, face) in done.SelectMany(x => x)) if (piece >= 0) faces[piece].Add(face);
             // Only now, because the other faces of a piece say how thick it is
@@ -455,27 +460,14 @@ public sealed class Breaking
         Vector3 middle = default;
         foreach (var c in shard) middle += c / shard.Count;
         bool front = Open(middle + normal * (1.2f * one)), behind = Open(middle - normal * (1.2f * one));
-        // Only where it broke, because small things on a wall are only their own surface
-        if (thick < 0.02f || !shape.Any(c => c.Cut)) return;
-        Vector3 deep;
-        if (front == behind)
-        {
-            // What's open on both sides, like a cornice, has its own thickness in the model. So it's filled up to halfway to the face across from it. Without
-            // one it's a bare sheet
-            float across = Across(face, faces!.GetValueOrDefault(p) ?? [], middle);
-            deep = normal * (across != 0 ? across / 2 : -Math.Min(thick, 0.5f * MathF.Sqrt(Area(shard))));
-            if (Vector3.Dot(deep, normal) > 0) Turn();
-        }
-        else
-        {
-            if (behind) Turn();
-            deep = normal * -thick;
-        }
-        void Turn()
-        {
-            shard.Reverse();
-            normal = -normal;
-        }
+        if (thick == 0) return;
+        // The inside is where there's no open air. For what has air on both sides, like a cornice, and for small things on a wall, the model says which side it is
+        bool wall = front != behind && shape.Any(c => c.Cut);
+        if (wall && behind) { shard.Reverse(); normal = -normal; }
+        // What has its own thickness in the model, like a window frame, is filled up to halfway to the face across from it. Otherwise a wall is as thick as its
+        // material, and the rest as thick as fits its size
+        float across = Across(normal, faces!.GetValueOrDefault(p) ?? [], middle, 1.5f * one);
+        Vector3 deep = normal * -(across > 0 ? across / 2 : wall ? thick : Math.Min(thick, 0.5f * MathF.Sqrt(Area(shard))));
         for (int n = 2; n < shard.Count; n++) Triangle(to.Inside, to.InsideOf, shard[0] + deep, shard[n] + deep, shard[n - 1] + deep);
         for (int n = 0; n < shard.Count; n++)
         {
@@ -493,23 +485,23 @@ public sealed class Breaking
         return all.Length();
     }
 
-    /// <summary>How far it is along the normal (m) to another face of the same piece that runs about the same way, or 0 if there's none.</summary>
-    float Across(Face face, List<Face> others, Vector3 middle)
+    /// <summary>How far it is (m), against the normal, to another face of the same piece that runs about the same way, or 0 if there's none.</summary>
+    static float Across(Vector3 normal, List<Face> others, Vector3 middle, float most)
     {
         float closest = 0;
         foreach (var o in others)
         {
-            float same = Vector3.Dot(face.Normal, o.Normal);
-            if (ReferenceEquals(o, face) || Math.Abs(same) < 0.5f) continue;
-            float far = Vector3.Dot(o.Shape[0].At - middle, o.Normal) / same;
-            if (Math.Abs(far) < 0.002f || Math.Abs(far) > 1.5f * cell || closest != 0 && Math.Abs(far) >= Math.Abs(closest)) continue;
+            float same = Vector3.Dot(normal, o.Normal);
+            if (Math.Abs(same) < 0.5f) continue;
+            float far = Vector3.Dot(middle - o.Shape[0].At, o.Normal) / same;
+            if (far < 0.002f || far > most || closest != 0 && far >= closest) continue;
             // It doesn't have to be right across, because cuts run at any angle
-            Vector3 at = middle + face.Normal * far;
+            Vector3 at = middle - normal * far;
             bool inside = true;
             for (int n = 0; n < o.Shape.Count && inside; n++)
             {
                 Vector3 a = o.Shape[n].At, along = o.Shape[(n + 1) % o.Shape.Count].At - a;
-                if (along.LengthSquared() > 1e-10f) inside = Vector3.Dot(Vector3.Cross(o.Normal, Vector3.Normalize(along)), at - a) > -Math.Abs(far);
+                if (along.LengthSquared() > 1e-10f) inside = Vector3.Dot(Vector3.Cross(o.Normal, Vector3.Normalize(along)), at - a) > -far;
             }
             if (inside) closest = far;
         }
