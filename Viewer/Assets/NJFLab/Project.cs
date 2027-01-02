@@ -116,7 +116,7 @@ namespace NJFLab.Viewer
             foreach (var t in things)
             {
                 if (t.IsLight) continue;
-                float times = Mathf.Pow(Mathf.Max(t.fuel, 0) / 10, 1 / 3f), x = 10 * times * space, z = x, top = t.y + 17 * times;
+                float times = Mathf.Pow(Mathf.Max(t.fuel, 0) / 10, 1 / 3f), x = 10 * times * space, z = x, top = t.y + 17 * times * Mathf.Max(space, 1);
                 if (!t.IsBomb)
                 {
                     float cos = Mathf.Abs(Mathf.Cos(t.turn * Mathf.Deg2Rad)), sin = Mathf.Abs(Mathf.Sin(t.turn * Mathf.Deg2Rad));

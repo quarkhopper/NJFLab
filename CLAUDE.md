@@ -93,6 +93,7 @@ Each one can be changed alone, from the command line and in Unity:
 | `dust` | How much dust the wind takes from the ground in %: 0 (the standard) is none, 100 is like dry soil, and above that is for the look. Only on the graphics card. See [Dust](#dust) |
 | `height` | How high above the ground `fireball` goes off. 1 is normal (7 m for 10 kg), and 0.35 is close enough that the fire sucks up dust |
 | `slowSound` | An optimization, off at 0. Once the shock wave is gone, sound slows down until the wind goes at this part of its speed (`SlowSound.cs`). 0.3 works well |
+| `calm` | An optimization, off at 0. Air that's slower than this (m/s) sleeps until something next to it moves. Only on the graphics card. See [Optimizations](#optimizations) |
 | `graphics` | 1 works it out on the graphics card, and 0 on the processor. 1 is the standard for `fireball`, `room` and `blast`. On the card there's one size of cells, and walls stand still. So with more `sizes`, and for a round slice (`blast --slice 1`), it's always the processor |
 | `breaks` | 1 lets imported buildings break, and 0 doesn't. See [Buildings that break](#buildings-that-break) |
 | `burning` | How strongly the walls of imported buildings burn in %: 0 is off, 100 (the standard in `placed`) is like real wood, and above that is for the look. See [Walls that burn](#walls-that-burn) |
@@ -101,7 +102,7 @@ Each one can be changed alone, from the command line and in Unity:
 | `couplingEvery` | How many steps of the solid go by between exchanges with the air |
 | `duration`, `framesPerSecond` | How much is calculated, and how much of it is saved |
 | `slice` | A thin slice instead of the whole scene, for quick tests |
-| `space` | How much air there is around the building in `room`, or to the sides of `fireball`, 1 is normal. What gets to the edge of it leaves the scene, and a ton does that within 1.6 s. 1.75 for 4 s |
+| `space` | How much air there is around the building in `room`, around and above placed bombs, or to the sides of `fireball`. 1 is normal. What gets to the edge of it leaves the scene, and a ton does that within 1.6 s. 1.75 for 4 s |
 | `seed` | The same seed gives the same run |
 
 ### Rules that keep them honest
@@ -616,7 +617,7 @@ In the mod these weren't worth it: skipping cells at rest within a row, remember
 - Bumping was more than half of it: 4.1 of 7.5 s, and all of the air took less. Piles of small bits are crowded, and each bit looked through all of them at each step. Now each piece keeps a list of who can get to it in the next few steps (`Near` in `Pieces.hlsl`, the idea is Verlet's). It gives the same files, byte for byte, as looking through everything.
 - Preparing the programs of the card took 2 s at each start. Now they're kept in the temp folder of Windows (`Compile` in `Graphics.cs`).
 - Together 10.2 s became 5.2 s.
-- **Still to try, as a dial, right after the film of the street** (the owner, 2027-01-02: "kill air that is sufficiently calm gracefully until it's perturbed again"): not working out blocks of air at rest, on the card too. 0 is off, and higher lets more calm air sleep. A block that sleeps keeps its pressure, and wakes up before anything gets to it, when a block next to it moves, heats up or changes pressure. It matters in large scenes, where the flow of the air takes most of the time.
+- **Letting calm air sleep: built, and it saves nothing here** (the owner, 2027-01-02: "kill air that is sufficiently calm gracefully until it's perturbed again"). The dial `calm`, off at 0. A group of 8 x 8 x 4 cells sleeps when its wind and pressure are both below those of a sound that strong, and wakes up along with its neighbors. Nothing visible changes up to 0.1 m/s. But the shock goes through all of the scene, and the wind stays: of the street with 15 cm cells, 83% still had to be worked out in the first 0.4 s, at 0.1 and at 1 m/s alike, and it took as long as without. It may still help with bombs that go off late, or scenes that are far wider.
 - **Not tried, on purpose:** storing numbers in 16 bits instead of 32. Papers get far with that, but one of them says that it works because of their kind of solver, and that ours (approximate Riemann) isn't suited to it. Walls already need more than 32 bits.
 
 ## Smoke and dust

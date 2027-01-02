@@ -39,7 +39,7 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>
 
     public string Name => "placed";
     public string What => "Bombs and boxes that were placed in the app. Bombs can go off at different moments, and the boxes can't break. Imported buildings can";
-    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "fuelBits", "fingers", "soot", "sootBurns", "backscatter", "humidity", "dust", "slowSound", "graphics", "stepSafety", "duration", "framesPerSecond", "space", "seed", "breaks", "burning", "wallDust" };
+    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "fuelBits", "fingers", "soot", "sootBurns", "backscatter", "humidity", "dust", "slowSound", "calm", "graphics", "stepSafety", "duration", "framesPerSecond", "space", "seed", "breaks", "burning", "wallDust" };
     public Dials Standard { get; } = new(("airCell", 0.25), ("fuelBits", 1e6), ("backscatter", 1), ("graphics", 1), ("breaks", 1), ("burning", 100), ("wallDust", 100), ("duration", 1.5), ("framesPerSecond", 30));
 
     /// <summary>How many cells there are below and above 0 in x and z, and how many up.</summary>
@@ -49,7 +49,7 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>
         foreach (var t in things)
         {
             // A fire gets as wide as it does in the open, and a box only needs some air around it
-            double times = Math.Cbrt(t.Fuel / 10), turn = t.Turn * Math.PI / 180, x = 10 * times * dials.Space, z = x, top = t.Y + 17 * times;
+            double times = Math.Cbrt(t.Fuel / 10), turn = t.Turn * Math.PI / 180, x = 10 * times * dials.Space, z = x, top = t.Y + 17 * times * Math.Max(dials.Space, 1);
             if (t.Kind != Kind.Bomb)
             {
                 x = (Math.Abs(Math.Cos(turn)) * t.Wide + Math.Abs(Math.Sin(turn)) * t.Deep) / 2 + 4 * cell;
@@ -79,7 +79,7 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>
         double many = (double)(lowX + highX) * up * (lowZ + highZ);
         if (many > 60e6) throw new ArgumentException($"This scene would have {many / 1e6:0} million cells, and 60 million is the most. Make airCell larger");
         var air = new Air(lowX + highX, up, lowZ + highZ, cell, [Edge.Still, Edge.Wall, Edge.Still], [Edge.Still, Edge.Still, Edge.Still], fuel: Fuel.Kerosene with { SootAfter = dials.Soot })
-            { SlowSound = late ? 0 : dials.SlowSound, SootBurns = dials.SootBurns, Backscatter = dials.Backscatter, Humidity = dials.Humidity, FogTimes = dials.FogTimes, Ground = dials.Dust > 0 ? Ground.Soil : null, Dusty = dials.WallDust > 0 && dials.Breaks && dials.OnGraphics && shapes.Length > 0, DustTimes = dials.Dust, Seed = dials.Seed, OnGraphics = dials.OnGraphics };
+            { SlowSound = late ? 0 : dials.SlowSound, SootBurns = dials.SootBurns, Backscatter = dials.Backscatter, Humidity = dials.Humidity, FogTimes = dials.FogTimes, Ground = dials.Dust > 0 ? Ground.Soil : null, Dusty = dials.WallDust > 0 && dials.Breaks && dials.OnGraphics && shapes.Length > 0, DustTimes = dials.Dust, Seed = dials.Seed, Calm = dials.Calm, OnGraphics = dials.OnGraphics };
         Vec3 zero = new(lowX * cell, 0, lowZ * cell);
         int wide = lowX + highX, deep = lowZ + highZ;
         int CellOf(Vec3 at) => (int)(at.X / cell) + wide * ((int)(at.Y / cell) + up * (int)(at.Z / cell));
@@ -206,6 +206,7 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>
                     : "Walls break between pieces as large as a cell, and loose ones split in bits down to 4 cm. What walls that still stand take from the air stays in the air.",
                 .. breaking?.Pieces.Full == true ? ["There were too many bits to split any further."] : Array.Empty<string>(),
                 .. breaking?.Pieces.TooLarge.Count > 0 ? [$"The pieces are too large to follow the cracks in: {string.Join(", ", breaking.Pieces.TooLarge)}. Those take more energy to break than they really do."] : Array.Empty<string>(),
+                .. dials.Calm > 0 ? [$"{Dials.Text(Math.Round(100 * air.Awake))}% of the air was worked out, and the rest was calm."] : Array.Empty<string>(),
                 .. late && dials.SlowSound > 0 ? ["Sound wasn't slowed down, because there are bombs that go off later."] : Array.Empty<string>(),
                 .. !late && dials.SlowSound > 0 ? [$"Sound was slowed down {Dials.Text(Math.Round(air.Slower, 1))} times at the end. Heat that left the scene since then partly counts as still there."] : Array.Empty<string>(),
             ]);

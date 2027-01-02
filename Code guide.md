@@ -98,7 +98,7 @@ The first thing that broke here was one concrete wall, worked out much more exac
 | `Imports.cs`, `Incoming.cs` | Models and photos that come in |
 | `AppScreen.cs` | The window: buttons, sliders and the Inspector |
 | `Schematic.cs` | The lines in the Scene tab |
-| `Stage.cs` | The camera, the lights and the settings of the look |
+| `Stage.cs`, `Weave.shader` | The camera, the lights and the settings of the look. `Draw` makes large pictures in four passes, and the shader weaves those together |
 | `FilmPlayer.cs` | Draws one frame |
 | `Shell.cs`, `Shell.compute` | The fine detail at the edge of the fire (the breading) |
 | `Fire.shader`, `Smoke.compute` | The glow and shade of fire and smoke, and the light in them |

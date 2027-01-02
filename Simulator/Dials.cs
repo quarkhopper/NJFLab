@@ -36,6 +36,7 @@ public sealed class Dials
         new("height", "", 1, "how high above the ground it goes off. 1 is normal, and 0.3 is close to the ground, so the fire sucks up dust"),
         new("backscatter", "", 0, "how much of the energy that small eddies lose comes back as swirls. Those make smooth jets and flames break up. 0 is nothing, 1 is a start, and 4 tears them up", Zero: true),
         new("slowSound", "", 0, "once the shock wave is gone, sound slows down until the wind goes at this part of its speed, so steps get longer. 0 is real sound, and 0.3 is a lot faster", Zero: true, Most: 0.5, Why: ", or the wind itself presses the air together"),
+        new("calm", "m/s", 0, "air that is slower than this sleeps until something next to it moves. It only saves time where a lot of the air stays calm. 0 works everything out. Only on the graphics card", Zero: true, Most: 5),
         new("graphics", "", 0, "1 works it out on the graphics card, and 0 on the processor. The card is a lot faster, and gives nearly the same. It only does one size of cells for now, so with more sizes it's always the processor", Zero: true, Whole: true, Most: 1),
         new("breaks", "", 0, "1 lets imported buildings break: walls, roofs and windows come apart where the blast is stronger than their material, and fire gets in through the holes. 0 makes them unbreakable. Only on the graphics card", Zero: true, Whole: true, Most: 1),
         new("burning", "%", 0, "how strongly the walls of imported buildings burn. Wood that gets hot enough gives off gas, and that burns with flames and smoke. 0 is off, 100 is like real wood, and above that is for the look. Only where buildings break", Zero: true),
@@ -45,7 +46,7 @@ public sealed class Dials
         new("duration", "s", 1, "how much time is calculated"),
         new("framesPerSecond", "1/s", 30, "how many frames of each second are saved"),
         new("slice", "m", 0, "thickness of a thin slice of the scene, 0 for all of it", Zero: true),
-        new("space", "times", 1, "how much air there is around the building in `room`, in each direction, or to the sides of `fireball` and of placed bombs. What gets to the edge of it leaves the scene, so give a long run more"),
+        new("space", "times", 1, "how much air there is around the building in `room`, in each direction, around and above placed bombs, or to the sides of `fireball`. What gets to the edge of it leaves the scene, so give a long run more"),
         new("seed", "", 1, "the same seed gives the same run", Zero: true, Whole: true),
     ];
 
@@ -83,6 +84,7 @@ public sealed class Dials
     public double Height => values["height"];
     public bool OnGraphics => values["graphics"] > 0 && Coarser == 1;
     public bool Breaks => values["breaks"] > 0;
+    public double Calm => values["calm"];
     public double SlowSound => values["slowSound"];
     public double StepSafety => values["stepSafety"];
     public double Duration => values["duration"];

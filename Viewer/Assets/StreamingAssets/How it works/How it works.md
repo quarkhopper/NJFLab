@@ -176,7 +176,7 @@ A character stands in the scene like a building does, but it has a skeleton. Thi
 - **The joints** come from the skeleton in the file: spine, neck, shoulders, elbows, wrists, hips, knees and ankles. A limb hangs on its joint and can turn around it in any direction.
 - **The ground** only holds a character weakly. So the blast can knock it over or carry it off, while a building has a foundation that never lets go.
 
-![8 kg of fuel in a wooden house between two other buildings, after 0.13 and 2.2 seconds, with cells of 15 cm. Walls burn 8 times as strongly as real ones here. The buildings are by Quaternius. The character is Belle by Bubblegumz. Head: Mogo-tol. Base: ElizaByteVR. Hair: Velvet. Outfit: Vinushka. Hair textures: Cicieaaa. GoLoco: Franada.](street.jpg)
+![8 kg of fuel in a wooden house between two other buildings, after 0.3 seconds, with cells of 15 cm. Walls burn 4 times as strongly as real ones here. The buildings are by Quaternius. The character is Belle by Bubblegumz. Head: Mogo-tol. Base: ElizaByteVR. Hair: Velvet. Outfit: Vinushka. Hair textures: Cicieaaa. GoLoco: Franada.](street.jpg)
 
 ## From numbers to a picture
 

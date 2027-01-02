@@ -15,6 +15,7 @@ cbuffer Values : register(b0)
     float Seconds, Depth;  // how thick a layer of cells is, if there's only one
     float Falls0, Falls1, Falls2, Falls3, Weighs0, Weighs1, Weighs2, Weighs3; // for what the air takes along: how fast it falls, and if it weighs on the air
     float Rough, Starts, Gives; // the ground
+    float Calm;    // air that's slower than this may sleep (m/s), and 0 works everything out
 };
 
 static const float G = 1.4, StillDensity = 1.225, StillPressure = 101325, Cold = 288.15;
@@ -152,12 +153,27 @@ Flow Between(Gas a, Gas b, Gas c, Gas d)
     return f;
 }
 
+// Which group this is, in lists that have one number for each
+uint GroupOf(uint3 group) { return group.x + ((uint)Wide + 7) / 8 * (group.y + ((uint)High + 7) / 8 * group.z); }
+
+// Which groups of cells have to be worked out. 0 is asleep
+StructuredBuffer<uint> Awake : register(t4);
+
 // One half of a step. The first goes from now to next. The second reads next, and puts the average in now
 [numthreads(8, 8, 4)]
 void Go(int3 at : SV_DispatchThreadID, uint3 group : SV_GroupID, uint n : SV_GroupIndex)
 {
+    bool sleeps = Calm > 0 && Awake[GroupOf(group)] == 0;
     shared1[n] = 0;
-    if (Inside(at))
+    // Nothing changes in a group that sleeps. After the first half the other side needs the same numbers, and it still has them after the second
+    if (sleeps && !Second && Inside(at))
+    {
+        int same = Index(at);
+        ToA[same] = A[same];
+        ToB[same] = B[same];
+        ToC[same] = C[same];
+    }
+    if (!sleeps && Inside(at))
     {
         int i = Index(at);
         float4 a = A[i], b = B[i];
@@ -205,9 +221,10 @@ void Go(int3 at : SV_DispatchThreadID, uint3 group : SV_GroupID, uint n : SV_Gro
 
 // The fastest wave, the square of the wind, how far off the pressure is, how fast light cools a cell (1/s), and if something went wrong
 RWStructuredBuffer<uint> Stats : register(u4);
+RWStructuredBuffer<uint> Stirred : register(u5); // which groups have air that isn't calm
 
 [numthreads(8, 8, 4)]
-void Look(int3 at : SV_DispatchThreadID, uint n : SV_GroupIndex)
+void Look(int3 at : SV_DispatchThreadID, uint3 group : SV_GroupID, uint n : SV_GroupIndex)
 {
     shared4[n] = 0;
     if (Inside(at))
@@ -228,6 +245,23 @@ void Look(int3 at : SV_DispatchThreadID, uint n : SV_GroupIndex)
     InterlockedMax(Stats[1], asuint(most.y));
     InterlockedMax(Stats[2], asuint(most.z));
     InterlockedMax(Stats[4], asuint(most.w));
+    // Sound makes wind and pressure together, so both have to be as weak as in a sound of that strength. Slower sound has the same rule
+    if (Calm > 0) Stirred[GroupOf(group)] = most.y > Calm * Calm || most.z > G * Calm * sqrt(Slow * StillDensity / (G * StillPressure));
+}
+
+// A group wakes up along with the ones around it. In one step nothing gets further than four cells, and that's how large a group is
+StructuredBuffer<uint> Restless : register(t0);
+RWStructuredBuffer<uint> Wakes : register(u0);
+[numthreads(8, 8, 4)]
+void Wake(int3 at : SV_DispatchThreadID)
+{
+    int3 all = int3((Wide + 7) / 8, (High + 7) / 8, (Deep + 3) / 4);
+    if (any(at >= all)) return;
+    uint moves = 0;
+    for (int z = max(at.z - 1, 0); z <= min(at.z + 1, all.z - 1); z++)
+        for (int y = max(at.y - 1, 0); y <= min(at.y + 1, all.y - 1); y++)
+            for (int x = max(at.x - 1, 0); x <= min(at.x + 1, all.x - 1); x++) moves |= Restless[x + all.x * (y + all.y * z)];
+    Wakes[at.x + all.x * (at.y + all.y * at.z)] = moves;
 }
 
 // The pressure in a few cells

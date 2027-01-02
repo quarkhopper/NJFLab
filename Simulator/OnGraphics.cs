@@ -110,7 +110,7 @@ public sealed partial class Air
         public float Sign;
         public int Second, Lifts, Axis, Places, Drops;
         public float Seconds, Depth;
-        public float Falls0, Falls1, Falls2, Falls3, Weighs0, Weighs1, Weighs2, Weighs3, Rough, Starts, Gives;
+        public float Falls0, Falls1, Falls2, Falls3, Weighs0, Weighs1, Weighs2, Weighs3, Rough, Starts, Gives, Calm;
     }
 
     // Not tuples, because C# may put room between the values of those
@@ -125,7 +125,7 @@ public sealed partial class Air
         public readonly Graphics Graphics;
         public readonly int X, Y, Z, Groups, Lines; // groups of cells along each axis, and lines of light
         public readonly Graphics.List[] Now, Next;
-        public readonly Graphics.List Covered, Stirs, Swirls, Books, Stats, Shade, Gain, Rays, Slots;
+        public readonly Graphics.List Covered, Stirs, Swirls, Books, Stats, Shade, Gain, Rays, Slots, Stirred, Awake;
         public Graphics.List? Places, Pressures;
         public Values Values;
         public bool Shone;
@@ -145,6 +145,7 @@ public sealed partial class Air
             Books = Graphics.Make<float>(5 * Groups);
             Rays = Graphics.Make<float>(2 * Lines);
             Stats = Graphics.Make<uint>(8);
+            (Stirred, Awake) = (Graphics.Make<uint>(Groups), Graphics.Make<uint>(Groups));
             Swirls = Graphics.Make<Three>(64 * 64 * 64);
             if (air.Backscatter > 0) Graphics.Send<Three>(Swirls, MemoryMarshal.Cast<float, Three>(Detail.Swirls(air.Seed)));
             var fuel = air.Fuel ?? new(0, 0, 0, 0);
@@ -154,7 +155,7 @@ public sealed partial class Air
                 LowX = (int)air.low[0], LowY = (int)air.low[1], LowZ = (int)air.low[2], HighX = (int)air.high[0], HighY = (int)air.high[1], HighZ = (int)air.high[2],
                 MirrorX = air.mirror[0] ? 1 : 0, MirrorZ = air.mirror[2] ? 1 : 0, Lifts = air.Lifts ? 1 : 0,
                 Heat = (float)fuel.Heat, Needs = (float)fuel.Oxygen, SootBefore = (float)fuel.SootBefore, SootAfter = (float)fuel.SootAfter,
-                SootBurns = (float)air.SootBurns, Backscatter = (float)air.Backscatter,
+                SootBurns = (float)air.SootBurns, Backscatter = (float)air.Backscatter, Calm = (float)air.Calm,
             };
 
             Graphics.List[] Lists() => [Graphics.Make<Four>(air.count), Graphics.Make<Four>(air.count), Graphics.Make<float>(air.count)];
@@ -175,6 +176,21 @@ public sealed partial class Air
         if (size.Any(n => n is 2 or 3) || Fuel != null && size.Any(n => n == 1)) throw new InvalidOperationException("The graphics card only does fuel in a whole scene, and scenes of at least 4 cells. So 'graphics' has to be 0");
         card = new(this);
         StartCarrying(card);
+    }
+
+    /// <summary>Air that's slower than this (m/s), and hardly off in pressure, sleeps until something next to it moves. Only on the card. 0 works everything out.</summary>
+    public double Calm { get; init; }
+
+    /// <summary>Which part of the air was worked out, on average over the steps.</summary>
+    public double Awake => looked == 0 ? 1 : awake / looked;
+    double awake;
+    int looked;
+    void CountAwake()
+    {
+        var groups = new uint[card!.Groups];
+        card.Graphics.Fetch<uint>(card.Awake, groups);
+        awake += groups.Count(a => a != 0) / (double)groups.Length;
+        looked++;
     }
 
     /// <summary>Brings the air to the card.</summary>
@@ -261,7 +277,8 @@ public sealed partial class Air
     double LongestStepOnCard()
     {
         var c = card!;
-        c.All("Look", c.Now, [null, null, null, null, c.Stats]);
+        c.All("Look", c.Now, [null, null, null, null, c.Stats, c.Stirred]);
+        if (Calm > 0) c.Graphics.Run("Wake", [c.Stirred], [c.Awake], (c.X + 7) / 8, (c.Y + 7) / 8, (c.Z + 3) / 4);
         Span<uint> stats = stackalloc uint[8];
         c.Graphics.Fetch(c.Stats, stats);
         c.Graphics.Clear(c.Stats);
@@ -291,15 +308,15 @@ public sealed partial class Air
         ref var v = ref c.Values;
         v.Step = (float)step;
         v.Second = 0;
-        c.All("Go", [.. c.Now, c.Covered], [.. c.Next, c.Books]);
+        c.All("Go", [.. c.Now, c.Covered, c.Awake], [.. c.Next, c.Books]);
         v.Second = 1;
-        c.All("Go", [.. c.Next, c.Covered], [.. c.Now, c.Books]);
+        c.All("Go", [.. c.Next, c.Covered, c.Awake], [.. c.Now, c.Books]);
         if (Fuel != null) BurnOnCard(step);
         Time += step;
         Steps++;
         ahead = true;
         if (Fuel != null && Time >= nextGlow) ShineOnCard();
-        if (Steps % 64 == 0) TakeBooks();
+        if (Steps % 64 == 0) { TakeBooks(); if (Calm > 0) CountAwake(); }
     }
 
     void BurnOnCard(double step)

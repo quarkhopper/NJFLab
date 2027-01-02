@@ -50,7 +50,7 @@ namespace NJFLab.Viewer
             Get<VisualElement>("view").Insert(1, schematic);
             (help, progress, time, title, empty, cost, noThings) = (Get<Label>("help"), Get<Label>("progress"), Get<Label>("time"), Get<Label>("title"), Get<Label>("empty"), Get<Label>("cost"), Get<Label>("nothings"));
             (bar, filled, left) = (Get<VisualElement>("bar"), Get<VisualElement>("filled"), Get<Label>("timeleft"));
-            Explain(bar, "How far it is. The time left is a guess from how fast the last frames came in. Early on it's usually too high, because the first moments of an explosion take the longest");
+            Explain(bar, "How far it is. The time left is a guess from how fast the last frames came in, so it can still go up or down. While it simulates, the film that comes after it is counted separately");
             empty.pickingMode = PickingMode.Ignore;
             (play, render, exact, legend) = (Get<Button>("play"), Get<Button>("render"), Get<DropdownField>("exact"), Get<Label>("legend"));
             legend.pickingMode = PickingMode.Ignore;
@@ -933,7 +933,7 @@ namespace NJFLab.Viewer
         static string DialText(string name) => name switch
         {
             "airCell" => "Cell size", "stepSafety" => "Time step size", "fuelBits" => "Fuel particles", "fingers" => "Fuel finger width", "soot" => "Soot amount", "sootBurns" => "Soot burn rate",
-            "backscatter" => "Added turbulence", "slowSound" => "Slow sound down", "space" => "Extra air", "breaks" => "Buildings break", "burning" => "Walls burn", "wallDust" => "Dust from walls", "seed" => "Seed", _ => Words(name),
+            "backscatter" => "Added turbulence", "slowSound" => "Slow sound down", "calm" => "Let calm air sleep", "space" => "Extra air", "breaks" => "Buildings break", "burning" => "Walls burn", "wallDust" => "Dust from walls", "seed" => "Seed", _ => Words(name),
         };
 
         /// <summary>In pixels.</summary>

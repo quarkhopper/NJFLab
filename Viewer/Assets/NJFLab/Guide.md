@@ -85,7 +85,11 @@ Most models are empty shells, and an empty house folds like a cardboard box. Wha
 
 # Ideas
 - For a mushroom cloud, use 1000 kg of fuel at a **height** of 11 m, set **Dust** to 300 and **Extra air** to 1.5, and make the film 5 seconds long.
+- **Extra air** makes the scene wider and higher. Fire and smoke are cut off straight where it ends. From close by you don't see that, but from far away you do. So give a shot from far away 3 or more, with larger cells.
+- **4K** films are drawn in four passes that are put together, so they're really sharper. Most of the time goes to the light and the folds, and those are worked out once for each frame, so 4K often takes only a bit longer than Full HD.
 - **Humidity** makes fog behind the shock wave. Above 90% it starts to show.
+- **Soot amount** and **Walls burn (%)** work together. More soot gives black smoke with the fire breaking through it. Too much of both hides everything, so turn one of them down.
+- **Let calm air sleep (m/s)** skips air that hardly moves, until something next to it does. 0 is off. In most scenes it saves hardly any time, because the blast stirs up all of the air.
 - Percentages above 100 are for the look, and go further than reality.
 
 # Change the look
