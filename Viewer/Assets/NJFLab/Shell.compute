@@ -1,25 +1,35 @@
-// The shell: a field of its own in the air at the edge of an explosion, in finer cells. The simulation gives the large shape,
-// and here swirls that were too small for it push its surface around. Shell.cs says how it works.
-#pragma kernel Carry
+// The shell: fine wind of its own in the air at the edge of an explosion, in finer cells. The simulation gives the large shape
+// and all the forces. This only works out what they do to swirls that were too small for it. Shell.cs says how it works.
+#pragma kernel Edge
+#pragma kernel Rank
+#pragma kernel Pick
+#pragma kernel Count
+#pragma kernel Drive
+#pragma kernel Crowd
+#pragma kernel Press
+#pragma kernel Settle
 #pragma kernel Push
 #pragma kernel Bread
 
 Texture3D<float2> _Fire;    // temperature (K) and soot (g/m3) of the simulation
-Texture3D<float4> _Flow;    // wind, and the speed of the small eddies (m/s)
+Texture3D<float4> _Flow, _FlowWas; // its wind, and the speed of its small eddies (m/s), now and in the frame before
 Texture3D<float> _Walls;
-Texture3D<float4> _Swirls;  // a pattern that repeats, with an average speed of 1
-Texture3D<float4> _WasA, _WasB, _Was; // from the step before
-RWTexture3D<float4> _ToA, _ToB, _To;
+Texture3D<float2> _Edges;   // how much of an edge it is, and how fast the small eddies are there (m/s)
+Texture3D<float4> _Fine;    // the fine wind that the shell adds (m/s)
+Texture3D<float4> _Was;     // from how far away the bit here comes (m)
+Texture3D<float> _Crowding, _Pressure;
+RWTexture3D<float4> _To;
 RWTexture3D<float2> _Out;
-SamplerState sampler_linear_clamp, sampler_linear_repeat, sampler_point_clamp;
+RWTexture3D<float> _One;
+RWStructuredBuffer<uint> _Ranks, _PickTo, _TallyTo, _ArgsTo;
+StructuredBuffer<uint> _Picked, _Tally; // the groups of 4 x 4 x 4 cells near an edge, and how many there are
+SamplerState sampler_linear_clamp, sampler_point_clamp;
 
 int3 _Count, _Cells; // of what's written, and of the simulation
-int _From;
-float3 _Low, _Size, _LowWas, _SizeWas; // m, the box now and in the step before
-float _Cell, _Step, _Strength, _Wide, _Holds, _PartA;
-float _Calm; // m/s. Edges where the small eddies are slower get no breading
-float _NewA, _NewB;  // 1 if that one starts again
-float4 _MoveA, _MoveB;
+int _From, _Nudge;   // the nudge is another number in each step
+float3 _Low, _Size, _LowWas, _SizeWas, _LowFrame, _SizeFrame; // m, the box now, in the step before and in the frame before
+float _Cell, _Step, _Frame, _Strength, _Wide, _Holds;
+float _Calm; // m/s. Edges where the small eddies are slower get no seeds
 
 float3 At(int3 id) { return _Low + (id + 0.5) / _Count * _Size; }
 float3 Uv(float3 at) { return (at - _Low) / _Size; }
@@ -30,37 +40,38 @@ float4 Before(Texture3D<float4> from, float3 at)
 }
 bool Wall(float3 at) { return _Walls.SampleLevel(sampler_point_clamp, Uv(at), 0) > 0; }
 float3 Wind(float3 at) { return _Flow.SampleLevel(sampler_linear_clamp, Uv(at), 0).xyz; }
+// Where the wind takes it in one step
+float3 Along(float3 at) { return at + Wind(at + Wind(at) * _Step / 2) * _Step; }
+float Heat(float3 at) { return _Fire.SampleLevel(sampler_linear_clamp, Uv(at), 0).r; }
 
-// How far the wind carried the air since the pattern started again. So swirls go along with it
+// Plain random numbers from -1 to 1 (pcg3d), that are smooth over this many meters. There's no swirl in them
+float3 Random(float3 at, float meters)
+{
+    at /= meters;
+    float3 whole = floor(at), part = at - whole, sum = 0;
+    for (int k = 0; k < 8; k++)
+    {
+        int3 corner = int3(k & 1, k >> 1 & 1, k >> 2);
+        uint3 v = uint3(int3(whole) + corner + 100000) + uint3(_Nudge * 7919, 0, 0);
+        v = v * 1664525u + 1013904223u;
+        v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+        v ^= v >> 16u;
+        v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+        float3 near = lerp(1 - part, part, corner);
+        sum += near.x * near.y * near.z * (v / 2147483648.0 - 1);
+    }
+    return sum;
+}
+
+// An edge is where the heat or the soot changes a lot within the width of a swirl. In the cells of the simulation
 [numthreads(4, 4, 4)]
-void Carry(int3 id : SV_DispatchThreadID)
+void Edge(int3 id : SV_DispatchThreadID)
 {
     id.z += _From;
     if (any(id >= _Count)) return;
-    float3 at = At(id), wind = Wind(at - Wind(at) * _Step / 2), back = at - wind * _Step;
-    _ToA[id] = float4(Before(_WasA, back).xyz * (1 - _NewA) - wind * _Step, 0);
-    _ToB[id] = float4(Before(_WasB, back).xyz * (1 - _NewB) - wind * _Step, 0);
-}
-
-float3 Swirl(float3 a, float3 b, float wide)
-{
-    // The pattern is 8 swirls wide. Two of them take turns, so that none gets stretched out for long
-    float other = 1 - _PartA;
-    return (_PartA * _Swirls.SampleLevel(sampler_linear_repeat, a / (8 * wide) + _MoveA.xyz * wide, 0).xyz
-        + other * _Swirls.SampleLevel(sampler_linear_repeat, b / (8 * wide) + _MoveB.xyz * wide, 0).xyz) / sqrt(_PartA * _PartA + other * other);
-}
-
-[numthreads(4, 4, 4)]
-void Push(int3 id : SV_DispatchThreadID)
-{
-    id.z += _From;
-    if (any(id >= _Count)) return;
-    _To[id] = 0;
     float3 at = At(id);
-    if (Wall(at)) return;
-    float4 flow = _Flow.SampleLevel(sampler_linear_clamp, Uv(at), 0);
-    float2 here = _Fire.SampleLevel(sampler_linear_clamp, Uv(at), 0), least = here, most = here;
-    float eddies = flow.w;
+    float2 here = _Fire[id], least = here, most = here;
+    float eddies = _Flow[id].w;
     for (int k = 0; k < 6; k++)
     {
         float3 next = at + (k >> 1 == int3(0, 1, 2)) * (k & 1 ? 0.5 : -0.5) * _Wide;
@@ -69,30 +80,162 @@ void Push(int3 id : SV_DispatchThreadID)
         most = max(most, there);
         eddies = max(eddies, _Flow.SampleLevel(sampler_linear_clamp, Uv(next), 0).w);
     }
-    // Only at an edge: where the heat or the soot changes a lot within the width of a swirl
     float edge = most.y < 1e-3 ? 0 : saturate(max((most.y - least.y) / most.y, (most.x - least.x) / 1000));
-    float speed = _Strength * eddies * edge * (_Calm > 0 ? smoothstep(0.8, 1.2, eddies / _Calm) : 1);
+    edge = saturate((edge - 0.1) / 0.9); // less than that doesn't show
+    _Out[id] = float2(edge, eddies);
+}
 
-    float3 wind = Wind(at - flow.xyz * _Step / 2), push = 0;
-    if (speed > 0.01)
+// How much of the edge has eddies of which speed
+static const uint Kinds = 4096;
+static const float Fastest = 400;
+[numthreads(4, 4, 4)]
+void Rank(int3 id : SV_DispatchThreadID)
+{
+    if (any(id >= _Cells)) return;
+    float2 edge = _Edges[id];
+    if (edge.x > 0.5) InterlockedAdd(_Ranks[min((uint)(edge.y / Fastest * Kinds), Kinds - 1)], 1);
+}
+
+// How much breading an edge gets
+float Breaded(float2 edge) { return edge.x * (_Calm > 0 ? smoothstep(0.8, 1.2, edge.y / _Calm) : 1); }
+
+// Only what's near an edge that gets breading is worked out. Inside, the fire is even, so moving it around there doesn't show
+[numthreads(4, 4, 4)]
+void Pick(int3 id : SV_DispatchThreadID)
+{
+    if (any(id * 4 >= _Count)) return;
+    int finer = _Count.x / _Cells.x;
+    int3 from = max(id * 4 / finer - 2, 0), to = min((id * 4 + 3) / finer + 2, _Cells - 1);
+    for (int z = from.z; z <= to.z; z++)
+        for (int y = from.y; y <= to.y; y++)
+            for (int x = from.x; x <= to.x; x++)
+                if (Breaded(_Edges[int3(x, y, z)]) > 0)
+                {
+                    uint at;
+                    InterlockedAdd(_TallyTo[0], 1, at);
+                    _PickTo[at] = id.x | id.y << 10 | id.z << 20;
+                    return;
+                }
+}
+
+static const uint Row = 1024; // there can be at most 65535 groups along one side
+
+[numthreads(1, 1, 1)]
+void Count(uint3 id : SV_DispatchThreadID)
+{
+    _ArgsTo[0] = Row;
+    _ArgsTo[1] = (_Tally[0] + Row - 1) / Row;
+    _ArgsTo[2] = 1;
+}
+
+// The cell that this thread does, or false when there isn't one
+bool Mine(uint3 group, uint3 inside, out int3 id)
+{
+    uint at = group.x + group.y * Row, place = at < _Tally[0] ? _Picked[at] : 0;
+    id = int3(place & 1023, place >> 10 & 1023, place >> 20) * 4 + inside;
+    return at < _Tally[0] && all(id < _Count);
+}
+
+// What the forces in the simulation do to the fine wind in one step
+[numthreads(4, 4, 4)]
+void Drive(uint3 group : SV_GroupID, uint3 inside : SV_GroupThreadID)
+{
+    int3 id;
+    if (!Mine(group, inside, id)) return;
+    _To[id] = 0;
+    float3 at = At(id);
+    if (Wall(at)) return;
+    float edge = Breaded(_Edges.SampleLevel(sampler_linear_clamp, Uv(at), 0));
+    float4 flow = _Flow.SampleLevel(sampler_linear_clamp, Uv(at), 0);
+    // It goes along with the wind and with itself
+    float3 fine = Before(_Fine, at - (flow.xyz + Before(_Fine, at).xyz) * _Step).xyz;
+    if (edge <= 0 && dot(fine, fine) < 1e-4) return;
+    float fast = length(fine);
+
+    // Shear: a swirl that crosses in to faster or slower wind is pulled along by it
+    if (fast > 1e-3)
     {
-        float3 a = at + _WasA.SampleLevel(sampler_linear_clamp, Uv(at), 0).xyz, b = at + _WasB.SampleLevel(sampler_linear_clamp, Uv(at), 0).xyz;
-        // In turbulence the speed goes with the third root of how wide a swirl is
-        float wide = _Wide;
-        for (int n = 0; n < 4; n++, wide /= 2) push += pow(max(wide / _Cell, 1e-3), 1.0 / 3) * Swirl(a, b, wide);
-        push *= speed;
+        float3 way = fine / fast * _Cell / 2;
+        fine -= _Step * fast * (Wind(at + way) - Wind(at - way)) / _Cell;
     }
-    float3 back = at - (wind + push) * _Step, from = back + Before(_Was, back).xyz;
-    // Where this bit came from goes along with the wind over there
-    from += Wind(from) * _Step;
-    float3 off = from - at;
-    // What's stretched too far has mixed by now, and goes back to the simulation
-    off *= exp(-_Step * length(push) / (_Holds * _Wide));
+    // The pull of the earth, and how hard the simulation speeds up or slows down here. Hot, light air gives way more easily than what
+    // the simulation has in this place, and cold, heavy air less. That's what makes heavy air sink in to light air as fingers
+    float3 came = (at - flow.xyz * _Frame - _LowFrame) / _SizeFrame;
+    float3 speeds = _Frame <= 0 || any(came < 0) || any(came > 1) ? 0 : (flow.xyz - _FlowWas.SampleLevel(sampler_linear_clamp, came, 0).xyz) / _Frame;
+    float3 off = Before(_Was, at - flow.xyz * _Step).xyz;
+    float heat = Heat(at), own = Wall(at + off) ? heat : Heat(at + off);
+    fine += _Step * 2 * (own - heat) / max(own + heat, 1) * (speeds + float3(0, 9.81, 0));
+
+    // The simulation knows how much energy its small eddies have, but not where they turn. The swirls here get that energy, as long as
+    // they have less, in the time that they take to turn. With more, or away from the edge, they lose it just as fast
+    float may = _Strength * flow.w * edge, turns = max(max(may, length(fine)), 0.5) / _Wide;
+    float full = dot(fine, fine) / max(may * may, 1e-4);
+    fine *= exp(_Step * turns * clamp(4 * (1 - full), -8, 4));
+
+    // A random nudge to start with. On its own it's too weak to see
+    float seed = 0.2 * may * sqrt(min(_Step * turns, 1));
+    if (seed > 1e-3) fine += seed * Random(at, _Wide / 2);
+    _To[id] = float4(fine, 0);
+}
+
+bool Blocked(int3 id) { return any(id < 0) || any(id >= _Count) || _Walls.SampleLevel(sampler_point_clamp, (id + 0.5) / _Count, 0) > 0; }
+
+// Air this slow can't be pressed together, so what would pile up somewhere has to go around. This is what turns motion in to swirls.
+// And a bit of fire that was moved takes up as much room as in the simulation. Where it got stretched or squeezed, the wind makes up
+// for that within two steps. Or moving fire around would make more or less of it
+[numthreads(4, 4, 4)]
+void Crowd(uint3 group : SV_GroupID, uint3 inside : SV_GroupThreadID)
+{
+    int3 id;
+    if (!Mine(group, inside, id)) return;
+    _One[id] = (_Fine[id + int3(1, 0, 0)].x - _Fine[id - int3(1, 0, 0)].x + _Fine[id + int3(0, 1, 0)].y - _Fine[id - int3(0, 1, 0)].y
+        + _Fine[id + int3(0, 0, 1)].z - _Fine[id - int3(0, 0, 1)].z) / 2;
+    float small = _Size.x / _Count.x;
+    float3 at = At(id), x = float3(small, 0, 0);
+    float3 a = (Before(_Was, at + x.xyy) - Before(_Was, at - x.xyy)).xyz, b = (Before(_Was, at + x.yxy) - Before(_Was, at - x.yxy)).xyz, c = (Before(_Was, at + x.yyx) - Before(_Was, at - x.yyx)).xyz;
+    float room = determinant(float3x3(a, b, c) / (2 * small) + float3x3(1, 0, 0, 0, 1, 0, 0, 0, 1));
+    if (_Step > 0) _One[id] -= log(clamp(room, 0.5, 2)) / (2 * _Step) * small;
+}
+
+[numthreads(4, 4, 4)]
+void Press(uint3 group : SV_GroupID, uint3 inside : SV_GroupThreadID)
+{
+    int3 id;
+    if (!Mine(group, inside, id)) return;
+    float sum = -_Crowding[id];
+    for (int k = 0; k < 6; k++) sum += _Pressure[id + (k >> 1 == int3(0, 1, 2)) * (k & 1 ? 1 : -1)];
+    _One[id] = sum / 6;
+}
+
+[numthreads(4, 4, 4)]
+void Settle(uint3 group : SV_GroupID, uint3 inside : SV_GroupThreadID)
+{
+    int3 id;
+    if (!Mine(group, inside, id)) return;
+    float3 fine = _Fine[id].xyz - float3(_Pressure[id + int3(1, 0, 0)] - _Pressure[id - int3(1, 0, 0)], _Pressure[id + int3(0, 1, 0)] - _Pressure[id - int3(0, 1, 0)], _Pressure[id + int3(0, 0, 1)] - _Pressure[id - int3(0, 0, 1)]) / 2;
+    // Nothing goes in to a wall
+    float3 into = float3(Blocked(id + int3(fine.x > 0 ? 1 : -1, 0, 0)), Blocked(id + int3(0, fine.y > 0 ? 1 : -1, 0)), Blocked(id + int3(0, 0, fine.z > 0 ? 1 : -1)));
+    _To[id] = float4(fine * (1 - into), 0);
+}
+
+[numthreads(4, 4, 4)]
+void Push(uint3 group : SV_GroupID, uint3 inside : SV_GroupThreadID)
+{
+    int3 id;
+    if (!Mine(group, inside, id)) return;
+    _To[id] = 0;
+    float3 at = At(id);
+    if (Wall(at)) return;
+    float3 wind = Wind(at - Wind(at) * _Step / 2), push = _Fine.SampleLevel(sampler_linear_clamp, Uv(at), 0).xyz;
+    float3 back = at - (wind + push) * _Step;
+    // Where this bit came from goes along with the wind over there. Without swirls it has to come out exactly where it was
+    float3 off = Along(back + Before(_Was, back).xyz) - Along(at - wind * _Step);
+    // What's stretched too far has mixed by now, and goes back to the simulation. So does what's left behind without any swirls
+    off *= exp(-_Step * max(length(push), 0.5) / (_Holds * _Wide));
     if (Wall(at + off)) off *= 0.5;
     if (Wall(at + off)) off = 0;
     _To[id] = float4(off, 0);
 }
-
 // Smooth between the cells (cubic), like in Fire.shader
 float2 Look(float3 uv)
 {

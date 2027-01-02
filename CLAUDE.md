@@ -268,13 +268,20 @@ One light goes straight through walls. So with solids in the frames there are ei
 Late smoke still looks black against the standard sky, and that's because the sky is so dark: brightened, the folds are there. `-sky 8` makes the sky and its light 8 times as bright, and then they show. Open fires keep 1, that Dan approved.
 
 ### The breading
-`Shell.cs` and `Shell.compute` give the edge of the fire and the smoke fine folds, on the card, while the film is made. It's a field of its own: for each place, how far away the bit of fire there comes from in the simulation. Swirls that were too small for the simulation change that, and go along with its wind. So the surface itself gets pushed around and folds, no heat or soot is added, and nothing gets blurred by being carried around. That's the difference with the second pass. It only changes the picture, and needs frames with the wind in them.
+`Shell.cs` and `Shell.compute` give the edge of the fire and the smoke fine folds, on the card, while the film is made. It's a fine wind of its own, in cells 2 times smaller, and it only changes the picture. It needs frames with the wind in them.
 
-- `-breading` is the level (Dan): which part of the edge gets it. The places where the small eddies are strongest come first. 0 is off, 0.15 is only the most violent places, and 1 is every edge. Places are ranked for each frame by itself, with the same rule for every scene.
-- `-crisp 6` is how strong it pushes. 1 is what the simulation says, so 6 is for the look. `-crumbs 8` is how wide the widest folds are, in cells. `-loose 2` is how far the surface can be pushed before it goes back. `-finer 2` is how fine its cells are.
-- It takes about 0.1 s for each frame of a ton with 30 cm cells, and the level doesn't make it faster yet: all cells are still gone through.
+**Its swirls come from the forces in the simulation** (Dan: a swirl that was made before and gets tacked on is NOT ok, a random nudge to start one is). The first version laid a ready-made pattern of swirls over the fire. Don't go back to that: it goes wrong in strange conditions. Now:
+- **What drives it:** shear in the wind, the pull of the earth and how hard the air speeds up (hot air gives way more easily than cold), the energy of the small eddies, and walls. The air can't pile up, so that's what turns motion in to swirls.
+- **Nudges** are plain random numbers, too weak to see. Where nothing feeds them they fade.
+- **One way:** it feels the simulation and never pushes back. A swirl lives for a few turns, and less away from the edge.
+- **Nothing gets added.** It keeps for each place how far away the fire there comes from, and not heat or soot, which would blur. A cubic meter of fire has to stay one, or the breading makes light from nothing: without that rule there was 10% more soot and 36% more glow after 1.5 s. Now soot and heat are within 3% in the ton in `room` and an open fireball. The glow is 1% higher to 17% lower, because moved fire isn't as often in the same place as the hottest part. So measure this again after each change.
+
+The dials:
+- `-breading` is the level (Dan): which part of the edge gets it. The places where the small eddies are strongest come first. 0 is off, 0.15 is only the most violent places, and 1 is every edge. Places are ranked for each frame by itself, with the same rule for every scene. In the ton in `room` 0.15 already has nearly all of the fire, so the difference is in the smoke. It doesn't make it faster.
+- `-crisp 4` is how hard the explosion drives it. 1 is as hard as in the simulation, and 8 breaks large lumps up in small folds. `-loose 2` is how far the surface can be pushed before it goes back. `-crumbs 8` is how wide the widest folds are, in cells, and that one shows the least. `-finer 2` is how fine its cells are.
 - `-from` is the height of the camera.
 
+The twitching that Dan saw came from the old pattern: after a jump it started with other swirls, so pictures of two different runs got mixed. Now it gives exactly the same picture each time. All 121 frames of the wide ton take 15 s to draw in the app, and 8 s without breading. It was 52 s, and most of that was light worked out on one core and making large textures again for each frame.
 ### Smooth balloons out of the windows
 One ton in `room` came out as smooth balloons, also with cells of 40 cm and no passes. Three causes:
 - **Nothing disturbed the flow.** The jets leave the windows perfectly smooth, so turbulence has nothing to grow from. `backscatter` lets the small eddies push back, and the balloons break up. A push never takes more energy than the eddies have: when it could, a run with 40 cm and strength 4 crashed. One seed so far.

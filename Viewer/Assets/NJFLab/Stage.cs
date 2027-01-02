@@ -25,7 +25,7 @@ namespace NJFLab.Viewer
         /// <summary>-1 makes the finished picture half as bright.</summary>
         public float exposure = 0;
         /// <summary>See Shell.cs for these.</summary>
-        public float breading = 0, crisp = 6, crumbs = 8, loose = 2;
+        public float breading = 0, crisp = 4, crumbs = 8, loose = 2;
         public int finer = 2;
 
         /// <summary>A fire in the open starts with the look that Dan approved. A ton that comes out of a building needs another exposure.</summary>
