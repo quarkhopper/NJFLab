@@ -216,7 +216,7 @@ namespace NJFLab.Viewer
                 models.gameObject.SetActive(showSolids);
                 foreach (Transform model in models) model.gameObject.SetActive(!breaks);
             }
-            if (breaks && showSolids) shards.Show(transform, frame.Moved, (model, part) => models.GetChild(Mathf.Min(model, models.childCount - 1)).GetComponent<MeshRenderer>().sharedMaterials[part]);
+            if (breaks && showSolids) shards.Show(transform, int.Parse(Path.GetFileNameWithoutExtension(files[n])), frame.Moved, (model, part) => models.GetChild(Mathf.Min(model, models.childCount - 1)).GetComponent<MeshRenderer>().sharedMaterials[part]);
             else shards?.Hide(gone: false);
             if (box == null)
             {

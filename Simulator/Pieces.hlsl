@@ -17,11 +17,11 @@ cbuffer WallValues : register(b0)
 static const float Rubs = 0.6, GivesBack = 0.2, Sliding = 2, Spare = 1.5;
 
 struct Piece { float3 Far, Rest; float4 Turn; float3 Speed, Spin; };        // Turn is x, y, z, w
-struct About { float3 Place, Sunk, Normal; float Mass, Inertia, Thick; int Held, First, Last; };
+struct About { float3 Place, Sunk, Normal; float Mass, Inertia, Thick, Size; int Held, First, Last; };
 struct Joint { int A, B; float3 Way, Arm, Up, Side; float Area, Stiff, Slips, First, Last, Apart, Damp; }; // m2 for each place, Pa/m, Pa/m, and then in m: how far it opens when it starts to let go, when it's through, and when it's gone for good
-struct Crack { float4 Opened, Later; float Energy, Faded, Holds; int Gone; }; // Later: how much later each place starts to let go, as a factor
+struct Crack { float4 Opened, Later; float Energy, Faded, Holds, Rate; int Gone; }; // Later: how much later each place starts to let go, as a factor. Rate: how fast it was torn apart (1/s)
 struct Pulls { float3 Push, TurnA, TurnB; };
-struct Hits { float3 Push, Turn; };
+struct Hits { float3 Push, Turn; float Fast; }; // Fast: how fast something came at it (m/s)
 
 StructuredBuffer<Piece> Now : register(t0);
 StructuredBuffer<About> Info : register(t1);
@@ -53,7 +53,7 @@ void Pull(uint id : SV_DispatchThreadID)
         Joint b = JointList[id];
         Piece p = Now[b.A], q = Now[b.B];
         float3 between = (q.Far - p.Far) + (q.Rest - p.Rest), drift = q.Speed - p.Speed, wayA = Turned3(p.Turn, b.Way), wayB = Turned3(q.Turn, b.Way), way = wayA + wayB;
-        float both = 1 / length(way), most = 0, held = 0, furthest = 0, fades = 0;
+        float both = 1 / length(way), most = 0, held = 0, furthest = 0, fades = 0, fastest = 0;
         way *= both; wayA *= both; wayB *= both;
         [unroll] for (int k = 0; k < 4; k++)
         {
@@ -71,6 +71,7 @@ void Pull(uint id : SV_DispatchThreadID)
                 left = less;
             }
             most = max(most, left);
+            fastest = max(fastest, length(speed));
             // Pressed together it holds, also when it's cracked. When the pieces turn, what counts as apart and what as sliding turns along, and that takes work too
             float stiff = (opens < 0 ? 1 : left) * b.Stiff, slips = left * b.Slips, turns = b.Area * (stiff - slips) * opens;
             held += b.Area / 2 * (stiff * opens * opens + slips * square);
@@ -88,6 +89,7 @@ void Pull(uint id : SV_DispatchThreadID)
             c.Gone = 1;
             c.Energy += held;
             c.Holds = 0;
+            c.Rate = fastest / (2 * length(b.Arm));
             sum = (Pulls)0;
         }
         else if (Carries == 0) c.Faded += fades * Tick;
@@ -140,9 +142,10 @@ void Sort(uint id : SV_DispatchThreadID)
 }
 
 // Like a spring that gives back less than it took, and rubbing
-float3 Touch(float3 way, float3 speed, float deep, float heavy)
+float3 Touch(float3 way, float3 speed, float deep, float heavy, inout float hardest)
 {
     float slow = 20 * Tick, apart = dot(speed, way), push = max(0, heavy / (slow * slow) * deep * (apart < 0 ? 1 : GivesBack * GivesBack));
+    hardest = max(hardest, -apart);
     float3 slides = speed - way * apart;
     float fast = length(slides);
     float3 rubs = fast < 1e-9 ? 0 : slides * (-min(Rubs * push, heavy * fast / slow) / fast);
@@ -159,7 +162,7 @@ void Hit(uint id : SV_DispatchThreadID)
     {
         Piece p = Now[id];
         float3 at = Where(id);
-        float radius = 0.45 * Large, close = 2 * radius, units = me.Mass * 0.01, turns = me.Inertia * 0.05;
+        float units = me.Mass * 0.01, turns = me.Inertia * 0.05;
         // The card finds them in any order. As whole numbers the sum is the same each time
         int3 push = 0, turn = 0;
         int3 mine = Cellars[id];
@@ -172,15 +175,16 @@ void Hit(uint id : SV_DispatchThreadID)
                 if (o == (int)id || any(Cellars[o] != c)) continue;
                 float3 way = Where(o) - at;
                 float far2 = dot(way, way);
-                if (far2 >= close * close || far2 == 0) continue;
+                if (far2 >= 0.81 * Large * Large || far2 == 0) continue;
                 About other = Info[o];
+                float close = 0.45 * (me.Size + other.Size);
                 // Pieces in a corner of the building can be closer than that from the start. Those only bump when they get closer still
                 float far = sqrt(far2), deep = min(close, length(other.Place - me.Place)) - far;
                 if (deep <= 0) continue;
                 way /= far;
                 Piece q = Now[o];
                 float heavy = other.Held != 0 ? me.Mass : me.Mass * other.Mass / (me.Mass + other.Mass);
-                float3 arm = way * (far / 2), push1 = Touch(-way, p.Speed + cross(p.Spin, arm) - q.Speed - cross(q.Spin, -arm), deep, heavy);
+                float3 arm = way * (far / 2), push1 = Touch(-way, p.Speed + cross(p.Spin, arm) - q.Speed - cross(q.Spin, -arm), deep, heavy, h.Fast);
                 push += (int3)round(clamp(push1 / units, -1e8, 1e8));
                 turn += (int3)round(clamp(cross(arm, push1) / turns, -1e8, 1e8));
             }
@@ -191,14 +195,14 @@ void Hit(uint id : SV_DispatchThreadID)
         if (at.y < Large + me.Thick)
         {
             float3 through = Turned3(p.Turn, me.Normal), along = Turned3(p.Turn, cross(me.Normal, abs(me.Normal.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0))), over = cross(through, along);
-            along *= Large / 2 / length(along);
-            over *= Large / 2 / length(over);
+            along *= me.Size / 2 / length(along);
+            over *= me.Size / 2 / length(over);
             for (int k = 0; k < 4; k++)
             {
                 float3 arm = along * ((k & 1) * 2 - 1) + over * ((k & 2) - 1) + through * (through.y > 0 ? -me.Thick / 2 : me.Thick / 2);
                 float deep = -at.y - arm.y;
                 if (deep <= 0) continue;
-                float3 push1 = Touch(float3(0, 1, 0), p.Speed + cross(p.Spin, arm), deep, me.Mass / 4);
+                float3 push1 = Touch(float3(0, 1, 0), p.Speed + cross(p.Spin, arm), deep, me.Mass / 4, h.Fast);
                 h.Push += push1;
                 h.Turn += cross(arm, push1);
             }
@@ -214,7 +218,7 @@ StructuredBuffer<Pulls> PullList : register(t3);
 StructuredBuffer<Hits> HitList : register(t4);
 StructuredBuffer<float4> Outside : register(t5);
 RWStructuredBuffer<Piece> ToNow : register(u0);
-RWStructuredBuffer<float3> Totals : register(u1); // what falling gave, what the air gave, and what bumping took (J)
+RWStructuredBuffer<float4> Totals : register(u1); // what falling gave, what the air gave, and what bumping took (J). Then how fast the hardest hit was (m/s)
 
 [numthreads(64, 1, 1)]
 void Move(uint id : SV_DispatchThreadID)
@@ -235,7 +239,8 @@ void Move(uint id : SV_DispatchThreadID)
     p.Spin += turn * (Tick / me.Inertia);
     float3 mid = (was + p.Speed) * (Tick / 2);
     // Bumping takes what its pushes do against the motion. Counted from the speed before each push, it came out up to 6% too high
-    Totals[id] += float3(-me.Mass * 9.81 * mid.y, dot(outside, mid), -dot(HitList[id].Push, mid) - dot(HitList[id].Turn, (spun + p.Spin) * (Tick / 2)));
+    Totals[id].w = max(Totals[id].w, HitList[id].Fast);
+    Totals[id].xyz += float3(-me.Mass * 9.81 * mid.y, dot(outside, mid), -dot(HitList[id].Push, mid) - dot(HitList[id].Turn, (spun + p.Spin) * (Tick / 2)));
     // What gets rounded off is kept for the next time
     precise float3 goes = p.Speed * Tick + p.Rest, far = p.Far + goes, rest = goes - (far - p.Far);
     p.Far = far;
@@ -291,7 +296,7 @@ void Blow(uint id : SV_DispatchThreadID)
         int3 c = clamp((int3)floor((Where(id) + float3(ZeroX, ZeroY, ZeroZ)) / AirCell), 0, int3(AirWide, AirHigh, AirDeep) - 1);
         float4 a = AirA[c.x + AirWide * (c.y + AirHigh * c.z)];
         float3 wind = a.yzw / a.x - Now[id].Speed;
-        push = wind * min(a.x * length(wind) * AirCell * AirCell / 2, Info[id].Mass / (20 * Tick));
+        push = wind * min(a.x * length(wind) * Info[id].Size * Info[id].Size / 2, Info[id].Mass / (20 * Tick));
     }
     else
         for (int n = 0; n < 6; n++)

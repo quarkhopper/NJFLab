@@ -24,7 +24,7 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs,
 - It looks for a door to guess how high the building is in reality. Check **Height** in the Inspector, because many models are made small.
 - Under that is what each part is made of. Those are guesses from its name, its color, its shape and where it is. Change what's wrong.
 - **Buildings break** where the blast is stronger than their walls. The material decides how heavy, thick and strong a wall is. Windows usually go first, and then the fire gets in through the holes. **Left out** takes a part away.
-- A wall breaks in pieces as large as a **cell**. Smaller cells give smaller pieces, and take longer.
+- A wall first cracks in pieces as large as a **cell**. Those split in smaller bits where they're hit hard. Brick and glass shatter, and wood stays in large panels and splinters.
 - To make buildings unbreakable, set **Buildings break** to 0 in the simulation settings.
 - The explosion sees a wall as at least one cell thick, and it's drawn smooth. With large **cells**, small openings can be closed.
 

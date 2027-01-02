@@ -205,6 +205,30 @@ public class ModelTests
         }
     }
 
+    /// <summary>What splits is cut in bits that together are as much surface as before.</summary>
+    [Fact]
+    public void BitsAreCutFromTheModel()
+    {
+        var model = Room(false);
+        double first = 0, all = 0;
+        var seen = new List<Shards>();
+        Frame? last = null;
+        new PlacedScene([new("bomb", "Bomb", Y: 1.5, Fuel: 5), new("model", "House", Wide: 2, High: 1, Deep: 3, Model: "room")], _ => model).Run(
+            new PlacedScene().Standard.With("airCell", 0.2).With("duration", 0.1).With("fuelBits", 5000).With("framesPerSecond", 100), f => { if (f.Shards != null) seen.Add(f.Shards); last = f; });
+        Assert.True(seen.Count > 1);
+        // All zeros means that it split
+        bool Gone(int p) => p >= 0 && Enumerable.Range(0, 7).All(k => last!.Moved![7 * p + k] == 0);
+        foreach (var shards in seen)
+            foreach (var (_, _, surface, points, piece) in shards.Lists)
+                for (int i = 0; i < surface; i += 3)
+                {
+                    double area = Vector3.Cross(points[i + 1] - points[i], points[i + 2] - points[i]).Length() / 4;
+                    if (shards.First == 0) first += area;
+                    if (!Gone(piece[i])) all += area;
+                }
+        Assert.Equal(first, all, 1e-2 * first);
+    }
+
     /// <summary>A bomb in a closed brick room blows out the window first, and the fire follows. A weak one leaves the walls standing, and a strong one doesn't.</summary>
     [Fact]
     public void WindowsGoFirst()

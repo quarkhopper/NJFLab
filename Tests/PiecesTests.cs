@@ -142,4 +142,43 @@ public class PiecesTests
         Assert.False(Gone(least));
         Assert.True(Gone(most));
     }
+
+    /// <summary>A loose piece that hits the ground harder splits finer, tough wood less than brick, and no weight or energy gets lost.</summary>
+    [Fact]
+    public void SplitsFinerWhenHitHarder()
+    {
+        (int Bits, double Off) Falls(string name, double speed)
+        {
+            var p = new Pieces(Card, 0.4);
+            // One that's held, and one that's torn off it by a push that gives it this speed
+            p.Add(new(0, 1.3, 0), new(0, 0, 1), Stuff.Of(name), 0.16, true);
+            p.Add(new(0.4, 1.3, 0), new(0, 0, 1), Stuff.Of(name), 0.16, false);
+            p.Join(0, 1);
+            p.Stand();
+            double mass = p.Mass(1), until = 2e-4;
+            p.AddLoad(1, new(0, -speed * mass / until, 0));
+            Go(p, until);
+            p.ClearLoad();
+            p.Shatter(n => false);
+            p.SendLoad();
+            int bits = 1; // at the first hit, because later they also split each other
+            while (p.Time < 0.8)
+            {
+                Go(p, p.Time + 0.004);
+                var bursts = p.Shatter(n => p.At(n).Y < 0.5); // only what the ground does to it
+                if (bits == 1 && bursts.Count > 0) bits = bursts[0].Spots.Length;
+            }
+            var left = Enumerable.Range(1, p.Count - 1).Where(n => !p.Split(n)).ToList();
+            Assert.Equal(mass, left.Sum(p.Mass), 1e-9 * mass);
+            double went = p.Pushed + p.Fell;
+            return (bits, (p.Moving + p.StretchedMore + p.Cracked + p.Faded) / went - 1);
+        }
+        var (slow, a) = Falls("Brick", 1);
+        var (fast, b) = Falls("Brick", 20);
+        var (wood, c) = Falls("Wood", 1);
+        Assert.True(slow > 1);
+        Assert.True(fast > 1.2 * slow, $"{fast} and {slow}");
+        Assert.True(wood < slow, $"{wood} and {slow}");
+        foreach (double off in new[] { a, b, c }) Assert.InRange(off, -0.02, 0.02);
+    }
 }

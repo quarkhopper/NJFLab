@@ -4,8 +4,9 @@ namespace NJFLab.Simulator;
 
 /// <summary>What a wall is made of, for walls that break. Strength is for pulling (Pa), and the crack energy is in J for each m2 of crack.</summary>
 /// <param name="Thick">How thick a wall of it usually is (m). Imported models are hollow, so nothing in them says it.</param>
+/// <param name="Grain">How many times longer than wide its splinters are, along a level line. 1 for what has no grain.</param>
 /// <param name="Panel">What's built from panels or frames holds together in parts about this large (m), and lets go where those are fixed to each other. 0 for what isn't.</param>
-public sealed record Stuff(string Name, double Stiffness, double Density, double Strength, double CrackEnergy, double Thick, double Panel = 0)
+public sealed record Stuff(string Name, double Stiffness, double Density, double Strength, double CrackEnergy, double Thick, double Panel = 0, double Grain = 1)
 {
     // From memory, in round numbers, for ordinary walls and not for the pure material. So brick is as weak as its mortar, a roof weighs as
     // much as its tiles and beams together, and wood is a frame with boards, that lets go at the nails. Brick, concrete and glass are set so that a
@@ -14,7 +15,7 @@ public sealed record Stuff(string Name, double Stiffness, double Density, double
     static readonly Stuff[] all =
     [
         new("Brick", 6e9, 1800, 0.6e6, 40, 0.25), new("Concrete", 30e9, 2400, 1e6, 100, 0.2), new("Stone", 10e9, 2200, 0.6e6, 60, 0.35), new("Plaster", 6e9, 1700, 0.4e6, 40, 0.22),
-        new("Wood", 3e9, 450, 1.5e6, 2000, 0.1, 2.5), new("Roof tiles", 2e9, 900, 0.5e6, 200, 0.1, 2.5), new("Metal", 200e9, 7800, 200e6, 1e5, 0.005, 3), new("Glass", 70e9, 2500, 3e6, 8, 0.006),
+        new("Wood", 3e9, 450, 1.5e6, 2000, 0.1, 2.5, 5), new("Roof tiles", 2e9, 900, 0.5e6, 200, 0.1, 2.5), new("Metal", 200e9, 7800, 200e6, 1e5, 0.005, 3), new("Glass", 70e9, 2500, 3e6, 8, 0.006),
     ];
     public static Stuff Of(string name) => all.FirstOrDefault(s => s.Name == name) ?? all[0];
 }
@@ -48,20 +49,24 @@ public sealed class Pieces(Graphics g, double size)
     struct Three(Vec3 a) { public float X = (float)a.X, Y = (float)a.Y, Z = (float)a.Z; public readonly Vec3 Vec => new(X, Y, Z); }
     [StructLayout(LayoutKind.Sequential)] struct Four { public float X, Y, Z, W; }
     [StructLayout(LayoutKind.Sequential)] struct Piece { public Three Far, Rest; public Four Turn; public Three Speed, Spin; }
-    [StructLayout(LayoutKind.Sequential)] struct About { public Three Place, Sunk, Normal; public float Mass, Inertia, Thick; public int Held, First, Last; }
+    [StructLayout(LayoutKind.Sequential)] struct About { public Three Place, Sunk, Normal; public float Mass, Inertia, Thick, Size; public int Held, First, Last; }
     [StructLayout(LayoutKind.Sequential)] struct Joint { public int A, B; public Three Way, Arm, Up, Side; public float Area, Stiff, Slips, First, Last, Apart, Damp; }
-    [StructLayout(LayoutKind.Sequential)] struct Crack { public Four Opened, Later; public float Energy, Faded, Holds; public int Gone; }
+    [StructLayout(LayoutKind.Sequential)] struct Crack { public Four Opened, Later; public float Energy, Faded, Holds, Rate; public int Gone; }
     [StructLayout(LayoutKind.Sequential)] struct Pulls { public Three Push, TurnA, TurnB; }
-    [StructLayout(LayoutKind.Sequential)] struct Hits { public Three Push, Turn; }
+    [StructLayout(LayoutKind.Sequential)] struct Hits { public Three Push, Turn; public float Fast; }
     [StructLayout(LayoutKind.Sequential)] struct Spot { public int X, Y, Z; }
 
     readonly List<Vec3> at = [], normal = [];
     readonly List<Stuff> stuff = [];
-    readonly List<double> mass = [];
-    readonly List<bool> held = [];
+    readonly List<double> mass = [], wide = [];
+    readonly List<bool> held = [], split = [];
     readonly List<Joint> joints = [];
     Vec3[] sunk = [], outside = [];
-    double[] inertia = [];
+    double[] inertia = [], hardest = [];
+    bool[] torn = [];               // how it was torn off has been looked at
+    int room;                       // for how many pieces there's room on the card
+    double splitting;               // what the cracks of splitting took (J)
+    readonly Random dice = new(1);
     Piece[] pieces = [];
     Crack[] cracks = [];
     Values values;
@@ -92,8 +97,8 @@ public sealed class Pieces(Graphics g, double size)
     public (float X, float Y, float Z, float W) Turn(int n) => (pieces[n].Turn.X, pieces[n].Turn.Y, pieces[n].Turn.Z, pieces[n].Turn.W);
 
     /// <summary>In J, like all that follows.</summary>
-    public double Moving => pieces.Select((p, n) => (mass[n] * Vec3.Dot(p.Speed.Vec, p.Speed.Vec) + inertia[n] * Vec3.Dot(p.Spin.Vec, p.Spin.Vec)) / 2).Sum();
-    public double Cracked => cracks.Sum(c => (double)c.Energy);
+    public double Moving => pieces.Take(Count).Select((p, n) => (mass[n] * Vec3.Dot(p.Speed.Vec, p.Speed.Vec) + inertia[n] * Vec3.Dot(p.Spin.Vec, p.Spin.Vec)) / 2).Sum();
+    public double Cracked => splitting + cracks.Sum(c => (double)c.Energy);
     /// <summary>What the joints hold, like a spring, since it stood still.</summary>
     public double StretchedMore => cracks.Sum(c => (double)c.Holds) - standing;
     /// <summary>What springing back, bumping and rubbing took.</summary>
@@ -118,6 +123,8 @@ public sealed class Pieces(Graphics g, double size)
         stuff.Add(of);
         mass.Add(area * of.Thick * of.Density);
         held.Add(holds);
+        split.Add(false);
+        wide.Add(size);
         return at.Count - 1;
     }
 
@@ -150,10 +157,12 @@ public sealed class Pieces(Graphics g, double size)
     public void Stand()
     {
         int n = Count;
-        (sunk, outside) = (new Vec3[n], new Vec3[n]);
-        pieces = [.. Enumerable.Range(0, n).Select(_ => new Piece { Turn = new() { W = 1 } })];
+        room = n + Math.Min(20 * n, 100000);
+        (sunk, outside, hardest, torn) = (new Vec3[room], new Vec3[room], new double[room], new bool[room]);
+        pieces = [.. Enumerable.Range(0, room).Select(_ => new Piece { Turn = new() { W = 1 } })];
         cracks = [.. joints.Select(_ => new Crack { Later = new() { X = 1, Y = 1, Z = 1, W = 1 } })];
-        inertia = [.. Enumerable.Range(0, n).Select(i => mass[i] * (size * size + Thick(i) * Thick(i)) / 12)];
+        inertia = new double[room];
+        for (int i = 0; i < n; i++) inertia[i] = mass[i] * (size * size + Thick(i) * Thick(i)) / 12;
         if (n == 0) return;
         // What isn't connected to the ground stays where it is, like a lamp in a model that hangs in the air
         int[] of = Clusters();
@@ -182,10 +191,10 @@ public sealed class Pieces(Graphics g, double size)
 
     void ToCard()
     {
-        int n = Count, many = joints.Count, buckets = 64;
+        int n = room, many = joints.Count, buckets = 64;
         while (buckets < 2 * n) buckets *= 2;
-        values = new() { Pieces = n, Joints = many, Buckets = buckets, Large = (float)size, Tick = (float)Step };
-        (now, info, blows, totals, hits) = (g.Make<Piece>(n), g.Make<About>(n), g.Make<Four>(n), g.Make<Three>(n), g.Make<Hits>(n));
+        values = new() { Pieces = Count, Joints = many, Buckets = buckets, Large = (float)size, Tick = (float)Step };
+        (now, info, blows, totals, hits) = (g.Make<Piece>(n), g.Make<About>(n), g.Make<Four>(n), g.Make<Four>(n), g.Make<Hits>(n));
         (jointList, crackList, pulls, touching) = (g.Make<Joint>(many), g.Make<Crack>(many), g.Make<Pulls>(many), g.Make<int>(2 * many));
         (heads, nexts, cellars, sides) = (g.Make<uint>(buckets), g.Make<uint>(n), g.Make<Spot>(n), g.Make<int>(6 * n));
         (leaving, moves) = (g.Make<uint>(1), g.Make<Two>((n + 63) / 64));
@@ -203,10 +212,12 @@ public sealed class Pieces(Graphics g, double size)
         var mine = Enumerable.Range(0, Count).Select(_ => new List<int>()).ToArray();
         for (int j = 0; j < joints.Count; j++) { mine[joints[j].A].Add(j + 1); mine[joints[j].B].Add(-j - 1); }
         int first = 0;
-        g.Send<About>(info, [.. mine.Select((list, i) => new About
+        var all = new About[room];
+        for (int i = 0; i < Count; i++) all[i] = new()
         {
-            Place = new(at[i]), Sunk = new(sunk[i]), Normal = new(normal[i]), Mass = (float)mass[i], Inertia = (float)inertia[i], Thick = (float)Thick(i), Held = held[i] ? 1 : 0, First = first, Last = first += list.Count,
-        })]);
+            Place = new(at[i]), Sunk = new(sunk[i]), Normal = new(normal[i]), Mass = (float)mass[i], Inertia = (float)inertia[i], Thick = (float)Thick(i), Size = (float)wide[i], Held = held[i] ? 1 : 0, First = first, Last = first += mine[i].Count,
+        };
+        g.Send<About>(info, all);
         if (joints.Count > 0) g.Send<int>(touching, [.. mine.SelectMany(l => l)]);
     }
 
@@ -254,7 +265,7 @@ public sealed class Pieces(Graphics g, double size)
         (double Moving, double Lacks) Measure()
         {
             g.Run("Watch", [now, info], [moves], Groups(Count));
-            var all = new Two[Groups(Count)];
+            var all = new Two[Groups(room)];
             g.Fetch<Two>(moves, all);
             return (all.Sum(a => (double)a.X), all.Sum(a => (double)a.Y));
         }
@@ -266,7 +277,13 @@ public sealed class Pieces(Graphics g, double size)
     public void AddLoad(int n, Vec3 push) => outside[n] += push;
 
     /// <param name="open">Six for each piece: the open cell on that side, or -1. The first is -2 if the piece is out of its place.</param>
-    internal void SendSides(int[] open) { if (Count > 0) g.Send<int>(sides, open); }
+    internal void SendSides(int[] open)
+    {
+        if (Count == 0) return;
+        var all = new int[6 * room];
+        open.CopyTo(all, 0);
+        g.Send<int>(sides, all);
+    }
 
     /// <summary>The air pushes on it, as it is now on the card.</summary>
     /// <param name="zero">Where the middle of the scene is, from the corner of the air.</param>
@@ -314,10 +331,10 @@ public sealed class Pieces(Graphics g, double size)
     /// <summary>Often enough, because numbers on the card have few digits.</summary>
     void TakeTotals()
     {
-        var all = new Three[Count];
-        g.Fetch<Three>(totals, all);
+        var all = new Four[room];
+        g.Fetch<Four>(totals, all);
         g.Clear(totals);
-        foreach (var s in all) { Fell += s.X; Pushed += s.Y; bumped += s.Z; }
+        for (int n = 0; n < Count; n++) { Fell += all[n].X; Pushed += all[n].Y; bumped += all[n].Z; hardest[n] = Math.Max(hardest[n], all[n].W); }
     }
 
     /// <summary>Gets everything back from the card.</summary>
@@ -327,6 +344,88 @@ public sealed class Pieces(Graphics g, double size)
         g.Fetch<Piece>(now, pieces);
         if (joints.Count > 0) g.Fetch<Crack>(crackList, cracks);
         TakeTotals();
+    }
+
+    /// <summary>One piece that became smaller ones: those follow each other from First on, in the order of Spots.</summary>
+    public readonly record struct Burst(int Parent, int First, Vec3[] Spots, Vec3 Along, double Grain);
+
+    /// <summary>There was no room for more bits, so from then on nothing split.</summary>
+    public bool Full { get; private set; }
+    /// <summary>It was split, and its bits took its place.</summary>
+    public bool Split(int n) => split[n];
+
+    /// <summary>
+    /// Loose pieces split in smaller ones, as fine as they were torn off or hit. A bit of size s that's torn apart at a rate e has density x e^2 s^2 / 24 of
+    /// motion inside it for each m3, and its new cracks take crack energy / s. Together that's least where s^3 = 12 x crack energy / (density x e^2). So
+    /// what's brittle or hit hard gets fine, and what's tough stays large. The cracks take their energy from the motion, and where there isn't enough of it
+    /// there are fewer. Only after Fetch.
+    /// </summary>
+    /// <param name="may">If it's out of its place.</param>
+    public List<Burst> Shatter(Func<int, bool> may)
+    {
+        const double Smallest = 0.04; // m. Finer than that it's dust, and there would be too many
+        const int Most = 16;          // at once. A bit that lands can split again
+        var done = new List<Burst>();
+        int had = Count;
+        var holds = new int[had];
+        var rate = new double[had];
+        for (int j = 0; j < joints.Count; j++)
+            foreach (int n in new[] { joints[j].A, joints[j].B })
+                if (cracks[j].Gone == 0) holds[n]++; else rate[n] = Math.Max(rate[n], cracks[j].Rate);
+        for (int p = 0; p < had; p++)
+        {
+            if (held[p] || holds[p] > 0 || !may(p)) continue;
+            var of = stuff[p];
+            double side = wide[p], fast = hardest[p], tears = torn[p] ? 0 : rate[p], sound = Math.Min(Fastest, Math.Sqrt(of.Stiffness / of.Density));
+            (hardest[p], torn[p]) = (0, true);
+            // A knock that's too weak for the material does nothing
+            if (fast * of.Density * sound < of.Strength) fast = 0;
+            bool hit = fast / side > tears;
+            double fine = Math.Max(Smallest, Math.Cbrt(12 * of.CrackEnergy / (of.Density * Math.Pow(Math.Max(Math.Max(fast / side, tears), 1e-3), 2)))), many = Math.Min(Most, side * side / (fine * fine));
+            int along = Math.Max(1, (int)Math.Round(Math.Sqrt(many / of.Grain))), over = Math.Max(1, (int)Math.Round(many / along));
+            Vec3 speed = pieces[p].Speed.Vec, spin = pieces[p].Spin.Vec;
+            double Motion(int n) => (mass[n] * Vec3.Dot(pieces[n].Speed.Vec, pieces[n].Speed.Vec) + inertia[n] * Vec3.Dot(pieces[n].Spin.Vec, pieces[n].Spin.Vec)) / 2;
+            double moves = Motion(p), has = hit ? mass[p] * fast * fast / 2 : moves / 2, each = of.CrackEnergy * of.Thick * side;
+            while (along * over > 1 && each * (along + over - 2) > has) if (over > 1) over--; else along--;
+            if (along * over < 2) continue;
+            if (Count + along * over > room) { Full = true; break; }
+
+            Vec3 across = normal[p], level = Math.Abs(across.Y) < 0.95 ? Vec3.Cross(across, new(0, 1, 0)) : new(1, 0, 0);
+            level -= across * Vec3.Dot(level, across);
+            level *= 1 / Length(level);
+            Vec3 up = Vec3.Cross(across, level);
+            int first = Count, bits = along * over;
+            var spots = new Vec3[bits];
+            double after = 0;
+            for (int n = 0; n < bits; n++)
+            {
+                double Spot(int k, int all) => ((k + 0.5 + 0.6 * (dice.NextDouble() - 0.5)) / all - 0.5) * side;
+                Vec3 off = spots[n] = level * Spot(n % along, along) + up * Spot(n / along, over), now = Turned(pieces[p].Turn, off);
+                int b = first + n;
+                at.Add(at[p] + off); normal.Add(across); stuff.Add(of); mass.Add(mass[p] / bits); held.Add(false); split.Add(false); wide.Add(side / Math.Sqrt(bits));
+                inertia[b] = mass[b] * (wide[b] * wide[b] + of.Thick * of.Thick) / 12;
+                sunk[b] = sunk[p];
+                torn[b] = true;
+                Vec3 far = pieces[p].Far.Vec + pieces[p].Rest.Vec + now - off;
+                pieces[b] = new() { Far = new(far), Turn = pieces[p].Turn, Speed = new(speed + Vec3.Cross(spin, now)), Spin = new(spin) };
+                after += Motion(b);
+            }
+            // What the cracks take comes out of the hit, or else out of how fast it flies
+            double takes = each * (along + over - 2), part = after > 0 ? Math.Sqrt((hit ? moves : moves - takes) / after) : 1;
+            for (int b = first; b < Count; b++) (pieces[b].Speed, pieces[b].Spin) = (new(pieces[b].Speed.Vec * part), new(pieces[b].Spin.Vec * part));
+            splitting += takes;
+            if (hit) bumped -= takes;
+            (held[p], split[p]) = (true, true);
+            pieces[p] = new() { Far = new(new(0, -1e6, 0)) }; // out of the way
+            done.Add(new(p, first, spots, level, of.Grain));
+        }
+        if (done.Count == 0) return done;
+        values.Pieces = Count;
+        g.Send<Piece>(now, pieces);
+        SendInfo();
+        return done;
+
+        static Vec3 Turned(Four q, Vec3 a) { Vec3 v = new(q.X, q.Y, q.Z), c = Vec3.Cross(v, a); return a + (c * q.W + Vec3.Cross(v, c)) * 2; }
     }
 
     /// <summary>Which pieces still hang together: a number for each.</summary>

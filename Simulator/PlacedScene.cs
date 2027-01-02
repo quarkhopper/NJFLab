@@ -109,7 +109,7 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>
         var (points, tets) = boxes.Length > 0 ? air.Blocks(zero, drawn) : ([], []);
 
         // The first frame says how everything is cut
-        Frame Look() { var cut = shards; shards = null; return new(air.Time, points, tets, air.Picture(zero), cut, breaking?.Moved()); }
+        Frame Look() { var cut = shards ?? breaking?.New(); shards = null; return new(air.Time, points, tets, air.Picture(zero), cut, breaking?.Moved()); }
 
         // Anything thinner than a cell would have holes
         bool In(Thing b, Vec3 at)
@@ -195,7 +195,8 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>
             [],
             [
                 breaking == null ? "The boxes and models never move, never break and take no heat from the air. What's thinner than a cell is made as thick as one."
-                    : "Walls break between pieces as large as a cell. The air pushes them, but what they take from it stays in the air, and pieces that fly don't stop any air.",
+                    : "Walls break between pieces as large as a cell, and loose ones split in bits down to 4 cm. The air pushes them, but what they take from it stays in the air, and pieces that fly don't stop any air.",
+                .. breaking?.Pieces.Full == true ? ["There were too many bits to split any further."] : Array.Empty<string>(),
                 .. breaking?.Pieces.TooLarge.Count > 0 ? [$"The pieces are too large to follow the cracks in: {string.Join(", ", breaking.Pieces.TooLarge)}. Those take more energy to break than they really do."] : Array.Empty<string>(),
                 .. late && dials.SlowSound > 0 ? ["Sound wasn't slowed down, because there are bombs that go off later."] : Array.Empty<string>(),
                 .. !late && dials.SlowSound > 0 ? [$"Sound was slowed down {Dials.Text(Math.Round(air.Slower, 1))} times at the end. Heat that left the scene since then partly counts as still there."] : Array.Empty<string>(),
@@ -206,8 +207,9 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>
             if (breaking == null) yield break;
             var p = breaking.Pieces;
             double went = p.Pushed + p.Fell, has = p.Moving + p.StretchedMore + p.Cracked + p.Faded;
-            yield return new("Pieces of wall", "", p.Count, Settles: false);
-            yield return new("Wall that's gone from its place", "%", 100.0 * breaking.Opened / p.Count, Settles: false);
+            yield return new("Pieces of wall", "", breaking.Cells.Length, Settles: false);
+            yield return new("Bits that split off", "", p.Count - breaking.Cells.Length, Settles: false);
+            yield return new("Wall that's gone from its place", "%", 100.0 * breaking.Opened / breaking.Cells.Length, Settles: false);
             yield return new("Energy of the cracks", "kJ", p.Cracked / 1000, Settles: false);
             yield return new("Push of the air on the walls", "kJ", p.Pushed / 1000, Settles: false);
             yield return new("Energy of the walls that got lost", "%", went > 0 ? 100 * (1 - has / went) : 0, Settles: false);
