@@ -22,7 +22,7 @@ public class BurningTests
     public void HeatsUpAsFastAsItShould(string of, double time)
     {
         const double Light = 2000;
-        var h = Hot.Of(Stuff.Of(of));
+        var h = Stuff.Of(of).Heat;
         var p = Board(of);
         p.Shine(Light, time / 200, 200);
         double exact = 2 * 0.88 * Light * Math.Sqrt(time / (Math.PI * h.Carries * h.Holds));

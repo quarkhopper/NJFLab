@@ -9,26 +9,23 @@ namespace NJFLab.Simulator;
 /// </summary>
 public static class Profile
 {
-    public const string Glass = "Glass", Open = "Left out";
-    /// <summary>What a part can be made of. Glass breaks at the first push, so it doesn't stop any air.</summary>
-    public static readonly string[] Stuffs = ["Brick", "Concrete", "Stone", "Plaster", "Wood", "Roof tiles", "Metal", Glass, "Pork", "Hair", "Cloth", Open];
-    public static bool Stops(string stuff) => stuff != Glass && stuff != Open;
-
     const float Door = 2.3f; // m, with its frame
 
-    static readonly (string Word, string Stuff)[] Words =
+    static readonly (Stuff Stuff, string[] Words)[] Named =
     [
-        ("glass", Glass), ("window", Glass), ("pane", Glass), ("brick", "Brick"), ("roof", "Roof tiles"), ("shingle", "Roof tiles"), ("tile", "Roof tiles"), ("wood", "Wood"), ("door", "Wood"), ("plank", "Wood"), ("timber", "Wood"),
-        ("concrete", "Concrete"), ("cement", "Concrete"), ("metal", "Metal"), ("steel", "Metal"), ("iron", "Metal"), ("copper", "Metal"), ("alumin", "Metal"), ("stone", "Stone"), ("marble", "Stone"), ("plaster", "Plaster"), ("stucco", "Plaster"),
+        (Stuff.Glass, ["glass", "window", "pane"]), (Stuff.Brick, ["brick"]), (Stuff.RoofTiles, ["roof", "shingle", "tile"]), (Stuff.Wood, ["wood", "door", "plank", "timber"]), (Stuff.Concrete, ["concrete", "cement"]),
+        (Stuff.Metal, ["metal", "steel", "iron", "copper", "alumin"]), (Stuff.Stone, ["stone", "marble"]), (Stuff.Plaster, ["plaster", "stucco"]),
     ];
 
     // What a character can wear or grow. The rest of it is pork
-    static readonly (string Word, string Stuff)[] Worn =
+    static readonly (Stuff Stuff, string[] Words)[] Worn =
     [
-        ("shoe", "Cloth"), ("boot", "Cloth"), ("hair", "Hair"), ("fur", "Hair"), ("mane", "Hair"), ("bangs", "Hair"), ("beard", "Hair"), ("lash", "Hair"), ("metal", "Metal"), ("buckle", "Metal"), ("chain", "Metal"), ("helmet", "Metal"),
-        ("cloth", "Cloth"), ("leather", "Cloth"), ("outfit", "Cloth"), ("shirt", "Cloth"), ("top", "Cloth"), ("hood", "Cloth"), ("jacket", "Cloth"), ("coat", "Cloth"), ("dress", "Cloth"), ("skirt", "Cloth"), ("pant", "Cloth"), ("short", "Cloth"), ("sock", "Cloth"), ("stocking", "Cloth"),
-        ("glove", "Cloth"), ("sleeve", "Cloth"), ("belt", "Cloth"), ("strap", "Cloth"), ("choker", "Cloth"), ("collar", "Cloth"), ("underwear", "Cloth"), ("hat", "Cloth"), ("bra", "Cloth"),
+        (Stuff.Cloth, ["shoe", "boot"]), (Stuff.Hair, ["hair", "fur", "mane", "bangs", "beard", "lash"]), (Stuff.Metal, ["metal", "buckle", "chain", "helmet"]),
+        (Stuff.Cloth, ["cloth", "leather", "outfit", "shirt", "top", "hood", "jacket", "coat", "dress", "skirt", "pant", "short", "sock", "stocking", "glove", "sleeve", "belt", "strap", "choker", "collar", "underwear", "hat", "bra"]),
     ];
+
+    /// <summary>The first material with a word that's in the name.</summary>
+    static Stuff? In(string name, (Stuff Stuff, string[] Words)[] list) => list.FirstOrDefault(s => s.Words.Any(w => name.Contains(w, StringComparison.OrdinalIgnoreCase))).Stuff;
     static readonly string[] Body = ["body", "skin", "face", "head", "hair", "fur", "ear", "tail", "eye", "hand", "feet", "paw", "teeth", "tongue"];
 
     /// <summary>Somebody, and not something: it has bones, or at least two parts are named after those of a body.</summary>
@@ -40,7 +37,7 @@ public static class Profile
         public int Slot;
         public float Area, Steep, Sloped;
         public Vector3 Low = new(float.MaxValue), High = new(float.MinValue);
-        public string Stuff = "";
+        public Stuff Stuff = Stuff.Brick;
         public bool Boarded;
         public Vector3 Size => High - Low;
     }
@@ -71,29 +68,29 @@ public static class Profile
             if (up < 0.3f) piece.Steep += area; else if (up < 0.97f) piece.Sloped += area;
             foreach (var p in new[] { a, b, c }) (piece.Low, piece.High) = (Vector3.Min(piece.Low, p), Vector3.Max(piece.High, p));
         }
-        foreach (var piece in pieces.Values) piece.Stuff = alive ? Worn.FirstOrDefault(w => slots[piece.Slot].Name.Contains(w.Word, StringComparison.OrdinalIgnoreCase)).Stuff ?? "Pork" : Guess(piece, slots[piece.Slot], model.Size);
+        foreach (var piece in pieces.Values) piece.Stuff = alive ? In(slots[piece.Slot].Name, Worn) ?? Stuff.Pork : Guess(piece, slots[piece.Slot], model.Size);
         if (!alive) Boards([.. pieces.Values], model.Size);
 
         var groups = pieces.Values.GroupBy(p => (p.Slot, p.Stuff)).OrderByDescending(g => g.Sum(p => p.Area)).ToList();
-        model.Parts = [.. groups.Select(g => new Model.Part(slots[g.Key.Slot].Name, slots[g.Key.Slot].Color.X, slots[g.Key.Slot].Color.Y, slots[g.Key.Slot].Color.Z, g.Key.Stuff, g.Sum(p => p.Area), g.Count()))];
+        model.Parts = [.. groups.Select(g => new Model.Part(slots[g.Key.Slot].Name, slots[g.Key.Slot].Color.X, slots[g.Key.Slot].Color.Y, slots[g.Key.Slot].Color.Z, g.Key.Stuff.Name, g.Sum(p => p.Area), g.Count()))];
         var number = groups.Select((g, n) => (g.Key, n)).ToDictionary(p => p.Key, p => p.n);
         for (int t = 0; t < mine.Length; t++) model.Of[t] = number[(mine[t].Slot, mine[t].Stuff)];
         model.RealHeight = alive ? 0 : RealHeight(pieces.Values, model.Size);
     }
 
-    static string Guess(Piece p, (string Name, Vector3 Color) slot, Vector3 all)
+    static Stuff Guess(Piece p, (string Name, Vector3 Color) slot, Vector3 all)
     {
-        foreach (var (word, stuff) in Words) if (slot.Name.Contains(word, StringComparison.OrdinalIgnoreCase)) return stuff;
+        if (In(slot.Name, Named) is { } named) return named;
         var (r, g, b) = (slot.Color.X, slot.Color.Y, slot.Color.Z);
         float light = 0.21f * r + 0.72f * g + 0.07f * b, most = MathF.Max(r, MathF.Max(g, b)), least = MathF.Min(r, MathF.Min(g, b));
         bool gray = most - least < 0.25f * most + 0.01f, steep = p.Steep > 0.6f * p.Area, sloped = p.Sloped > 0.4f * p.Area;
         float flat = MathF.Min(p.Size.X, p.Size.Z), wide = MathF.Max(p.Size.X, p.Size.Z);
         // Windows are the dark panes: upright, flat, and much smaller than the building
-        if (gray && light < 0.1f && steep && flat < 0.1f * p.Size.Y && p.Size.Y < 0.4f * all.Y && wide < 0.4f * MathF.Max(all.X, all.Z)) return Glass;
-        if (sloped && p.High.Y > 0.5f * all.Y) return "Roof tiles";
-        if (!gray && r > 1.2f * g && g > 1.2f * b && light < 0.2f) return "Wood"; // brown
-        if (!gray && r > 1.8f * g) return "Brick"; // red
-        return light > 0.3f ? "Plaster" : gray ? "Stone" : "Plaster";
+        if (gray && light < 0.1f && steep && flat < 0.1f * p.Size.Y && p.Size.Y < 0.4f * all.Y && wide < 0.4f * MathF.Max(all.X, all.Z)) return Stuff.Glass;
+        if (sloped && p.High.Y > 0.5f * all.Y) return Stuff.RoofTiles;
+        if (!gray && r > 1.2f * g && g > 1.2f * b && light < 0.2f) return Stuff.Wood; // brown
+        if (!gray && r > 1.8f * g) return Stuff.Brick; // red
+        return light <= 0.3f && gray ? Stuff.Stone : Stuff.Plaster;
     }
 
     /// <summary>
@@ -102,7 +99,7 @@ public static class Profile
     static void Boards(List<Piece> pieces, Vector3 all)
     {
         static float Long(Piece p) => MathF.Max(p.Size.X, p.Size.Z);
-        foreach (var strips in pieces.Where(p => p.Stuff != Glass && p.Steep > 0.5f * p.Area && p.Size.Y > 0.01f * all.Y && p.Size.Y < 0.1f * all.Y && Long(p) > 4 * p.Size.Y).GroupBy(p => p.Slot))
+        foreach (var strips in pieces.Where(p => p.Stuff != Stuff.Glass && p.Steep > 0.5f * p.Area && p.Size.Y > 0.01f * all.Y && p.Size.Y < 0.1f * all.Y && Long(p) > 4 * p.Size.Y).GroupBy(p => p.Slot))
         {
             float high = strips.Select(p => p.Size.Y).Order().ElementAt(strips.Count() / 2);
             var boards = strips.Where(p => MathF.Abs(p.Size.Y - high) < 0.2f * high).ToList();
@@ -112,7 +109,7 @@ public static class Profile
             {
                 Vector3 shared = Vector3.Min(p.High, top) - Vector3.Max(p.Low, low);
                 bool behind = p.Steep > 0.5f * p.Area && shared.X > 0.6f * size.X && shared.Y > 0.5f * size.Y && shared.Z > 0.6f * size.Z;
-                if (p.Stuff != Glass && p.Stuff != "Roof tiles" && (p.Slot == strips.Key || behind)) (p.Stuff, p.Boarded) = ("Wood", true);
+                if (p.Stuff != Stuff.Glass && p.Stuff != Stuff.RoofTiles && (p.Slot == strips.Key || behind)) (p.Stuff, p.Boarded) = (Stuff.Wood, true);
             }
         }
     }
@@ -125,7 +122,7 @@ public static class Profile
     {
         float near = 0.01f * all.Y;
         var doors = new List<(Vector3 Low, Vector3 High)>();
-        foreach (var p in pieces.Where(p => p.Stuff == "Wood" && !p.Boarded && p.Steep > 0.5f * p.Area && p.High.Y < 0.5f * all.Y))
+        foreach (var p in pieces.Where(p => p.Stuff == Stuff.Wood && !p.Boarded && p.Steep > 0.5f * p.Area && p.High.Y < 0.5f * all.Y))
         {
             var (low, high) = (p.Low, p.High);
             for (int n = doors.Count - 1; n >= 0; n--)

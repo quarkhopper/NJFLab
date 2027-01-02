@@ -87,7 +87,7 @@ public class ModelTests
         var m = Room(false, packed);
         Assert.Equal(new Vector3(2, 1, 3), m.Size); // moved back to the middle, and in meters
         Assert.Equal(12, m.Of.Length);
-        Assert.Equal([("Bricks", "Brick"), ("WindowGlass", Profile.Glass)], m.Parts.Select(p => (p.Name, p.Stuff)));
+        Assert.Equal([("Bricks", "Brick"), ("WindowGlass", Stuff.Glass.Name)], m.Parts.Select(p => (p.Name, p.Stuff)));
         Assert.Equal(20, m.Parts[0].Area, 1e-3);
         Assert.Equal(2, m.Parts[1].Area, 1e-3);
         // The glass was at the front (+z), and that's the other side in the app
@@ -127,7 +127,7 @@ public class ModelTests
         bool[] Cells(bool glass)
         {
             var cells = new bool[n * n * n];
-            m.Mark(cells, n, n, n, cell, p => new(2.5 + cos * p.X - sin * p.Z, 2 + 0.7 * p.Y + 0.4 * p.X, 2.5 + sin * p.X + cos * p.Z), part => glass || Profile.Stops(m.Parts[part].Stuff));
+            m.Mark(cells, n, n, n, cell, p => new(2.5 + cos * p.X - sin * p.Z, 2 + 0.7 * p.Y + 0.4 * p.X, 2.5 + sin * p.X + cos * p.Z), part => glass || Stuff.Of(m.Parts[part].Stuff).Stops);
             return cells;
         }
         bool Inside(bool[] walls)
@@ -156,14 +156,14 @@ public class ModelTests
     public void FireOnlyComesOutOfTheWindow(double turn)
     {
         var model = Room(false);
-        var house = new Thing("model", "House", Wide: 4, High: 3, Deep: 5, Turn: turn, Model: "room");
+        var house = new Thing(Kind.Model, "House", Wide: 4, High: 3, Deep: 5, Turn: turn, Model: "room");
         var dials = new PlacedScene().Standard.With("airCell", 0.25).With("duration", 0.1).With("fuelBits", 5000).With("graphics", 0);
         double cos = Math.Cos(turn * Math.PI / 180), sin = Math.Sin(turn * Math.PI / 180);
         // How far the soot gets, out of the front (-z) and to any other side
         (double Front, double Other) Far(string window)
         {
             Frame? last = null;
-            new PlacedScene([new("bomb", "Bomb", Y: 1.5, Fuel: 1), house with { Stuffs = ["Brick", window] }], _ => model).Run(dials, f => last = f);
+            new PlacedScene([new(Kind.Bomb, "Bomb", Y: 1.5, Fuel: 1), house with { Stuffs = ["Brick", window] }], _ => model).Run(dials, f => last = f);
             Assert.Empty(last!.Tets); // the app draws the model itself
             var fire = last.Fire!;
             double front = -9, other = -9;
@@ -180,7 +180,7 @@ public class ModelTests
         var (shut, around) = Far("Brick");
         Assert.InRange(shut, -2, 0.2);
         Assert.InRange(around, -2, 0.2);
-        Assert.True(Far(Profile.Glass).Front > 1);
+        Assert.True(Far(Stuff.Glass.Name).Front > 1);
     }
 
     /// <summary>A building is cut in shards, and until it breaks that's exactly the model: as much surface in each part, in the same places.</summary>
@@ -194,7 +194,7 @@ public class ModelTests
         Vec3 zero = new(3, 0, 3);
         Vec3 Place(Vector3 p) => zero + new Vec3(cos * p.X - sin * p.Z, 0.05 + p.Y, sin * p.X + cos * p.Z);
         var breaking = new Breaking(air, zero);
-        breaking.Add(m, Place, part => m.Parts[part].Stuff);
+        breaking.Add(m, Place, part => Stuff.Of(m.Parts[part].Stuff));
         var walls = breaking.Cells.ToHashSet();
         air.Block(at => walls.Contains((int)(at.X / cell) + n * ((int)(at.Y / cell) + n * (int)(at.Z / cell))));
         breaking.Stand(_ => 1);
@@ -222,7 +222,7 @@ public class ModelTests
         double first = 0, all = 0;
         var seen = new List<Shards>();
         Frame? last = null;
-        new PlacedScene([new("bomb", "Bomb", Y: 1.5, Fuel: 5), new("model", "House", Wide: 2, High: 1, Deep: 3, Model: "room")], _ => model).Run(
+        new PlacedScene([new(Kind.Bomb, "Bomb", Y: 1.5, Fuel: 5), new(Kind.Model, "House", Wide: 2, High: 1, Deep: 3, Model: "room")], _ => model).Run(
             new PlacedScene().Standard.With("airCell", 0.2).With("duration", 0.1).With("fuelBits", 5000).With("framesPerSecond", 100), f => { if (f.Shards != null) seen.Add(f.Shards); last = f; });
         Assert.True(seen.Count > 1);
         // All zeros means that it split
@@ -249,7 +249,7 @@ public class ModelTests
         {
             Frame? last = null;
             Shards? cut = null;
-            new PlacedScene([new("bomb", "Bomb", Y: 1.5, Fuel: fuel), new("model", "House", Wide: 4, High: 3, Deep: 5, Model: "room")], _ => model).Run(dials, f => (last, cut) = (f, cut ?? f.Shards));
+            new PlacedScene([new(Kind.Bomb, "Bomb", Y: 1.5, Fuel: fuel), new(Kind.Model, "House", Wide: 4, High: 3, Deep: 5, Model: "room")], _ => model).Run(dials, f => (last, cut) = (f, cut ?? f.Shards));
             double[] gone = new double[2];
             foreach (var (_, part, _, _, piece) in cut!.Lists)
             {
@@ -265,5 +265,16 @@ public class ModelTests
         Assert.InRange(weak.Brick, 0, 0.4);
         Assert.True(weak.Soot > 0.5);
         Assert.True(After(5).Brick > weak.Brick);
+    }
+
+    /// <summary>The app can't share code with the simulator, so it has a list of its own.</summary>
+    [Fact]
+    public void TheAppKnowsTheSameMaterials()
+    {
+        string folder = AppContext.BaseDirectory;
+        while (!System.IO.File.Exists(Path.Combine(folder, "NJFLab.slnx"))) folder = Path.GetDirectoryName(folder)!;
+        string app = System.IO.File.ReadAllText(Path.Combine(folder, "Viewer", "Assets", "NJFLab", "ModelFile.cs")), list = app[app.IndexOf("Stuffs = {")..];
+        list = list[..list.IndexOf('}')].Replace("Glass", "\"Glass\"").Replace("Open", "\"Left out\"");
+        Assert.Equal(Stuff.All.Select(s => s.Name), list.Split('"').Where((_, n) => n % 2 == 1));
     }
 }

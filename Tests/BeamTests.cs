@@ -300,6 +300,10 @@ public class DialTests
     [InlineData("nothing", 1), InlineData("solidSize", 0), InlineData("solidSize", -1), InlineData("stepSafety", 1.5), InlineData("seed", 1.5)]
     public void Impossible_values_are_refused(string name, double value) =>
         Assert.Throws<ArgumentException>(() => new Dials().With(name, value));
+
+    [Fact]
+    public void Scenes_only_use_dials_that_exist() =>
+        Assert.Empty(Scenes.All.SelectMany(s => s.Uses).Except(Dials.All.Select(d => d.Name)));
 }
 
 public class FireTests

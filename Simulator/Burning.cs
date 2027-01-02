@@ -2,30 +2,6 @@ using System.Runtime.InteropServices;
 
 namespace NJFLab.Simulator;
 
-/// <summary>What a material does when it gets hot, and how much dust it gives when it cracks.</summary>
-/// <param name="Carries">How well it conducts heat, in W/mK.</param>
-/// <param name="Holds">What it takes to heat it up, in J/m3K.</param>
-/// <param name="Dust">Fine dust from each m2 of crack, in kg. There's twice as much coarse dust.</param>
-/// <param name="Boils">The temperature (K) where it turns to gas that burns, or 0 if it only gets hot.</param>
-/// <param name="Takes">What that takes, in J for each kg of gas.</param>
-/// <param name="Gives">What that gas gives when it burns, in J/kg.</param>
-/// <param name="Smokes">The part of it that's smoke right away, whether it burns or not.</param>
-public sealed record Hot(double Carries, double Holds, double Dust = 0, double Boils = 0, double Takes = 1, double Gives = 0, double Smokes = 0)
-{
-    // Wood: it conducts and holds what fits the ignition times of Tran and White (1992), table 3: 0.14 kJ2/K2m4s, 320 C, and 14 MJ/kg from their table 4. The rest of
-    // the numbers, and those of the other materials, are round ones from memory. All of the dust and the part that's smoke are assumptions. Wood has none of that:
-    // burning it as our fuel already turns up to 2.6% of it to soot, and real oak gives about 1.5% (from memory)
-    static readonly Dictionary<string, Hot> all = new()
-    {
-        ["Brick"] = new(0.7, 1.5e6, 0.05), ["Concrete"] = new(1.4, 2.1e6, 0.05), ["Stone"] = new(2, 2e6, 0.05), ["Plaster"] = new(0.5, 1.2e6, 0.1),
-        ["Wood"] = new(0.17, 0.82e6, 0.002, 593, 2.3e6, 14e6), ["Roof tiles"] = new(0.7, 1.5e6, 0.03), ["Metal"] = new(45, 3.7e6), ["Glass"] = new(1, 2.1e6),
-        // All assumptions. Pork is mostly water, so it takes a lot of heat. Hair and cloth are thin and light, and go at once
-        ["Pork"] = new(0.45, 3.6e6, 0, 573, 4e6, 15e6, 0.02), ["Hair"] = new(0.05, 0.4e6, 0, 503, 2e6, 20e6, 0.03), ["Cloth"] = new(0.06, 0.7e6, 0, 623, 1.5e6, 16e6, 0.01),
-    };
-    static readonly Hot other = new(0.7, 1.5e6);
-    public static Hot Of(Stuff of) => all.GetValueOrDefault(of.Name, other);
-}
-
 /// <summary>
 /// Pieces that get hot. Each side of a piece has four layers, and so do the edges where it broke off, and the thinnest is as thick as heat gets in 10 ms. The light of the fire and the wind heat
 /// it, and it glows itself. What can burn stays at the temperature where it turns to gas, and the rest of the heat makes gas. That gas goes to the air next to it, as
@@ -73,7 +49,7 @@ public sealed partial class Pieces
     {
         var each = stuff.Distinct().ToDictionary(s => s, s =>
         {
-            var h = Hot.Of(s);
+            var h = s.Heat;
             bool burns = h.Boils > 0;
             // Above 100% is for the look. Then what can burn also gets hot sooner, or a short flash would still only make it black
             if (burns && values.Burning > 1) h = h with { Holds = h.Holds / values.Burning };
@@ -146,7 +122,7 @@ public sealed partial class Pieces
     /// <summary>The temperature of the surface (K) and how much gas came off (kg/m2), at the front.</summary>
     public (double Hot, double Gone) Front(int n) => (warm[n].SkinA + 288.15, warm[n].GoneA);
     /// <summary>The heat in the layers at the front, in J/m2.</summary>
-    public double HeatIn(int n) { var h = Hot.Of(stuff[n]); double first = Math.Min(Math.Sqrt(h.Carries / h.Holds * 0.01), Thick(n) / 2 / 85); var t = warm[n].Front; return h.Holds * first * (t.X + 4.0 * t.Y + 16.0 * t.Z + 64.0 * t.W); }
+    public double HeatIn(int n) { var h = stuff[n].Heat; double first = Math.Min(Math.Sqrt(h.Carries / h.Holds * 0.01), Thick(n) / 2 / 85); var t = warm[n].Front; return h.Holds * first * (t.X + 4.0 * t.Y + 16.0 * t.Z + 64.0 * t.W); }
     /// <summary>Heat from the wind in J, and the part of it that's missing in the air as that's counted now.</summary>
     public (double All, double Counted) FromWind => (warm.Sum(w => (double)w.Took), warm.Sum(w => (double)w.TookAir));
     /// <summary>What came off, in kg: as fuel that gives the same heat, and as smoke.</summary>
@@ -181,7 +157,7 @@ public sealed partial class Pieces
     }
     bool Powder(int n, double area)
     {
-        double fine = Hot.Of(stuff[n]).Dust * area * dustTimes;
+        double fine = stuff[n].Heat.Dust * area * dustTimes;
         if (fine == 0) return false;
         warm[n].Fine += (float)fine;
         warm[n].Coarse += (float)(2 * fine);

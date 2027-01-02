@@ -13,7 +13,7 @@ public class PlacedTests(ITestOutputHelper output)
     public void ThingsAreWhereTheyWerePlaced()
     {
         var frames = new List<Frame>();
-        var result = new PlacedScene([new("bomb", "A", X: -6, Y: 3, Fuel: 5), new("bomb", "B", X: 6, Y: 3, Z: 4, Fuel: 10), new("box", "Wall", Y: 0, Wide: 0.2, High: 4, Deep: 6, Turn: 30)]).Run(Small, frames.Add);
+        var result = new PlacedScene([new(Kind.Bomb, "A", X: -6, Y: 3, Fuel: 5), new(Kind.Bomb, "B", X: 6, Y: 3, Z: 4, Fuel: 10), new(Kind.Box, "Wall", Y: 0, Wide: 0.2, High: 4, Deep: 6, Turn: 30)]).Run(Small, frames.Add);
         foreach (var n in result.Numbers) output.WriteLine($"{n.Name}: {n.Value} {n.Unit}");
         Assert.InRange(result.EnergyOut.Sum(e => e.Joule) / result.EnergyIn, 0.998, 1.002);
         Assert.InRange(result.Numbers.First(n => n.Name == "Fuel that got lost").Value, -0.1, 0.1);
@@ -44,7 +44,7 @@ public class PlacedTests(ITestOutputHelper output)
     public void ABombCanGoOffLater(int graphics)
     {
         var frames = new List<Frame>();
-        var result = new PlacedScene([new("bomb", "Second", X: 8, Y: 4, Fuel: 10, Delay: 0.15), new("bomb", "First", X: -8, Y: 4, Fuel: 5, Delay: 0.02)]).Run(Small.With("graphics", graphics).With("framesPerSecond", 20), frames.Add);
+        var result = new PlacedScene([new(Kind.Bomb, "Second", X: 8, Y: 4, Fuel: 10, Delay: 0.15), new(Kind.Bomb, "First", X: -8, Y: 4, Fuel: 5, Delay: 0.02)]).Run(Small.With("graphics", graphics).With("framesPerSecond", 20), frames.Add);
         foreach (var n in result.Numbers) output.WriteLine($"{n.Name}: {n.Value} {n.Unit}");
         output.WriteLine($"Energy out / in: {result.EnergyOut.Sum(e => e.Joule) / result.EnergyIn}");
         Assert.InRange(result.EnergyOut.Sum(e => e.Joule) / result.EnergyIn, 0.998, 1.002);
@@ -64,9 +64,9 @@ public class PlacedTests(ITestOutputHelper output)
     [Fact]
     public void ItSaysWhatIsWrong()
     {
-        Assert.Contains("after the end", Assert.Throws<ArgumentException>(() => new PlacedScene([new("bomb", "A", Y: 7), new("bomb", "B", Y: 7, Delay: 1)]).Run(Small)).Message);
-        Assert.Contains("no bomb", Assert.Throws<ArgumentException>(() => new PlacedScene([new("box", "A")]).Run(Small)).Message);
-        Assert.Contains("too close", Assert.Throws<ArgumentException>(() => new PlacedScene([new("bomb", "A", Y: 2), new("box", "B", Wide: 4, High: 4, Deep: 4)]).Run(Small)).Message);
-        Assert.Contains("million cells", Assert.Throws<ArgumentException>(() => new PlacedScene([new("bomb", "A", Y: 7, Fuel: 1e6)]).Run(Small)).Message);
+        Assert.Contains("after the end", Assert.Throws<ArgumentException>(() => new PlacedScene([new(Kind.Bomb, "A", Y: 7), new(Kind.Bomb, "B", Y: 7, Delay: 1)]).Run(Small)).Message);
+        Assert.Contains("no bomb", Assert.Throws<ArgumentException>(() => new PlacedScene([new(Kind.Box, "A")]).Run(Small)).Message);
+        Assert.Contains("too close", Assert.Throws<ArgumentException>(() => new PlacedScene([new(Kind.Bomb, "A", Y: 2), new(Kind.Box, "B", Wide: 4, High: 4, Deep: 4)]).Run(Small)).Message);
+        Assert.Contains("million cells", Assert.Throws<ArgumentException>(() => new PlacedScene([new(Kind.Bomb, "A", Y: 7, Fuel: 1e6)]).Run(Small)).Message);
     }
 }

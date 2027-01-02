@@ -36,13 +36,13 @@ public sealed class Breaking
 {
     sealed class Wall { public double Area, X, Y, Z, Nx, Ny, Nz; public int Model, Part; public Stuff Of = null!; public int Piece = -1, Bone = -1; public Dictionary<int, double>? Bones; }
 
-    static readonly Stuff Dressed = Stuff.Of("Pork") with { Name = "Cloth" };
+    static readonly Stuff Dressed = Stuff.Pork with { Name = Stuff.Cloth.Name, Heat = Stuff.Cloth.Heat };
     readonly Air air;
     readonly Vec3 zero;
     readonly double cell;
     readonly int[] size, stride;
     readonly SortedDictionary<int, Wall> walls = [];
-    readonly List<(Model Model, Func<Vector3, Vec3> Place, Func<int, string> StuffOf, double Grip, double Seams, Seam[] Links)> models = [];
+    readonly List<(Model Model, Func<Vector3, Vec3> Place, Func<int, Stuff> StuffOf, double Grip, double Seams, Seam[] Links)> models = [];
     // How much stronger a panel is inside than where it's fixed to the next one, and how much more energy it takes to crack. Assumptions
     const double Inside = 4, Tougher = 10, Bones = 6, Muscles = 0.1; // Bones is how much stronger a limb is than where it bends, and the last one is how strong a limb is held straight, compared with how hard it is to tear off. An assumption
     Pieces pieces = null!;
@@ -63,7 +63,7 @@ public sealed class Breaking
     public Pieces Pieces => pieces;
     public int Opened => open.Count(o => o);
     /// <summary>The part of a material that's gone from its place, from 0 to 1, or nothing if there isn't any.</summary>
-    public double? Gone(string stuff) => walls.Values.Where(w => w.Of.Name == stuff).Select(w => open[w.Piece] ? 1.0 : 0).DefaultIfEmpty(double.NaN).Average() is var g && double.IsNaN(g) ? null : g;
+    public double? Gone(Stuff stuff) => walls.Values.Where(w => w.Of.Name == stuff.Name).Select(w => open[w.Piece] ? 1.0 : 0).DefaultIfEmpty(double.NaN).Average() is var g && double.IsNaN(g) ? null : g;
     public int[] Cells => [.. walls.Keys];
 
     /// <param name="zero">Where the middle of the scene is, from the corner of the air.</param>
@@ -78,19 +78,19 @@ public sealed class Breaking
     /// <param name="grip">How well it's fixed to the ground in %. 100 never lets go, and 1 lets go at 10 kPa. Below 0 it's 1 for characters, and 100 for the rest.</param>
     /// <param name="seams">How strong it is where panels, walls and materials meet, in % of what's normal.</param>
     /// <param name="links">Seams between two parts that have a strength of their own.</param>
-    public void Add(Model model, Func<Vector3, Vec3> place, Func<int, string> stuffOf, double grip = -1, double seams = 100, Seam[]? links = null)
+    public void Add(Model model, Func<Vector3, Vec3> place, Func<int, Stuff> stuffOf, double grip = -1, double seams = 100, Seam[]? links = null)
     {
         int mine = models.Count;
-        if (grip < 0) grip = Enumerable.Range(0, model.Parts.Length).Any(p => stuffOf(p) == "Pork") ? 1 : 100;
+        if (grip < 0) grip = Enumerable.Range(0, model.Parts.Length).Any(p => stuffOf(p) == Stuff.Pork) ? 1 : 100;
         models.Add((model, place, stuffOf, grip, seams, links ?? []));
         var made = new Dictionary<int, Wall>();
-        model.Mark(new bool[size[0] * size[1] * size[2]], size[0], size[1], size[2], cell, place, n => stuffOf(n) != Profile.Open, (n, triangle, area, normal, at) =>
+        model.Mark(new bool[size[0] * size[1] * size[2]], size[0], size[1], size[2], cell, place, n => stuffOf(n) != Stuff.LeftOut, (n, triangle, area, normal, at) =>
         {
             int part = model.Of[triangle];
-            var of = Stuff.Of(stuffOf(part));
+            var of = stuffOf(part);
             if (!made.TryGetValue(n, out var w)) made[n] = w = new() { Model = mine, Part = part, Of = of };
             // Models often have a pane on a wall that goes on behind it. Glass is only there where a wall is open, so the glass counts
-            bool glass = of.Name == Profile.Glass, had = w.Of.Name == Profile.Glass;
+            bool glass = of == Stuff.Glass, had = w.Of == Stuff.Glass;
             if (glass && !had || glass == had && of.Strength * of.Thick > w.Of.Strength * w.Of.Thick) (w.Of, w.Part) = (of, part);
             if (model.Bones.Length > 0 && model.BoneOf[triangle] is >= 0 and var bone) { w.Bones ??= []; w.Bones[bone] = w.Bones.GetValueOrDefault(bone) + area; }
             double side = w.Nx * normal.X + w.Ny * normal.Y + w.Nz * normal.Z < 0 ? -area : area;
@@ -102,15 +102,15 @@ public sealed class Breaking
             if (w.Bones == null) continue;
             w.Bone = w.Bones.MaxBy(b => b.Value).Key;
             // There's a body in the clothes, also where whoever made them left it out. They still burn like cloth
-            if (w.Of.Name == "Cloth") w.Of = Dressed;
+            if (w.Of == Stuff.Cloth) w.Of = Dressed;
         }
         // The same for a wall one cell further in
-        foreach (var (n, w) in made.Where(m => m.Value.Of.Name == Profile.Glass).ToList())
+        foreach (var (n, w) in made.Where(m => m.Value.Of == Stuff.Glass).ToList())
         {
             double[] across = [Math.Abs(w.Nx), Math.Abs(w.Ny), Math.Abs(w.Nz)];
             int axis = Array.IndexOf(across, across.Max());
             for (int side = -1; side <= 1; side += 2)
-                if (Next(n, axis, side) is >= 0 and var o && made.TryGetValue(o, out var behind) && behind.Of.Name != Profile.Glass && behind.Of.Thick + w.Of.Thick >= 0.1
+                if (Next(n, axis, side) is >= 0 and var o && made.TryGetValue(o, out var behind) && behind.Of != Stuff.Glass && behind.Of.Thick + w.Of.Thick >= 0.1
                     && Math.Abs(new[] { behind.Nx, behind.Ny, behind.Nz }[axis]) > 0.7 * behind.Area) behind.Of = w.Of;
         }
         foreach (var (n, w) in made) walls.TryAdd(n, w);
@@ -311,7 +311,7 @@ public sealed class Breaking
             Parallel.For(0, model.Of.Length, t =>
             {
                 done[t] = (new(), []);
-                if (stuffOf(model.Of[t]) == Profile.Open) return;
+                if (stuffOf(model.Of[t]) == Stuff.LeftOut) return;
                 Shatter([at[model.Corners[3 * t]], at[model.Corners[3 * t + 1]], at[model.Corners[3 * t + 2]]], m0, model.Of[t], done[t].Skin, done[t].Faces);
             });
             for (int part = 0; part < model.Parts.Length; part++)

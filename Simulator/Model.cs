@@ -9,7 +9,7 @@ namespace NJFLab.Simulator;
 public sealed class Model
 {
     /// <param name="Name">What the material is called in the file.</param>
-    /// <param name="Stuff">The guess of what it's made of, one of Profile.Stuffs.</param>
+    /// <param name="Stuff">The guess of what it's made of, the name of a Stuff.</param>
     public sealed record Part(string Name, float R, float G, float B, string Stuff, float Area, int Pieces);
 
     public Vector3[] Points = [];

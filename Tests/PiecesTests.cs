@@ -13,7 +13,7 @@ public class PiecesTests
         p.Advance(until);
         p.Fetch();
     }
-    static readonly Stuff Wall = new("Test", 6e9, 1800, 0.4e6, 40, 0.25);
+    static readonly Stuff Wall = new("Test", 6e9, 1800, 0.4e6, 40, 0.25, Stuff.Brick.Heat);
 
     /// <summary>A strip of wall that lies flat, held on one side.</summary>
     static Pieces Strip(double size, int length, int wide, Stuff of, bool bothEnds = false, double high = 10)
@@ -192,9 +192,9 @@ public class PiecesTests
         var air = new Air(N, N, N, 1, shut, shut, fuel: Fuel.Kerosene) { OnGraphics = true };
         air.Fill((_, _, _) => Gas.Still);
         var p = new Pieces(air.OwnCard(), 1);
-        for (int n = 0; n < 9 * layers; n++) p.Add(new(10.5 + n % 3, 12.5, 10.5 + n / 3 % 3 + 1e-3 * (n / 9)), new(0, 0, 1), Stuff.Of("Glass"), 1, false);
+        for (int n = 0; n < 9 * layers; n++) p.Add(new(10.5 + n % 3, 12.5, 10.5 + n / 3 % 3 + 1e-3 * (n / 9)), new(0, 0, 1), Stuff.Glass, 1, false);
         // They hang on a post that's held, and get torn off
-        int count = p.Count, post = p.Add(new(9.5, 11.5, 11.5), new(0, 0, 1), Stuff.Of("Glass"), 1, true);
+        int count = p.Count, post = p.Add(new(9.5, 11.5, 11.5), new(0, 0, 1), Stuff.Glass, 1, true);
         for (int n = 0; n < count; n++) p.Join(n, post);
         p.Stand();
         for (int n = 0; n < count; n++) p.AddLoad(n, new(0, 0, Fast * p.Mass(n) / 1e-3));
@@ -231,8 +231,8 @@ public class PiecesTests
     public void AWeakGripLetsGo(double times, bool goes)
     {
         var p = new Pieces(Card, 0.5);
-        p.Add(new(0, 3, 0), new(0, 0, 1), Stuff.Of("Wood"), 0.25, true);
-        p.Add(new(0, 3.5, 0), new(0, 0, 1), Stuff.Of("Wood"), 0.25, false);
+        p.Add(new(0, 3, 0), new(0, 0, 1), Stuff.Wood, 0.25, true);
+        p.Add(new(0, 3.5, 0), new(0, 0, 1), Stuff.Wood, 0.25, false);
         p.Join(0, 1);
         p.Stand();
         p.Loosen([0, 1], 1e4); // 2500 N
@@ -249,8 +249,8 @@ public class PiecesTests
     {
         var p = new Pieces(Card, 0.1);
         Vec3 elbow = new(0.05, 3, 0);
-        p.Add(new(0, 3, 0), new(0, 0, 1), Stuff.Of("Pork"), 0.01, true);
-        for (int n = 1; n < 4; n++) p.Add(new(0.1 * n, 3, 0), new(0, 0, 1), Stuff.Of("Pork"), 0.01, false);
+        p.Add(new(0, 3, 0), new(0, 0, 1), Stuff.Pork, 0.01, true);
+        for (int n = 1; n < 4; n++) p.Add(new(0.1 * n, 3, 0), new(0, 0, 1), Stuff.Pork, 0.01, false);
         for (int n = 0; n < 4; n++) p.Limb(n, n == 0 ? 1 : 2, n == 0 ? 0 : 1);
         p.Hang(0, 1, elbow, 1, 0.1);
         p.Join(1, 2);
@@ -284,8 +284,8 @@ public class PiecesTests
         air.Fill((_, _, _) => Gas.Still);
         var p = new Pieces(air.OwnCard(), cell);
         Vec3 zero = new(0, 0, 0);
-        for (int i = 0; i < m * m; i++) p.Add(new((low + i % m + 0.5) * cell, From, (low + i / m + 0.5) * cell), new(0, 1, 0), Stuff.Of("Roof tiles"), cell * cell, false);
-        int post = p.Add(new((low - 0.5) * cell, From, (low + 0.5) * cell), new(0, 1, 0), Stuff.Of("Roof tiles"), cell * cell, true);
+        for (int i = 0; i < m * m; i++) p.Add(new((low + i % m + 0.5) * cell, From, (low + i / m + 0.5) * cell), new(0, 1, 0), Stuff.RoofTiles, cell * cell, false);
+        int post = p.Add(new((low - 0.5) * cell, From, (low + 0.5) * cell), new(0, 1, 0), Stuff.RoofTiles, cell * cell, true);
         for (int i = 0; i < m * m; i++) p.Join(i, post);
         p.Stand();
         for (int i = 0; i < post; i++) p.AddLoad(i, new(0, -Fast * p.Mass(i) / 1e-3, 0));

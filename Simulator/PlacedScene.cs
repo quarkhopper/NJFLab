@@ -1,16 +1,19 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace NJFLab.Simulator;
 
+/// <summary>What can be placed. A light only matters for the picture, and not for the simulation.</summary>
+public enum Kind { Bomb, Box, Model, Light }
+
 /// <summary>Something that was placed in a scene. In meters from the middle, with the ground at 0.</summary>
-/// <param name="Kind">"bomb", "box" or "model".</param>
 /// <param name="Y">How high the middle of a bomb is, or the underside of a box.</param>
 /// <param name="Turn">How far a box is turned around its middle, seen from above, in degrees.</param>
 /// <param name="Fuel">In kg, for a bomb.</param>
 /// <param name="Delay">When a bomb goes off, in seconds after the start.</param>
 /// <param name="Model">The file of a model, in the folder with models. It gets stretched to the size that's given here.</param>
-/// <param name="Stuffs">What each part of a model is made of (Profile.Stuffs), if that isn't what was guessed.</param>
-public sealed record Thing(string Kind, string Name = "", double X = 0, double Y = 0, double Z = 0, double Wide = 1, double High = 1, double Deep = 1, double Turn = 0, double Fuel = 10, double Delay = 0, string Model = "", string[]? Stuffs = null, double Grip = -1, double Seams = 100, Seam[]? Links = null);
+/// <param name="Stuffs">What each part of a model is made of (the names of Stuff.All), if that isn't what was guessed.</param>
+public sealed record Thing(Kind Kind, string Name = "", double X = 0, double Y = 0, double Z = 0, double Wide = 1, double High = 1, double Deep = 1, double Turn = 0, double Fuel = 10, double Delay = 0, string Model = "", string[]? Stuffs = null, double Grip = -1, double Seams = 100, Seam[]? Links = null);
 
 /// <summary>How strong it is where two parts of a model meet, in % of what's normal. The parts count from 0.</summary>
 public sealed record Seam(int A, int B, double Strength);
@@ -23,15 +26,14 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>
 {
     const double Drop = 0.001; // m
 
-    public PlacedScene() : this([new("bomb", Y: 7)]) { }
+    public PlacedScene() : this([new(Kind.Bomb, Y: 7)]) { }
 
     /// <param name="file">JSON, with a list called "things".</param>
     /// <param name="models">The folder with the models that are in it.</param>
     public static PlacedScene Load(string file, string? models = null)
     {
-        var read = JsonSerializer.Deserialize<Saved>(File.ReadAllText(file), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        // What only matters for the picture, like a light, isn't for the simulation
-        return new([.. (read?.Things ?? throw new ArgumentException($"There's nothing in {file}")).Where(t => t.Kind is "bomb" or "box" or "model")], name => Model.Load(Path.Combine(models ?? throw new ArgumentException("This scene has a model, so it needs the folder with models"), Path.GetFileName(name))));
+        var read = JsonSerializer.Deserialize<Saved>(File.ReadAllText(file), new JsonSerializerOptions { PropertyNameCaseInsensitive = true, Converters = { new JsonStringEnumConverter() } });
+        return new([.. (read?.Things ?? throw new ArgumentException($"There's nothing in {file}")).Where(t => t.Kind != Kind.Light)], name => Model.Load(Path.Combine(models ?? throw new ArgumentException("This scene has a model, so it needs the folder with models"), Path.GetFileName(name))));
     }
     sealed record Saved(List<Thing>? Things);
 
@@ -48,7 +50,7 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>
         {
             // A fire gets as wide as it does in the open, and a box only needs some air around it
             double times = Math.Cbrt(t.Fuel / 10), turn = t.Turn * Math.PI / 180, x = 10 * times * dials.Space, z = x, top = t.Y + 17 * times;
-            if (t.Kind != "bomb")
+            if (t.Kind != Kind.Bomb)
             {
                 x = (Math.Abs(Math.Cos(turn)) * t.Wide + Math.Abs(Math.Sin(turn)) * t.Deep) / 2 + 4 * cell;
                 z = (Math.Abs(Math.Sin(turn)) * t.Wide + Math.Abs(Math.Cos(turn)) * t.Deep) / 2 + 4 * cell;
@@ -63,9 +65,9 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>
 
     public RunResult Run(Dials dials, Action<Frame>? save = null)
     {
-        var bombs = things.Where(t => t.Kind == "bomb").ToArray();
-        var boxes = things.Where(t => t.Kind == "box").ToArray();
-        var shapes = things.Where(t => t.Kind == "model").ToArray();
+        var bombs = things.Where(t => t.Kind == Kind.Bomb).ToArray();
+        var boxes = things.Where(t => t.Kind == Kind.Box).ToArray();
+        var shapes = things.Where(t => t.Kind == Kind.Model).ToArray();
         if (bombs.Length == 0) throw new ArgumentException("There's no bomb in this scene, so nothing would happen");
         if (bombs.FirstOrDefault(b => !(b.Fuel > 0)) is { } empty) throw new ArgumentException($"{empty.Name} has no fuel");
         if (boxes.Concat(shapes).FirstOrDefault(b => !(b.Wide > 0 && b.High > 0 && b.Deep > 0)) is { } flat) throw new ArgumentException($"{flat.Name} has no size");
@@ -98,10 +100,10 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>
                     double x = p.X * t.Wide / Math.Max(model.Size.X, 1e-6), z = p.Z * t.Deep / Math.Max(model.Size.Z, 1e-6);
                     return zero + new Vec3(t.X + cos * x - sin * z, t.Y + p.Y * t.High / Math.Max(model.Size.Y, 1e-6), t.Z + sin * x + cos * z);
                 }
-                string StuffOf(int n) => t.Stuffs is { } own && n < own.Length && own[n] != "" ? own[n] : model.Parts[n].Stuff;
+                Stuff StuffOf(int n) => Stuff.Of(t.Stuffs is { } own && n < own.Length && own[n] != "" ? own[n] : model.Parts[n].Stuff);
                 // A window only stops the air if it can break
                 if (breaking != null) breaking.Add(model, Place, StuffOf, t.Grip, t.Seams, t.Links);
-                else model.Mark(walls, wide, up, deep, cell, Place, n => Profile.Stops(StuffOf(n)));
+                else model.Mark(walls, wide, up, deep, cell, Place, n => StuffOf(n).Stops);
             }
         }
         foreach (int n in breaking?.Cells ?? []) walls[n] = true;
@@ -216,7 +218,7 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>
             yield return new("Pieces of wall", "", breaking.Cells.Length, Settles: false);
             yield return new("Bits that split off", "", p.Count - breaking.Cells.Length, Settles: false);
             yield return new("Wall that's gone from its place", "%", 100.0 * breaking.Opened / breaking.Cells.Length, Settles: false);
-            foreach (string stuff in Profile.Stuffs) if (breaking.Gone(stuff) is { } gone) yield return new($"{stuff} that's gone from its place", "%", 100 * gone, Settles: false);
+            foreach (var stuff in Stuff.All) if (breaking.Gone(stuff) is { } gone) yield return new($"{stuff.Name} that's gone from its place", "%", 100 * gone, Settles: false);
             yield return new("Energy of the cracks", "kJ", p.Cracked / 1000, Settles: false);
             yield return new("Push of the air on the walls", "kJ", p.Pushed / 1000, Settles: false);
             if (dials.Burning + dials.WallDust > 0)

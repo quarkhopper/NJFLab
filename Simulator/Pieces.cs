@@ -2,26 +2,6 @@ using System.Runtime.InteropServices;
 
 namespace NJFLab.Simulator;
 
-/// <summary>What a wall is made of, for walls that break. Strength is for pulling (Pa), and the crack energy is in J for each m2 of crack.</summary>
-/// <param name="Thick">How thick a wall of it usually is (m). Imported models are hollow, so nothing in them says it.</param>
-/// <param name="Grain">How many times longer than wide its splinters are, along a level line. 1 for what has no grain.</param>
-/// <param name="Panel">What's built from panels or frames holds together in parts about this large (m), and lets go where those are fixed to each other. 0 for what isn't.</param>
-public sealed record Stuff(string Name, double Stiffness, double Density, double Strength, double CrackEnergy, double Thick, double Panel = 0, double Grain = 1)
-{
-    // From memory, in round numbers, for ordinary walls and not for the pure material. So brick is as weak as its mortar, a roof weighs as
-    // much as its tiles and beams together, and wood is a frame with boards, that lets go at the nails. Brick, concrete and glass are set so that a
-    // wall of 4 x 2.5 m and a pane of 1 x 1.25 m give way at the pressures in table 5.145 of Glasstone and Dolan (1977). Glass itself is far stronger,
-    // but a real pane starts to crack at a scratch on its edge
-    static readonly Stuff[] all =
-    [
-        new("Brick", 6e9, 1800, 0.6e6, 40, 0.25), new("Concrete", 30e9, 2400, 1e6, 100, 0.2), new("Stone", 10e9, 2200, 0.6e6, 60, 0.35), new("Plaster", 6e9, 1700, 0.4e6, 40, 0.22),
-        new("Wood", 3e9, 450, 1.5e6, 2000, 0.1, 2.5, 5), new("Roof tiles", 2e9, 900, 0.5e6, 200, 0.1, 2.5), new("Metal", 200e9, 7800, 200e6, 1e5, 0.005, 3), new("Glass", 70e9, 2500, 3e6, 8, 0.006),
-        // For characters. All assumptions: the pieces don't bend, so these are as stiff as if there's a skeleton in there that holds it up
-        new("Pork", 1e8, 1050, 0.5e6, 5000, 0.05), new("Hair", 1e8, 300, 0.3e6, 500, 0.02, 0, 5), new("Cloth", 1e8, 500, 2e6, 3000, 0.004),
-    ];
-    public static Stuff Of(string name) => all.FirstOrDefault(s => s.Name == name) ?? all[0];
-}
-
 /// <summary>
 /// Walls of a whole building that can break. A wall is a lot of stiff pieces, and where two of them touch, four places hold them together: two
 /// across the wall and two along it, so it also bends and twists. Each place stretches, lets go when it's pulled as hard as the material can take,
