@@ -37,6 +37,6 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs 
 - The **View** menu hides layers like the fine detail or the dust, also in the film, and lays the grid or the outlines of the scene over the explosion.
 
 # Play it and save stills
-- **Space** plays and pauses, and the **left and right arrows** go one frame back or forward.
+- **Space** plays and pauses, and the **left and right arrows** go one frame back or forward. While a film is being made, most of the window is off. Press **Stop** if you want to change something.
 - The explosion plays slowly the first time, because every frame has to be drawn.
 - **File > Save still** saves the moment you're looking at as a picture, as large as the film. **File > Show in folder** opens the folder where it is.

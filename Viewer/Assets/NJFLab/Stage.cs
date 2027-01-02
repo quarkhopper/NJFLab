@@ -52,7 +52,6 @@ namespace NJFLab.Viewer
         public float x = 0, z = 0;
         /// <summary>Around the middle, in radians.</summary>
         public float turn = 0.5f;
-        public View Copy() => (View)MemberwiseClone();
     }
 
     /// <summary>The camera, the sky, the ground and the lights around an explosion. The app and FilmMaker both use it, so they make the same pictures.</summary>

@@ -86,7 +86,6 @@ public sealed class Chunks
     readonly List<Touch> touches = [];
 
     public double Time { get; private set; }
-    public int Count => bodies.Count(b => b.PerMass > 0);
     /// <summary>In J: what bumps and rubbing took, what the air took, and what it cost to push chunks out of each other.</summary>
     public double Bumped { get; private set; }
     public double Dragged { get; private set; }

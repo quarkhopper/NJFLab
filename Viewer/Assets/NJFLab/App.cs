@@ -285,7 +285,9 @@ namespace NJFLab.Viewer
             simulation.Stop();
             status = exported = "Stopped";
         }
-        public bool Busy => film != null || filmNext || simulation.Running;
+        public bool Busy => Rendering || simulation.Running;
+        /// <summary>From pressing Render film until it's done, so also while it calculates for it.</summary>
+        public bool Rendering => film != null || filmNext;
         /// <summary>After a calculation: goes on with the film, or says what went wrong.</summary>
         void Follow()
         {
@@ -339,10 +341,10 @@ namespace NJFLab.Viewer
             screen.Show(cinema.texture);
         }
         bool OnFilm => state.tab == 2;
-        public int ShownFrames => OnFilm ? cinema != null && cinema.isPrepared ? (int)cinema.frameCount : 0 : Frames;
-        public int ShownFrame => OnFilm ? cinema != null ? (int)Math.Max(cinema.frame, 0) : 0 : state.frame;
-        public double ShownTime => OnFilm ? cinema != null ? cinema.time : 0 : Time;
-        public double ShownLength => OnFilm ? cinema != null && cinema.isPrepared ? cinema.length : 0 : Length;
+        public int ShownFrames => Filming ? filming.All : OnFilm ? cinema != null && cinema.isPrepared ? (int)cinema.frameCount : 0 : Frames;
+        public int ShownFrame => Filming ? Math.Max(filming.Done - 1, 0) : OnFilm ? cinema != null ? (int)Math.Max(cinema.frame, 0) : 0 : state.frame;
+        public double ShownTime => Filming ? stage.player.Times[ShownFrame] : OnFilm ? cinema != null ? cinema.time : 0 : Time;
+        public double ShownLength => Filming ? Length : OnFilm ? cinema != null && cinema.isPrepared ? cinema.length : 0 : Length;
 
         /// <summary>Saves the finished film somewhere else. Without a place it asks for one.</summary>
         public void Export(string to = null)
@@ -462,6 +464,7 @@ namespace NJFLab.Viewer
         public void Play(bool on) { state.playing = on; if (on && !OnFilm && state.frame >= Frames - 1 && !simulation.Running) Seek(0); }
         public void Seek(int frame)
         {
+            if (Filming) return; // the film goes through the frames by itself
             if (OnFilm) { if (cinema != null && cinema.isPrepared) cinema.frame = frame; return; }
             state.frame = Mathf.Clamp(frame, 0, Mathf.Max(Frames - 1, 0));
             clock = Time;

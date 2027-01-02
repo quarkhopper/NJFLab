@@ -25,6 +25,7 @@ namespace NJFLab.Viewer
         readonly ScrollView dials;
         readonly ListView things, runs, projects;
         readonly List<Action> sync = new(), inspect = new(), turned = new();
+        Action lockUp;
         static readonly float[] Speeds = { 0.05f, 0.1f, 0.25f, 0.5f, 1 };
 
         public AppScreen(App app, Func<string, Object> asset)
@@ -54,13 +55,20 @@ namespace NJFLab.Viewer
             (frames, speed, dials, things, runs, projects) = (Get<SliderInt>("frames"), Get<DropdownField>("speed"), Get<ScrollView>("dials"), Get<ListView>("things"), Get<ListView>("runs"), Get<ListView>("projects"));
             (inspector, guide, start, filmSettings) = (Get<VisualElement>("inspector"), Get<VisualElement>("guide"), Get<VisualElement>("start"), Get<VisualElement>("filmsettings"));
 
+            // While a film is rendered only Stop, Help, the progress and a few things under File work
+            var off = new[] { "edit", "add", "show", "filmsettings", "left", "tabs", "timeline", "start", "right" }.Select(Get<VisualElement>).ToArray();
+            lockUp = () =>
+            {
+                foreach (var each in off) each.SetEnabled(!app.Rendering);
+                view.pickingMode = app.Rendering ? PickingMode.Ignore : PickingMode.Position;
+            };
             Menus(Get<Button>);
             adds[0].clicked += () => app.Try(() => app.Add("bomb"));
             adds[1].clicked += () => app.Try(() => app.Add("box"));
             simulate.clicked += () => app.Try(() => { if (app.Busy) app.Stop(); else app.Simulate(); });
             var preview = Get<Button>("preview");
             preview.clicked += () => app.Try(() => app.SetPreview(!app.state.preview));
-            sync.Add(() => { preview.EnableInClassList("on", app.state.preview); preview.SetEnabled(app.project != null); });
+            sync.Add(() => { preview.EnableInClassList("on", app.state.preview); preview.SetEnabled(app.project != null && !app.Rendering); });
             Explain(preview, "Shows a quick, coarse explosion in the Scene tab, at the moment you choose at the bottom. It follows every change, but leaves out the fine detail");
             render.clicked += () => app.Try(app.RenderFilm);
             fit.clicked += () => app.Try(() => { app.FitDetail(); ShowScenes(); });
@@ -182,7 +190,7 @@ namespace NJFLab.Viewer
             }
             Menu("file", "Projects, stills and exporting", m =>
             {
-                Item(m, "New or open project...", true, () => ShowStart(true));
+                Item(m, "New or open project...", !app.Rendering, () => ShowStart(true));
                 Item(m, "Show in folder", true, app.ShowFolder);
                 m.AddSeparator("");
                 Item(m, "Save still", app.state.tab > 0 && !app.Filming, () => app.Still());
@@ -448,6 +456,7 @@ namespace NJFLab.Viewer
             {
                 if (e.keyCode == KeyCode.F1) { Over(guide); return; }
                 if (e.keyCode == KeyCode.Escape) { Over(null); return; }
+                if (app.Rendering) return;
                 for (var at = e.target as VisualElement; at != null; at = at.parent) if (at.ClassListContains("unity-base-text-field")) return;
                 switch (e.keyCode)
                 {
@@ -534,6 +543,7 @@ namespace NJFLab.Viewer
             float scale = Mathf.Max(0.5f, Mathf.Min(Screen.dpi / 96, Mathf.Min(Screen.width / 1200f, Screen.height / 680f)));
             if (panel.scale != scale) panel.scale = scale;
             if (dialsOf != app.project) ShowScenes();
+            lockUp();
             foreach (var each in sync) each();
             foreach (var each in turned) each();
             var project = app.project;
@@ -559,7 +569,7 @@ namespace NJFLab.Viewer
             if (things.selectedIndex != chosen) things.SetSelectionWithoutNotify(chosen < 0 ? Array.Empty<int>() : new[] { chosen });
             noThings.text = project == null ? "No project is open." : count == 0 ? "Empty. Add a bomb to begin." : "";
             noThings.style.display = noThings.text == "" ? DisplayStyle.None : DisplayStyle.Flex;
-            foreach (var each in adds) each.SetEnabled(project != null);
+            foreach (var each in adds) each.SetEnabled(project != null && !app.Rendering);
             fit.SetEnabled(project != null);
             var size = schematic.air.size;
             double cells = project == null ? 0 : Math.Ceiling(size.x / cell) * Math.Ceiling(size.y / cell) * Math.Ceiling(size.z / cell) / 1e6;
@@ -593,7 +603,7 @@ namespace NJFLab.Viewer
             speed.SetValueWithoutNotify(SpeedText(app.state.speed));
             string waits = tab == 1 && app.Drawn < app.Frames && app.state.playing && !app.Filming ? $"   Drawing {app.Drawn} of {app.Frames}" : "";
             time.text = string.Format(CultureInfo.InvariantCulture, "{0:0.00} of {1:0.00} s{2}", app.ShownTime, app.ShownLength, waits);
-            if (help.text == "" || help.text == lastStatus) help.text = lastStatus = app.status != "" ? app.status : "Point at anything to see what it does";
+            if (help.text == "" || help.text == lastStatus) help.text = lastStatus = app.status != "" ? app.status : app.Rendering ? "Most of the window is off while the film is made. Press Stop if you want to change something" : "Point at anything to see what it does";
         }
         /// <summary>In words, and not more exact than it is.</summary>
         static string Left(double seconds)
