@@ -25,15 +25,17 @@ namespace NJFLab.Viewer
         /// <summary>-1 makes the finished picture half as bright.</summary>
         public float exposure = 0;
         /// <summary>See Shell.cs for these.</summary>
-        public float breading = 0, crisp = 4, crumbs = 8, loose = 2, uneven = 0;
+        public float breading = 0, crisp = 4, crumbs = 8, loose = 2, uneven = 0, bits = 0, fleck = 6;
         public int finer = 2;
+        /// <summary>How long the shutter is open (ms). Bits get a streak as long as the way they go in that time.</summary>
+        public float shutter = 16;
 
         /// <summary>A fire in the open starts with the look that Dan approved. A ton that comes out of a building needs another exposure.</summary>
         public static Look For(bool walls) => walls ? new Look { white = 1500, sky = 8, ground = 0.4f, sees = 16000 } : new Look();
         /// <summary>Without a fire there's nothing else that gives light.</summary>
         public static Look Daylight => new() { sky = 12, sun = 2, ground = 0.4f, sees = 16000 };
         public Look Copy() => (Look)MemberwiseClone();
-        public bool SameShell(Look other) => (breading, crisp, crumbs, loose, uneven, finer) == (other.breading, other.crisp, other.crumbs, other.loose, other.uneven, other.finer);
+        public bool SameShell(Look other) => (breading, crisp, crumbs, loose, uneven, finer, bits, fleck) == (other.breading, other.crisp, other.crumbs, other.loose, other.uneven, other.finer, other.bits, other.fleck);
     }
 
     /// <summary>Where the camera is. It looks at a place above the middle.</summary>
@@ -113,6 +115,8 @@ namespace NJFLab.Viewer
             player = Part<FilmPlayer>("Film");
             (player.glow, player.haze, player.fire, player.solid, player.smoke) = (glow, air, Copy("Fire.mat"), (Material)asset("Concrete.mat"), (ComputeShader)asset("Smoke.compute"));
             shell = (ComputeShader)asset("Shell.compute");
+            player.bits = new Material((Shader)asset("Bits.shader"));
+            player.Begin();
 
             Part<Volume>("Look").sharedProfile = (VolumeProfile)asset("Look.asset");
             var above = Part<Volume>("Exposure");
@@ -139,7 +143,8 @@ namespace NJFLab.Viewer
             (sun.enabled, sun.intensity) = (to.sun > 0, to.sun);
             ground.color = (paleness * (to.ground / 0.15f)).gamma;
             exposure.postExposure.Override(to.exposure);
-            if (shellChanged) player.SetShell(to.breading > 0 ? new Shell(shell, to.breading, to.crisp, to.crumbs, to.loose, to.finer, to.uneven) : null);
+            if (shellChanged) player.SetShell(to.breading > 0 || to.bits > 0 ? new Shell(shell, to.breading, to.crisp, to.crumbs, to.loose, to.finer, to.uneven, to.bits, to.fleck / 100) : null);
+            player.bits.SetFloat("_Shutter", to.shutter / 1000);
             player.Relight();
         }
 

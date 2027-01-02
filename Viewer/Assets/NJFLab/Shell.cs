@@ -19,7 +19,7 @@ namespace NJFLab.Viewer
         const int Steps = 4;            // between two frames
         const int Rounds = 8;           // to find the pressure. Enough for swirls of a few cells, and there aren't any larger ones
         readonly ComputeShader sums;
-        readonly float level, strength, wide, holds, uneven;
+        readonly float level, strength, wide, holds, uneven, bits, least;
         readonly int finer;
         Texture3D flow, flowWas;
         RenderTexture fine, off, drawn;
@@ -35,9 +35,28 @@ namespace NJFLab.Viewer
         /// <param name="holds">How far the surface can be pushed before it goes back, against how wide the swirls are.</param>
         /// <param name="finer">How many cells of the shell go in one of the simulation, along each side.</param>
         /// <param name="uneven">How much the energy of the swirls differs from place to place. 0 is not at all.</param>
-        public Shell(ComputeShader sums, float level, float strength, float wide, float holds, int finer, float uneven)
+        /// <param name="bits">How many flecks fly along in each m3 of the edge.</param>
+        /// <param name="least">How wide the smallest of those are (m).</param>
+        public Shell(ComputeShader sums, float level, float strength, float wide, float holds, int finer, float uneven, float bits, float least)
         {
-            (this.sums, this.level, this.strength, this.wide, this.holds, this.finer, this.uneven) = (sums, level, strength, wide, holds, finer, uneven);
+            (this.sums, this.level, this.strength, this.wide, this.holds, this.finer, this.uneven, this.bits, this.least) = (sums, level, strength, wide, holds, finer, uneven, bits, least);
+        }
+
+        const int Most = 1 << 19, BitBytes = 64; // how many bits there can be, and how large each is in Bits.hlsl
+        ComputeBuffer flecks;
+        /// <summary>The bits to draw, and how many, for DrawProceduralIndirect. Null when there are none.</summary>
+        public (ComputeBuffer Bits, ComputeBuffer Args) Shown { get; private set; }
+        /// <summary>Half the time between two frames (s).</summary>
+        public float Half { get; private set; }
+
+        void StartBits()
+        {
+            if (bits <= 0 || flecks != null) return;
+            flecks = new ComputeBuffer(Most, BitBytes);
+            flecks.SetData(new byte[Most * BitBytes]);
+            if (Shown.Bits != null) return;
+            Shown = (new ComputeBuffer(Most, BitBytes, ComputeBufferType.Append), new ComputeBuffer(4, 4, ComputeBufferType.IndirectArguments));
+            Shown.Args.SetData(new[] { 24, 0, 0, 0 });
         }
 
         /// <summary>How fast the small eddies have to be for an edge to get breading at this level (m/s). Same numbers as in Shell.compute.</summary>
@@ -93,6 +112,7 @@ namespace NJFLab.Viewer
             flow.Apply(false);
             // The fire has another size now, so these don't fit anymore
             spare.RemoveAll(t => { bool old = t.width != frame.Wide && t.width != frame.Wide * finer || t.height != frame.High && t.height != frame.High * finer || t.volumeDepth != frame.Deep && t.volumeDepth != frame.Deep * finer; if (old) UnityEngine.Object.DestroyImmediate(t); return old; });
+            StartBits();
             bool first = off == null;
             Vector3 lowWas = low, sizeWas = size;
             (low, size) = (frame.Low, new Vector3(frame.Wide, frame.High, frame.Deep) * frame.Cell);
@@ -146,11 +166,30 @@ namespace NJFLab.Viewer
                     Swap(ref fine, "Settle", (k, to) => { Set(k, "_Fine", fine); Set(k, "_Pressure", press); Set(k, "_To", to); });
                     Swap(ref off, "Push", (k, to) => { Set(k, "_Fine", fine); Set(k, "_Was", off); Set(k, "_To", to); });
                     (lowWas, sizeWas) = (low, size);
+                    if (bits <= 0) continue;
+                    // Each lives 0.9 s on average, so this keeps as many in the air as asked for
+                    int carry = sums.FindKernel("Carry");
+                    sums.SetFloat("_Chance", bits * size.x * size.y * size.z * between / Steps / 0.9f / Most);
+                    sums.SetFloat("_Least", least);
+                    sums.SetBool("_Half", n % 2 == 0);
+                    sums.SetBuffer(carry, "_Bits", flecks);
+                    foreach (var (name, what) in new (string, Texture)[] { ("_Fire", fire), ("_Flow", flow), ("_Walls", walls), ("_Edges", edges), ("_Fine", fine), ("_Was", off) }) Set(carry, name, what);
+                    sums.Dispatch(carry, Most / 64, 1, 1);
                 }
                 near = default;
                 Drop(ref edges); Drop(ref crowd); Drop(ref press); Drop(ref next);
             }
             if (!draw) return null;
+            if (bits > 0)
+            {
+                Half = Math.Max(between / 2, 1e-4f);
+                int gather = sums.FindKernel("Gather");
+                Shown.Bits.SetCounterValue(0);
+                sums.SetBuffer(gather, "_All", flecks);
+                sums.SetBuffer(gather, "_Shown", Shown.Bits);
+                sums.Dispatch(gather, Most / 64, 1, 1);
+                ComputeBuffer.CopyCount(Shown.Bits, Shown.Args, 4);
+            }
             Drop(ref drawn);
             drawn = Make(frame.Wide * finer, frame.High * finer, frame.Deep * finer, GraphicsFormat.R16G16_SFloat);
             Run("Bread", drawn, k => { Set(k, "_Was", off); Set(k, "_Out", drawn); });
@@ -200,12 +239,15 @@ namespace NJFLab.Viewer
         public void Reset()
         {
             Drop(ref fine); Drop(ref off);
+            flecks?.Dispose();
+            flecks = null;
             nudge = 0;
         }
 
         public void Dispose()
         {
             Drop(ref fine); Drop(ref off); Drop(ref drawn);
+            foreach (var made in new[] { flecks, Shown.Bits, Shown.Args }) made?.Dispose();
             foreach (var made in spare) UnityEngine.Object.DestroyImmediate(made);
             foreach (var made in new[] { flow, flowWas }) if (made != null) UnityEngine.Object.DestroyImmediate(made);
         }

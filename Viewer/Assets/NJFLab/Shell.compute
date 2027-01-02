@@ -10,6 +10,9 @@
 #pragma kernel Settle
 #pragma kernel Push
 #pragma kernel Bread
+#pragma kernel Carry
+#pragma kernel Gather
+#include "Bits.hlsl"
 
 Texture3D<float2> _Fire;    // temperature (K) and soot (g/m3) of the simulation
 Texture3D<float4> _Flow, _FlowWas; // its wind, and the speed of its small eddies (m/s), now and in the frame before
@@ -68,7 +71,17 @@ float3 Wind(float3 at) { return _Flow.SampleLevel(sampler_linear_clamp, Uv(at), 
 float3 Along(float3 at) { return at + Wind(at + Wind(at) * _Step / 2) * _Step; }
 float Heat(float3 at) { return _Fire.SampleLevel(sampler_linear_clamp, Uv(at), 0).r; }
 
-// Plain random numbers from -1 to 1 (pcg3d), that are smooth over this many meters. There's no swirl in them
+// Random whole numbers (pcg3d)
+uint3 Dice(uint3 v)
+{
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    return v;
+}
+
+// Plain random numbers from -1 to 1, that are smooth over this many meters. There's no swirl in them
 float3 Random(float3 at, float meters)
 {
     at /= meters;
@@ -76,11 +89,7 @@ float3 Random(float3 at, float meters)
     for (int k = 0; k < 8; k++)
     {
         int3 corner = int3(k & 1, k >> 1 & 1, k >> 2);
-        uint3 v = uint3(int3(whole) + corner + 100000) + uint3(_Nudge * 7919, 0, 0);
-        v = v * 1664525u + 1013904223u;
-        v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-        v ^= v >> 16u;
-        v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+        uint3 v = Dice(uint3(int3(whole) + corner + 100000) + uint3(_Nudge * 7919, 0, 0));
         float3 near = lerp(1 - part, part, corner);
         sum += near.x * near.y * near.z * (v / 2147483648.0 - 1);
     }
@@ -298,4 +307,50 @@ void Bread(int3 id : SV_DispatchThreadID)
     if (any(id >= _Count)) return;
     float3 uv = (id + 0.5) / _Count;
     _Out[id] = Look(uv + _Was.SampleLevel(sampler_linear_clamp, uv, 0).xyz / _Size);
+}
+
+RWStructuredBuffer<Bit> _Bits;
+AppendStructuredBuffer<Bit> _Shown;
+StructuredBuffer<Bit> _All;
+float _Least;  // how wide the smallest are (m)
+float _Chance; // that an empty place tries to start a bit, in one step
+bool _Half;    // every other step it writes down where it was
+
+// Bits start anywhere near an edge with soot. From there the wind of the simulation and that of the shell carry them, and the earth
+// pulls. Large ones are heavy and slow to follow, so they fly out of the curls, and they also take longer to heat up or cool down.
+// So the same rule gives glowing ones and dark ones. How many there are, how large, and how fast they follow are assumptions
+[numthreads(64, 1, 1)]
+void Carry(uint id : SV_DispatchThreadID)
+{
+    Bit b = _Bits[id];
+    if (b.life <= 0)
+    {
+        float3 dice = Dice(uint3(id, _Nudge, 77)) / 4294967296.0, place = Dice(uint3(id, _Nudge, 78)) / 4294967296.0;
+        if (dice.x >= _Chance) return;
+        b.at = b.was = b.older = _Low + place * _Size;
+        if (_Edges.SampleLevel(sampler_linear_clamp, place, 0).x < 0.3 || _Fire.SampleLevel(sampler_linear_clamp, place, 0).g < 0.05 || Wall(b.at)) return;
+        b.speed = Wind(b.at) + _Fine.SampleLevel(sampler_linear_clamp, place, 0).xyz;
+        b.heat = Heat(b.at + _Was.SampleLevel(sampler_linear_clamp, place, 0).xyz);
+        b.wide = _Least * pow(max(dice.y, 0.002), -0.25); // most are less than 1.2 times the smallest, and a few up to 5 times
+        b.life = 0.3 + 1.2 * dice.z;
+        b.not = 0;
+        _Bits[id] = b;
+        return;
+    }
+    float3 uv = Uv(b.at);
+    b.life -= _Step;
+    if (_Half) { b.older = b.was; b.was = b.at; }
+    float3 wind = Wind(b.at) + _Fine.SampleLevel(sampler_linear_clamp, uv, 0).xyz;
+    b.speed += (wind - b.speed) * (1 - exp(-_Step / b.wide)) - float3(0, 9.81 * _Step, 0); // 3 cm wide follows within 0.03 s
+    b.at += b.speed * _Step;
+    float3 now = Uv(b.at);
+    if (any(now < 0) || any(now > 1) || Wall(b.at)) b.life = 0; // it hit the ground or a wall, or it left
+    b.heat += (Heat(b.at + _Was.SampleLevel(sampler_linear_clamp, uv, 0).xyz) - b.heat) * (1 - exp(-_Step / (4 * b.wide)));
+    _Bits[id] = b;
+}
+
+[numthreads(64, 1, 1)]
+void Gather(uint id : SV_DispatchThreadID)
+{
+    if (_All[id].life > 0) _Shown.Append(_All[id]);
 }

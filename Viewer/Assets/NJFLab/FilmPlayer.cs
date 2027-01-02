@@ -2,6 +2,9 @@ using System;
 using System.IO;
 using System.Linq;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.RenderGraphModule;
+using UnityEngine.Rendering.Universal;
 
 namespace NJFLab.Viewer
 {
@@ -15,6 +18,8 @@ namespace NJFLab.Viewer
 
         [Tooltip("What solid things are made of")] public Material solid;
         [Tooltip("Works out how much light gets to the smoke")] public ComputeShader smoke;
+
+        [Tooltip("The bits that fly along with the fire")] public Material bits;
 
         Shell shell;
         int shellAt = -1; // the last frame that the shell went on to. It needs all of them, one after the other
@@ -352,6 +357,13 @@ namespace NJFLab.Viewer
                 smoke.Dispatch(0, (frame.Wide + 3) / 4, (frame.High + 3) / 4, 4);
             }
             fire.SetTexture("_Light", lit);
+            if (bits == null) return;
+            bits.SetTexture("_Light", lit);
+            bits.SetTexture("_Fire", drawn);
+            bits.SetVector("_Low", frame.Low);
+            bits.SetVector("_Size", new Vector3(frame.Wide, frame.High, frame.Deep) * frame.Cell);
+            bits.SetFloat("_Cell", frame.Cell / 2);
+            foreach (string same in new[] { "_WhiteHot", "_Gives", "_Exposure" }) bits.SetFloat(same, fire.GetFloat(same));
         }
 
         const int Lights = 8;
@@ -450,10 +462,42 @@ namespace NJFLab.Viewer
             }
         }
 
+        /// <summary>Draws the bits over the fire. URP wants a pass of its own for that.</summary>
+        sealed class BitsPass : ScriptableRenderPass
+        {
+            public Material Look;
+            public (ComputeBuffer Bits, ComputeBuffer Args) What;
+            sealed class Data { public Material Look; public ComputeBuffer Args; }
+            public override void RecordRenderGraph(RenderGraph graph, ContextContainer frame)
+            {
+                var to = frame.Get<UniversalResourceData>();
+                using var pass = graph.AddRasterRenderPass<Data>("Bits", out var data);
+                (data.Look, data.Args) = (Look, What.Args);
+                pass.SetRenderAttachment(to.activeColorTexture, 0);
+                pass.SetRenderAttachmentDepth(to.activeDepthTexture, AccessFlags.Read);
+                pass.AllowPassCulling(false);
+                pass.SetRenderFunc((Data d, RasterGraphContext c) => c.cmd.DrawProceduralIndirect(Matrix4x4.identity, d.Look, 0, MeshTopology.Triangles, d.Args));
+            }
+        }
+        readonly BitsPass pass = new() { renderPassEvent = RenderPassEvent.AfterRenderingTransparents };
+
+        void AddBits(ScriptableRenderContext _, Camera camera)
+        {
+            if (shell == null || shell.Shown.Bits == null || shellAt != shown || current?.Flow == null || bits == null) return;
+            bits.SetBuffer("_Shown", shell.Shown.Bits);
+            bits.SetFloat("_Half", shell.Half);
+            (pass.Look, pass.What) = (bits, shell.Shown);
+            camera.GetUniversalAdditionalCameraData().scriptableRenderer.EnqueuePass(pass);
+        }
+
+        /// <summary>Stage calls this, because in the editor nothing starts by itself.</summary>
+        public void Begin() => RenderPipelineManager.beginCameraRendering += AddBits;
+
         void OnDestroy()
         {
+            RenderPipelineManager.beginCameraRendering -= AddBits;
             shell?.Dispose();
-            foreach (UnityEngine.Object made in new UnityEngine.Object[] { cloud, walls, fog, lit, fire, solids != null ? solids.sharedMesh : null, box != null ? box.GetComponent<MeshFilter>().sharedMesh : null })
+            foreach (UnityEngine.Object made in new UnityEngine.Object[] { cloud, walls, fog, lit, fire, bits, solids != null ? solids.sharedMesh : null, box != null ? box.GetComponent<MeshFilter>().sharedMesh : null })
                 if (made != null) DestroyImmediate(made);
         }
     }
