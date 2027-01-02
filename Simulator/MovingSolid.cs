@@ -216,6 +216,14 @@ public sealed class MovingSolid
         return sum;
     }
 
+    /// <summary>For <see cref="Chunks"/>: of each point its mass, place, speed and if it's held, the 10 points of each tetrahedron, and the piece that one is in.</summary>
+    internal (double[] Mass, Vec3[] At, Vec3[] Speed, bool[] Held, int[] Corners, int[] Piece) Broken()
+    {
+        var all = Enumerable.Range(0, points.Count);
+        return ([.. all.Select(p => masses[p])], [.. all.Select(p => points[p] + Of(moved, p))], [.. all.Select(p => Of(speeds, p))],
+            [.. all.Select(p => held[p * 3] + held[p * 3 + 1] + held[p * 3 + 2] > 0)], solid.Tets, PieceOf());
+    }
+
     static Vec3 Of(double[] list, int p) => new(list[p * 3], list[p * 3 + 1], list[p * 3 + 2]);
 
     public TetShape Shape(int tet)

@@ -64,7 +64,7 @@ The mod isn't called that because it simulates fuel for a nuclear jet engine, bu
 ## Known limits
 - Far from a bomb the pressure is still 8 to 11% below the measured one (`blast` with cells of 5 cm, 91 s on the card). Near the bomb it's 3% off there, and was 10% with cells of 10 cm. The shock arrives up to 6% too early. Don't raise the energy of the bomb to hide it.
 - Fire burns out sooner with finer cells, and it hasn't settled. With 6 cm it lasts 23% shorter than the formula says. Half of that gap was too few `fuelBits`. See the ladder under [Sources](#sources).
-- Chunks only feel the side they broke off from, until they've slid half a side away from it. After that they go through each other. That's for step 6.
+- While a wall breaks, chunks only feel the side they broke off from, until they've slid half a side away from it. After that they go through each other, until they fly on as stiff pieces (see [Loose chunks](#loose-chunks)).
 - Fuel burns as soon as it's mixed with air. It needs no spark and can't go out. Hot air also has the same 'springiness' (1.4) as cold air, so it gets a bit too large for its heat.
 - Drops of fuel stay whole. Real ones are torn to mist by wind this strong (Weber number above 12), so ours fly too far and leave soot around the fire. Tearing them was tried, also with the energy of small eddies: the mist stays in one dense cloud, and only 27% of the fuel burns with cells of 0.5 m and 15% with 0.33 m.
 - Crushed concrete stays solid instead of turning to powder, and a fast load doesn't make concrete stronger. Real concrete does both.
@@ -86,6 +86,7 @@ Each one can be changed alone, from the command line and in Unity:
 | `sootBurns` | How fast hot soot burns away where it gets air. 1 is like measured soot, and 0 (the standard) keeps it all. Also for the look |
 | `sizes` | How many sizes of cells the air has. The smallest are `airCell`, and each size more is twice as large. `Blocks.cs` decides where which one goes: a cell splits in eight, and goes back together when it calms down. At 1 all cells are the same. This was `coarser`, where 2 is now `--sizes 2` |
 | `backscatter` | How much of the energy that small eddies lose comes back as swirls (`Backscatter.cs`). 0 is nothing (the standard), and 4 tears the fire up. For the look too: which strength is real isn't known |
+| `flight` | How long the loose chunks of `wall` fly on after `duration`, in seconds. Only when frames are saved, so not on the ladder |
 | `humidity` | How damp the air is, 0 (the standard) is dry and 1 is as much water as it can hold. See [Condensation](#condensation) |
 | `slowSound` | An optimization, off at 0. Once the shock wave is gone, sound slows down until the wind goes at this part of its speed (`SlowSound.cs`). 0.3 works well |
 | `graphics` | 1 works it out on the graphics card, and 0 on the processor. 1 is the standard for `fireball`, `room` and `blast`. On the card there's one size of cells, and walls stand still. So with more `sizes`, and for a round slice (`blast --slice 1`), it's always the processor |
@@ -398,6 +399,13 @@ It's for the look, so what makes soot and dust can be an assumption. Write each 
 - Fog from damp air is in there, see [Condensation](#condensation). Haze in the air that the flash lights up is only a simple one in the renderer, and doesn't follow `humidity` yet.
 - Dust doesn't exist yet (step 6).
 
+### Loose chunks
+The first part of step 6. After `duration` the broken wall goes over to `Chunks.cs`: each chunk is stiff from then on, keeps its speed and spin, and falls, tumbles, bumps in to others, rubs and comes to rest. What was still held stays. The steps are hundreds of times longer than for bending, so 2.5 s of flight is short work next to the 0.03 s of breaking.
+- At 0.03 s the cracks of `wall` have 93% of the energy they have at 0.06 s, and 65% of the wall is loose instead of 68%. So that's a good moment to take over.
+- For bumping, a tetrahedron is the largest ball that fits in it. So two chunks can go in to each other a few cm at their corners. The ground feels the real corners.
+- A push can only take energy. `ChunkTests` checks the books, and a run of `wall` says how much is missing.
+- **Assumptions:** bouncing (0.2), rubbing (0.6) and the drag of the air (1).
+- **Not in it yet:** wind that goes on pushing the chunks (from 0.03 to 0.06 s their energy still doubled), chunks that break further when they land, chunks that push the air, dust, and small debris. Chunks are still single tetrahedra where the wall broke up most, and look like shards.
 ### Condensation
 Dan's idea, after the fog in the mod. The mod carried parcels of damp air around with made-up amounts. Here it's calculated (`Fog.cs`): the heat, the pressure and where the air came from say how much water there is and how much the air can hold, and the rest is drops. Nothing flows along for it, and it changes nothing in the air. Only `humidity` has to be set, and nothing says where fog should be.
 

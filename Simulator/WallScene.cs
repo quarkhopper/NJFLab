@@ -9,8 +9,8 @@ public sealed class WallScene : IScene
 
     public string Name => "wall";
     public string What => $"{Kilos} kg of TNT goes off {Distance} m in front of a concrete wall of {Wide} x {Wide} m, {Thick * 100} cm thick. The wall has no steel in it, and is fixed at all four edges in something that doesn't move";
-    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "solidSize", "stepSafety", "couplingEvery", "duration", "framesPerSecond", "slice", "seed" };
-    public Dials Standard { get; } = new(("airCell", 0.2), ("solidSize", 0.1), ("couplingEvery", 24), ("duration", 0.03), ("framesPerSecond", 2000));
+    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "solidSize", "stepSafety", "couplingEvery", "duration", "flight", "framesPerSecond", "slice", "seed" };
+    public Dials Standard { get; } = new(("airCell", 0.2), ("solidSize", 0.1), ("couplingEvery", 24), ("duration", 0.03), ("flight", 2), ("framesPerSecond", 250));
 
     public RunResult Run(Dials dials, Action<Frame>? save = null)
     {
@@ -54,6 +54,23 @@ public sealed class WallScene : IScene
         double all = pieces.Sum(p => p.Mass), loose = pieces.Where(p => !p.Held).Sum(p => p.Mass), area = Wide * deep;
         var (moving, heat) = air.Energy();
         double lost = both.Given - solid.LoadWork;
+        var flown = new List<Number>();
+        var flying = new List<string>();
+        if (save != null && !flat && dials.Flight > 0)
+        {
+            // The blast is over for the wall by now, and most of the cracking too
+            var chunks = new Chunks([solid]);
+            double begin = chunks.Energy, until = chunks.Time + dials.Flight;
+            for (int n = 1; n <= (int)(dials.Flight * dials.FramesPerSecond); n++)
+            {
+                chunks.Advance(Math.Min(solid.Time + n / dials.FramesPerSecond, until));
+                save(chunks.Frame());
+            }
+            double heavy = chunks.Loose.Sum(c => c.Mass);
+            flown.Add(new("How far the loose chunks flew on average", "m", chunks.Loose.Sum(c => c.Mass * (c.At.X - middle.X)) / heavy, Settles: false));
+            flown.Add(new("Energy missing after the flight", "%", 100 * (1 - (chunks.Energy + chunks.Bumped + chunks.Dragged - chunks.PushedOut) / begin), Settles: false));
+            flying.Add($"After {dials.Duration} s the loose chunks fly on as stiff pieces. They don't break any further then, the wind doesn't push them, and what was still held stays where it is.");
+        }
         return new(
             [
                 new("Highest pressure 20 cm before the middle", "MPa", highest / 1e6, Enough: 0.1),
@@ -70,6 +87,7 @@ public sealed class WallScene : IScene
                 new("Loose pieces over 1 kg", "", pieces.Count(p => !p.Held && p.Mass > 1), Settles: false),
                 new("Heaviest loose piece", "kg", pieces.Where(p => !p.Held).Select(p => p.Mass).DefaultIfEmpty().Max(), Settles: false),
                 new("All loose pieces", "", pieces.Count(p => !p.Held), Settles: false),
+                .. flown,
                 new("Cells", "", (double)air.Wide * air.High * air.Deep, Settles: false),
                 new("Tetrahedra", "", solid.Tetrahedra, Settles: false),
             ],
@@ -87,6 +105,7 @@ public sealed class WallScene : IScene
                 "Loose pieces don't feel each other, except for the two sides of a crack. They can move through each other.",
                 $"The zone where a crack forms is about {Dials.Text(Stuff.Stiffness * Stuff.CrackEnergy / Stuff.Strength / Stuff.Strength)} m long. The tetrahedra have to be a good deal smaller, so 0.1 m is only a sketch.",
                 "What the cracks should have taken goes by how far each of them opened. They take a bit more, from chunks that rub and bump where they broke off.",
+                .. flying,
                 .. flat ? ["This is a slice, so the bomb is a long bar. It hits harder than the real one."] : Array.Empty<string>(),
             ]);
 
