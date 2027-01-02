@@ -7,8 +7,10 @@ Shader "NJFLab/Fire"
         [NoScaleOffset] _Fire ("Temperature (K) and soot (g/m3)", 3D) = "" {}
         [NoScaleOffset] _Fog ("Drops of water (g/m3)", 3D) = "black" {}
         [NoScaleOffset] _Dust ("Dust (g/m3)", 3D) = "black" {}
-        [NoScaleOffset] _Trail ("Where the air came from (m)", 3D) = "black" {}
-        [NoScaleOffset] _Trail2 ("And its other trail", 3D) = "black" {}
+        [NoScaleOffset] _Trail0 ("Where the air came from (m), trail 0", 3D) = "black" {}
+        [NoScaleOffset] _Trail1 ("Where the air came from (m), trail 1", 3D) = "black" {}
+        [NoScaleOffset] _Trail2 ("Where the air came from (m), trail 2", 3D) = "black" {}
+        [NoScaleOffset] _Trail3 ("Where the air came from (m), trail 3", 3D) = "black" {}
         [NoScaleOffset] _Moved ("From where the shell moved the fire (m)", 3D) = "black" {}
         [NoScaleOffset] _Dice ("Random numbers", 3D) = "black" {}
         [NoScaleOffset] _Light ("Light on the soot", 3D) = "" {}
@@ -39,7 +41,7 @@ Shader "NJFLab/Fire"
             TEXTURE3D(_Fog);
             TEXTURE3D(_Dust);
             TEXTURE3D(_Light); // what gets to the soot in each place, from Smoke.compute
-            TEXTURE3D(_Trail); TEXTURE3D(_Trail2); TEXTURE3D(_Moved); TEXTURE3D(_Dice); // for the grit, from Shell.cs
+            TEXTURE3D(_Trail0); TEXTURE3D(_Trail1); TEXTURE3D(_Trail2); TEXTURE3D(_Trail3); TEXTURE3D(_Moved); TEXTURE3D(_Dice); // for the grit, from Shell.cs
             SAMPLER(sampler_linear_clamp);
             SAMPLER(sampler_trilinear_repeat);
             CBUFFER_START(UnityPerMaterial)
@@ -47,7 +49,7 @@ Shader "NJFLab/Fire"
                 float4 _Cells;
                 float _Gives, _Exposure, _WhiteHot, _Sees;
                 int _Steps;
-                float4 _GritLow, _GritNow;                // m, and how much both trails show and their numbers
+                float4 _GritLow, _GritNow, _GritNumbers; // m, and how much each trail shows and its number
                 float4 _GritStrong, _GritSize, _GritPatches; // of fire, smoke, dust and fog. The size is in m
             CBUFFER_END
 

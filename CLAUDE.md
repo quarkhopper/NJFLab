@@ -303,7 +303,8 @@ Dan missed a flash in the first moments. The light for it was there already: aft
 ### Grit
 Small variations with contrast in dust, smoke, fire and fog (Dan, 2027-01-01), each with a strength, a size and patches (`gritDust` and so on in `Look`, `-gritDust 1 -gritDustSize 0.8 -gritDustPatches 0.5` of `FilmMaker`). It's made up, only changes the picture, and is off at 0. `Grit.hlsl` draws it, and it needs frames with the wind in them.
 - It belongs to the air and not to the screen. `Trace` in `Shell.compute` keeps for each place where the air there came from, and that says which grain it is. So the wind carries and turns the grains.
-- There are two trails, because one that gets old is pulled in to threads. They last 0.35 s, and one starts again while the other shows. With 0.6 s it looked like dog hair (Dan). Grains that still get pulled out far fade away.
+- There are always two trails, because one that gets old is pulled in to threads: one starts again while the other shows. Grains that get pulled out far fade away, or it looks like dog hair (Dan).
+- **Grit that keeps turning in to other grit looks alive** (Dan), and a still doesn't show that. With one pair of 0.35 s the calm dust pulsed. Now a slow pair lasts 4 s, and a quick pair of 0.7 s only fills in where the wind tears the slow one apart. In the calm dust ring that takes away about 40% of the extra change from frame to frame, with as much texture (13 frames of the dust ring). So compare neighboring frames too, and not only stills.
 - What's smaller than a pixel or a step through the smoke fades too, or it would flicker.
 - Clumps have a limit. Without it they looked like cut-out flakes, and smoke got bright worms from the light on them.
 - The dust ring has dust 1.1, smoke 0.5 and fire 0.8. The film took 158 s to draw.

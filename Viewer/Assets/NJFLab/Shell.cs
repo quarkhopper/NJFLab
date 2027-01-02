@@ -45,22 +45,25 @@ namespace NJFLab.Viewer
         }
 
         /// <summary>
-        /// Where the air came from, so grit goes along with it. A trail that gets too old is pulled in to threads, so there are two. While one
-        /// starts again the other one shows, and the grit slowly turns in to other grit.
+        /// Where the air came from, so grit goes along with it. A trail that gets too old is pulled in to threads, so there are always two.
+        /// While one starts again the other one shows, and the grit turns in to other grit. Done fast, that makes calm dust look alive. So
+        /// there are two slow ones (0 and 1), and two quick ones for where the wind tears at it.
         /// </summary>
-        readonly RenderTexture[] trails = new RenderTexture[2];
-        readonly Vector4[] trail = new Vector4[2];
-        const double Lasts = 0.35; // s
-        /// <summary>Both trails, and where the shell moved the fire from. Null without grit.</summary>
-        public (Texture First, Texture Second, Texture Moved) Trails => (trails[0], trails[1], off);
+        readonly RenderTexture[] trails = new RenderTexture[4];
+        readonly Vector4[] trail = new Vector4[4];
+        static readonly double[] Lasts = { 4, 4, 0.7, 0.7 }; // s
+        /// <summary>All trails. Null without grit.</summary>
+        public Texture[] Trails => grit && trails[0] != null ? trails : null;
+        /// <summary>Where the shell moved the fire from.</summary>
+        public Texture Moved => off;
         /// <summary>How much each trail shows, and its number.</summary>
-        public Vector4 TrailsNow => new(trail[0].x, trail[1].x, trail[0].y, trail[1].y);
+        public (Vector4 Shows, Vector4 Numbers) TrailsNow => (new(trail[0].x, trail[1].x, trail[2].x, trail[3].x), new(trail[0].y, trail[1].y, trail[2].y, trail[3].y));
 
         void Trace(FrameFile frame, Action<int, RenderTexture, RenderTexture> run)
         {
-            for (int n = 0; n < 2 && grit; n++)
+            for (int n = 0; n < trails.Length && grit; n++)
             {
-                double clock = frame.Time / Lasts + n / 2.0;
+                double clock = frame.Time / Lasts[n] + n % 2 / 2.0;
                 float number = (float)Math.Floor(clock);
                 var to = Make(frame.Wide, frame.High, frame.Deep, GraphicsFormat.R16G16B16A16_SFloat);
                 if (trails[n] != null && trail[n].y == number) run(n, trails[n], to);
@@ -261,6 +264,8 @@ namespace NJFLab.Viewer
             }
         }
 
+        void DropTrails() { for (int n = 0; n < trails.Length; n++) Drop(ref trails[n]); }
+
         void Drop(ref RenderTexture what)
         {
             if (what != null) spare.Add(what);
@@ -270,7 +275,7 @@ namespace NJFLab.Viewer
         /// <summary>The next frame is the first one again. It gets the same nudges as before, or frames from before and after a jump don't fit together.</summary>
         public void Reset()
         {
-            Drop(ref fine); Drop(ref off); Drop(ref trails[0]); Drop(ref trails[1]);
+            Drop(ref fine); Drop(ref off); DropTrails();
             flecks?.Dispose();
             flecks = null;
             nudge = 0;
@@ -278,7 +283,7 @@ namespace NJFLab.Viewer
 
         public void Dispose()
         {
-            Drop(ref fine); Drop(ref off); Drop(ref drawn); Drop(ref trails[0]); Drop(ref trails[1]);
+            Drop(ref fine); Drop(ref off); Drop(ref drawn); DropTrails();
             foreach (var made in new[] { flecks, Shown.Bits, Shown.Args }) made?.Dispose();
             foreach (var made in spare) UnityEngine.Object.DestroyImmediate(made);
             foreach (var made in new[] { flow, flowWas }) if (made != null) UnityEngine.Object.DestroyImmediate(made);
