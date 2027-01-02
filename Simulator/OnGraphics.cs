@@ -50,6 +50,7 @@ public sealed partial class Air
         public float Sign;
         public int Second, Lifts, Axis, Places, Drops;
         public float Seconds, Depth;
+        public float Falls0, Falls1, Falls2, Falls3, Weighs0, Weighs1, Weighs2, Weighs3, Rough, Starts, Gives;
     }
 
     // Not tuples, because C# may put room between the values of those
@@ -114,6 +115,7 @@ public sealed partial class Air
         if (round || Walls is { Fixed: false }) throw new InvalidOperationException("The graphics card doesn't do round slices or walls that move yet, so 'graphics' has to be 0");
         if (size.Any(n => n is 2 or 3) || Fuel != null && size.Any(n => n == 1)) throw new InvalidOperationException("The graphics card only does fuel in a whole scene, and scenes of at least 4 cells. So 'graphics' has to be 0");
         card = new(this);
+        StartCarrying(card);
     }
 
     /// <summary>Brings the air to the card.</summary>
@@ -251,8 +253,10 @@ public sealed partial class Air
             (v.WideX, v.WideY, v.WideZ, v.NarrowX, v.NarrowY, v.NarrowZ) = (pushes.Next(64), pushes.Next(64), pushes.Next(64), pushes.Next(64), pushes.Next(64), pushes.Next(64));
             (v.Turn, v.Sign) = (pushes.Next(3), pushes.Next(2) * 2 - 1);
         }
-        c.All("Stir", [.. c.Now, c.Covered, c.Swirls], [.. c.Next, null, c.Stirs]);
-        c.All("Burn", [.. c.Next, c.Covered, c.Stirs], [.. c.Now, c.Books]);
+        Graphics.List[] dust = carried == null ? [] : [carried.Now];
+        c.All("Stir", [.. c.Now, c.Covered, c.Swirls, .. dust], [.. c.Next, null, c.Stirs]);
+        c.All("Burn", [.. c.Next, c.Covered, c.Stirs, .. dust], [.. c.Now, c.Books]);
+        CarryOnCard();
     }
 
     void ShineOnCard()

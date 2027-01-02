@@ -333,6 +333,7 @@ public sealed partial class Air
     /// <summary>The longest step that's stable, in s: nothing may cross more than one cell in it.</summary>
     double LongestStep()
     {
+        if (Ground != null && !OnGraphics) throw new InvalidOperationException("Dust only works on the graphics card, so 'graphics' has to be 1, or 'dust' 0");
         if (OnGraphics) return LongestStepOnCard();
         var fastest = new double[Deep * High];
         var winds = new double[Deep * High];

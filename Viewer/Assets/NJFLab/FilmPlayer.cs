@@ -29,7 +29,7 @@ namespace NJFLab.Viewer
         MeshFilter solids;
         Transform box;
         Texture3D cloud, walls;
-        Texture3D fog;
+        Texture3D fog, dust;
         RenderTexture lit, wide;
         Texture drawn; // the fire with its shell
         int shown = -1;
@@ -109,10 +109,16 @@ namespace NJFLab.Viewer
             }
             cloud.SetPixelData(frame.Tets.Length > 0 ? WarmWalls(frame) : frame.Fire, 0);
             cloud.Apply(false);
-            if (fog != null) DestroyImmediate(fog);
-            fog = new Texture3D(frame.Fog == null ? 1 : frame.Wide, frame.Fog == null ? 1 : frame.High, frame.Fog == null ? 1 : frame.Deep, TextureFormat.RHalf, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
-            fog.SetPixelData(frame.Fog ?? new byte[2], 0);
-            fog.Apply(false);
+            (fog, dust) = (Veil(fog, frame.Fog), Veil(dust, frame.Dust));
+            Texture3D Veil(Texture3D had, byte[] values)
+            {
+                if (had != null) DestroyImmediate(had);
+                var made = new Texture3D(values == null ? 1 : frame.Wide, values == null ? 1 : frame.High, values == null ? 1 : frame.Deep, TextureFormat.RHalf, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+                made.SetPixelData(values ?? new byte[2], 0);
+                made.Apply(false);
+                return made;
+            }
+            fire.SetTexture("_Dust", dust);
             fire.SetTexture("_Fog", fog);
             var wall = new byte[frame.Wide * frame.High * frame.Deep];
             System.Threading.Tasks.Parallel.For(0, wall.Length, i => { if (frame.Fire[4 * i] == 0 && frame.Fire[4 * i + 1] == 0) wall[i] = 255; });
@@ -340,8 +346,8 @@ namespace NJFLab.Viewer
             }
             var sky = RenderSettings.skybox;
             Vector4 level = sky.GetColor("_Horizon").linear, up = (sky.GetColor("_Clouds").linear + sky.GetColor("_Gaps").linear) / 2;
-            // Clear fog gets its light in cells that are 4 times as wide
-            bool foggy = frame.Fog != null;
+            // Fog and dust without soot get its light in cells that are 4 times as wide
+            bool foggy = frame.Fog != null || frame.Dust != null;
             var far = foggy ? new Vector3Int((frame.Wide + 3) / 4, (frame.High + 3) / 4, (frame.Deep + 3) / 4) : Vector3Int.one;
             if (wide == null || wide.width != far.x || wide.height != far.y || wide.volumeDepth != far.z)
             {
@@ -355,6 +361,7 @@ namespace NJFLab.Viewer
                 smoke.SetTexture(kernel, "_Fire", drawn);
                 smoke.SetTexture(kernel, "_Walls", walls);
                 smoke.SetTexture(kernel, "_Fog", fog);
+                smoke.SetTexture(kernel, "_Dust", dust);
             }
             smoke.SetTexture(0, "_Wide", wide);
             smoke.SetTexture(1, "_WideLight", wide);
@@ -519,7 +526,7 @@ namespace NJFLab.Viewer
         {
             RenderPipelineManager.beginCameraRendering -= AddBits;
             shell?.Dispose();
-            foreach (UnityEngine.Object made in new UnityEngine.Object[] { cloud, walls, fog, lit, wide, fire, bits, solids != null ? solids.sharedMesh : null, box != null ? box.GetComponent<MeshFilter>().sharedMesh : null })
+            foreach (UnityEngine.Object made in new UnityEngine.Object[] { cloud, walls, fog, dust, lit, wide, fire, bits, solids != null ? solids.sharedMesh : null, box != null ? box.GetComponent<MeshFilter>().sharedMesh : null })
                 if (made != null) DestroyImmediate(made);
         }
     }

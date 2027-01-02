@@ -7,6 +7,7 @@
 Texture3D<float2> _Fire; // temperature (K) and soot (g/m3)
 Texture3D<float> _Walls; // 1 in a wall
 Texture3D<float> _Fog;   // drops of water (g/m3)
+Texture3D<float> _Dust;  // g/m3
 SamplerState sampler_linear_clamp;
 RWTexture3D<float4> _Light;
 RWTexture3D<float4> _Wide;     // the same light in clear fog, in cells that are 4 times as wide
@@ -40,6 +41,8 @@ float3 Around(float3 place, int ways)
             float2 fire = _Fire.SampleLevel(sampler_linear_clamp, at / _Count, 0);
             // Drops send most light on in nearly the same direction, so only 15% of what they turn aside is gone from here
             through *= 1 - VeilOf(0.15 * _Fog.SampleLevel(sampler_linear_clamp, at / _Count, 0), _Meters);
+            // Grains send a good part of the light on, so about half of what they stop is gone from here
+            through *= 1 - DustOf(0.5 * _Dust.SampleLevel(sampler_linear_clamp, at / _Count, 0), _Meters);
             if (fire.g <= 0) continue;
             float3 shade = ShadeOf(fire.g, _Meters);
             if (fire.r > 700) sum += through * shade * GlowOf(fire.r, _WhiteHot);
@@ -62,7 +65,11 @@ void Far(int3 id : SV_DispatchThreadID)
     float3 place = min((id + 0.5) * 4, _Count - 0.5);
     if (_Walls[int3(place)] > 0 || _Fire.SampleLevel(sampler_linear_clamp, place / _Count, 0).g > 1e-3) return;
     float fog = 0;
-    for (int k = 0; k < 27; k++) fog += _Fog.SampleLevel(sampler_linear_clamp, (place + 3 * (float3(k % 3, k / 3 % 3, k / 9) - 1)) / _Count, 0);
+    for (int k = 0; k < 27; k++)
+    {
+        float3 near = (place + 3 * (float3(k % 3, k / 3 % 3, k / 9) - 1)) / _Count;
+        fog += _Fog.SampleLevel(sampler_linear_clamp, near, 0) + _Dust.SampleLevel(sampler_linear_clamp, near, 0);
+    }
     if (fog > 0) _Wide[id] = float4(Around(place, 16 * Ways), 1);
 }
 
@@ -79,7 +86,7 @@ void Gather(int3 id : SV_DispatchThreadID)
     for (int k = 0; k < 8; k++)
     {
         float3 next = uv + (float3(k & 1, k >> 1 & 1, k >> 2) * 2 - 1) / _Count;
-        any_ += _Fire.SampleLevel(sampler_linear_clamp, next, 0).g + _Fog.SampleLevel(sampler_linear_clamp, next, 0);
+        any_ += _Fire.SampleLevel(sampler_linear_clamp, next, 0).g + _Fog.SampleLevel(sampler_linear_clamp, next, 0) + _Dust.SampleLevel(sampler_linear_clamp, next, 0);
     }
     if (any_ < 1e-3) return;
     float4 wide = _WideLight.SampleLevel(sampler_linear_clamp, (id + 0.5) / 4 / _WideCount, 0);

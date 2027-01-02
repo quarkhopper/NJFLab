@@ -88,13 +88,15 @@ Each one can be changed alone, from the command line and in Unity:
 | `backscatter` | How much of the energy that small eddies lose comes back as swirls (`Backscatter.cs`). 0 is nothing (the standard), and 4 tears the fire up. For the look too: which strength is real isn't known |
 | `flight` | How long the loose chunks of `wall` fly on after `duration`, in seconds. Only when frames are saved, so not on the ladder |
 | `humidity` | How damp the air is in %: 0 (the standard) is dry and 100 is as much water as it can hold. Above 100 is overdrive, for the look: 300 gives 3 times as much fog, by the same amount everywhere. Before it was 0 to 1. See [Condensation](#condensation) |
+| `dust` | How much dust the wind takes from the ground in %: 0 (the standard) is none, 100 is like dry soil, and above that is for the look. Only on the graphics card. See [Dust](#dust) |
+| `height` | How high above the ground `fireball` goes off. 1 is normal (7 m for 10 kg), and 0.35 is close enough that the fire sucks up dust |
 | `slowSound` | An optimization, off at 0. Once the shock wave is gone, sound slows down until the wind goes at this part of its speed (`SlowSound.cs`). 0.3 works well |
 | `graphics` | 1 works it out on the graphics card, and 0 on the processor. 1 is the standard for `fireball`, `room` and `blast`. On the card there's one size of cells, and walls stand still. So with more `sizes`, and for a round slice (`blast --slice 1`), it's always the processor |
 | `dustBits` | How many light particles of debris |
 | `couplingEvery` | How many steps of the solid go by between exchanges with the air |
 | `duration`, `framesPerSecond` | How much is calculated, and how much of it is saved |
 | `slice` | A thin slice instead of the whole scene, for quick tests |
-| `space` | How much air there is around the building in `room`, 1 is normal. What gets to the edge of it leaves the scene, and a ton does that within 1.6 s. 1.75 for 4 s |
+| `space` | How much air there is around the building in `room`, or to the sides of `fireball`, 1 is normal. What gets to the edge of it leaves the scene, and a ton does that within 1.6 s. 1.75 for 4 s |
 | `seed` | The same seed gives the same run |
 
 ### Rules that keep them honest
@@ -220,7 +222,7 @@ Dan's plans for when the steps above work and are dialed in, in this order:
 - For fun: import parts of VRChat avatars as models in a scene, and put textures on objects
 
 ## Sources
-What the numbers and methods in the code come from. New ones go in here too. 'Read' means the numbers were checked in the paper itself. 'Traced' means only that the paper exists as written here, and that its numbers come from others who cite it.
+What the numbers and methods in the code come from. New ones go in here too. 'Read' means the numbers were checked in the paper itself. 'Traced' means only that the paper exists as written here, and that its numbers come from others who cite it. 'Not checked' means from memory.
 
 | For | Source | |
 |---|---|---|
@@ -236,6 +238,8 @@ What the numbers and methods in the code come from. New ones go in here too. 'Re
 | What flows between cells of air (`Air.cs`) | E. F. Toro, M. Spruce and W. Speares, *Restoration of the contact surface in the HLL-Riemann solver*, Shock Waves 4, 25-34 (1994), [doi.org/10.1007/BF01414629](https://doi.org/10.1007/BF01414629) | Traced |
 | Less smoothing in slow air (`Air.cs`) | B. Thornber, A. Mosedale, D. Drikakis, D. Youngs and R. Williams, *An improved reconstruction method for compressible flows with low Mach number features*, J. Computational Physics 227(10), 4873-4894 (2008). Later papers of Thornber ([arXiv:1911.01617](https://arxiv.org/abs/1911.01617), [arXiv:1803.10502](https://arxiv.org/abs/1803.10502)) say that it's used like this, with the same kind of method. The formula itself is from memory and not checked in the paper, but ours is tested: shocks stay the same, and the rising ball gets better at each size | Traced |
 | The second pass (`Detail.cs`) | T. Kim, N. Thuerey, D. James and M. Gross, *Wavelet turbulence for fluid simulation*, ACM Transactions on Graphics 27(3), article 50 (2008), [doi.org/10.1145/1360612.1360649](https://doi.org/10.1145/1360612.1360649). Only the idea: swirls without pressure, that go along with a coarse simulation. Ours takes their strength from `Fire.cs`, and not from wavelets | Traced |
+| Sand driven by wind (`Raise` in `Air.hlsl`) | B. R. White, *Soil transport by winds on Mars*, J. Geophysical Research 84(B9), 4643-4651 (1979). The formula is from memory and not checked | Not checked |
+| Drag of falling grains (`Ground.cs`) | L. Schiller and A. Naumann (1933). The formula is from memory and not checked. A grain of 0.2 mm falls 0.7 to 1.7 m/s in the test | Not checked |
 | The shock tube (`TubeScene.cs`) | G. A. Sod, *A survey of several finite difference methods for systems of nonlinear hyperbolic conservation laws*, J. Computational Physics 27, 1-31 (1978) | Traced |
 
 A fireball is measured from the side, as a circle with the same area. It used to be a flat cut through the fire, and that made it look 29% too narrow. Seen from the side, the one with cells of 17 cm is 12.5 m, and the formula says 12.5 m. It hasn't settled yet: 9.7 m with cells of 67 cm, about 12 m with 25 cm, 12.5 m with 17 cm. The formula comes from far larger fires, so a match isn't proof.
@@ -409,7 +413,17 @@ It's for the look, so what makes soot and dust can be an assumption. Write each 
 - Soot goes along with the air, and never falls or sticks to something.
 - Dan saw that the soot looks like a closed membrane over the fire, where fire should peek through now and then. Sharper turbulence (see the air, above) already breaks it open. Burning it away looked worse. What's left to try is soot that sticks together. Clumps stay around a thousandth of a millimeter in two seconds, so they'd still float along, but large flakes could look good as debris that falls.
 - Fog from damp air is in there, see [Condensation](#condensation). Haze in the air that the flash lights up is only a simple one in the renderer, and doesn't follow `humidity` yet.
-- Dust doesn't exist yet (step 6).
+- Dust from the ground is in there, see [Dust](#dust). Dust from walls isn't yet.
+
+### Dust
+Wind picks it up from the ground, and the air carries it (`Ground.cs`, `Carried.cs`, `Waft` and `Raise` in `Air.hlsl`). Nothing says where dust should be.
+- `Carried` is for anything that the air only takes along: four slots, each with its own falling speed and weight. Dust uses two: fine grains (0.02 mm) that hang in the air, and coarse ones (0.2 mm) that soon fall back.
+- All for each m2 of ground, so the size of the cells doesn't change how much there is. It runs out, and what falls back can go up again. `DustTests` checks that none gets lost and that the energy adds up.
+- The wind right at the ground follows from the cell above it. It rubs, loses speed, and that energy goes to the small eddies, which throw the dust up. Dust also makes the air heavier, and takes speed from it.
+- **Assumptions:** how much lies loose (0.3 and 1 kg/m2), and how much goes up for the sand that's driven along (`Gives`, 0.1). With 0.01 there were 30 kg under one ton and nothing to see.
+- One ton at `--height 0.35 --dust 400` sucks up a stem, with 435 kg above 5 m after 3.9 s. At 0.8 the fire rises without one. Cells of 1 m, one seed.
+- **Not in it yet:** a color for each material (everything is the brown of `Soil` in `Smoke.hlsl`), materials as files, several `sizes`, dust that takes heat from the fire, and dust from walls. The ground is the only thing that gives dust, and covered cells that stand on it don't.
+- Dust reaches the edges of the scene and is cut off there, and that shows as a flat edge on the ground. Give it more `space`.
 
 ### Loose chunks
 The first part of step 6. After `duration` the broken wall goes over to `Chunks.cs`: each chunk is stiff from then on, keeps its speed and spin, and falls, tumbles, bumps in to others, rubs and comes to rest. What was still held stays. The steps are hundreds of times longer than for bending, so 2.5 s of flight is short work next to the 0.03 s of breaking.

@@ -20,6 +20,8 @@ public sealed class Dials
         new("sootBurns", "", 0, "how fast hot soot burns away where it gets air: 1 is like measured soot, and at 0 it stays. Burning takes away the black smoke"),
         new("flight", "s", 0, "how long loose chunks fly on after duration, as stiff pieces that fall, tumble and bump in to each other. Only when frames are saved"),
         new("humidity", "%", 0, "how damp the air is. 0 is dry, and 100 is as much water as it can hold. Above about 80 white fog can show where the air gets cold, like behind the shock. Above 100 is for the look: the air stays as damp as it can be, and 200 gives twice as much fog everywhere"),
+        new("dust", "%", 0, "how much dust the wind takes from the ground. 0 is none, 100 is like dry soil, and above that is for the look. Only on the graphics card"),
+        new("height", "", 1, "how high above the ground it goes off. 1 is normal, and 0.3 is close to the ground, so the fire sucks up dust"),
         new("backscatter", "", 0, "how much of the energy that small eddies lose comes back as swirls. Those make smooth jets and flames break up. 0 is nothing, 1 is a start, and 4 tears them up"),
         new("slowSound", "", 0, "once the shock wave is gone, sound slows down until the wind goes at this part of its speed, so steps get longer. 0 is real sound, and 0.3 is a lot faster"),
         new("graphics", "", 0, "1 works it out on the graphics card, and 0 on the processor. The card is a lot faster, and gives nearly the same. It only does one size of cells for now, so with more sizes it's always the processor"),
@@ -28,7 +30,7 @@ public sealed class Dials
         new("duration", "s", 1, "how much time is calculated"),
         new("framesPerSecond", "1/s", 30, "how many frames of each second are saved"),
         new("slice", "m", 0, "thickness of a thin slice of the scene, 0 for all of it"),
-        new("space", "times", 1, "how much air there is around the building in `room`, in each direction. What gets to the edge of it leaves the scene, so give a long run more"),
+        new("space", "times", 1, "how much air there is around the building in `room`, in each direction, or to the sides of `fireball`. What gets to the edge of it leaves the scene, so give a long run more"),
         new("seed", "", 1, "the same seed gives the same run"),
     ];
 
@@ -60,6 +62,8 @@ public sealed class Dials
     public double Humidity => Math.Min(values["humidity"] / 100, 0.99);
     /// <summary>Above 100% there is more fog than in reality, by the same amount everywhere.</summary>
     public double FogTimes => Math.Max(values["humidity"] / 100, 1);
+    public double Dust => values["dust"] / 100;
+    public double Height => values["height"];
     public bool OnGraphics => values["graphics"] > 0 && Coarser == 1;
     public double SlowSound => values["slowSound"];
     public double StepSafety => values["stepSafety"];
@@ -75,7 +79,7 @@ public sealed class Dials
     public Dials With(string name, double value)
     {
         _ = this[name];
-        bool zeroAllowed = name is "slice" or "seed" or "fuelBits" or "dustBits" or "soot" or "sootBurns" or "humidity" or "flight" or "slowSound" or "backscatter" or "graphics";
+        bool zeroAllowed = name is "slice" or "seed" or "fuelBits" or "dustBits" or "soot" or "sootBurns" or "humidity" or "dust" or "flight" or "slowSound" or "backscatter" or "graphics";
         if (!double.IsFinite(value) || value < 0 || (value == 0 && !zeroAllowed))
             throw new ArgumentException($"{name} can't be {Text(value)}");
         if (name == "soot" && value > 0.5)

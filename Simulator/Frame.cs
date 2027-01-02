@@ -4,9 +4,9 @@ namespace NJFLab.Simulator;
 /// The fire at one moment, in cubes of <paramref name="Cell"/> m. <paramref name="Low"/> is the corner where it starts.
 /// <paramref name="Values"/> has the temperature (K) and the soot (g/m3) of each one, x first, then y, then z. 0 K is a wall.
 /// <paramref name="Flow"/> has the wind in x, y and z and the speed of the small eddies (all m/s). The second pass needs those, and the picture doesn't.
-/// <paramref name="Fog"/> has the drops of water in each one (g/m3).
+/// <paramref name="Fog"/> has the drops of water in each one (g/m3), and <paramref name="Dust"/> the dust (g/m3, as if all of it was fine).
 /// </summary>
-public sealed record Volume(Vec3 Low, double Cell, int Wide, int High, int Deep, Half[] Values, Half[]? Flow = null, Half[]? Fog = null);
+public sealed record Volume(Vec3 Low, double Cell, int Wide, int High, int Deep, Half[] Values, Half[]? Flow = null, Half[]? Fog = null, Half[]? Dust = null);
 
 /// <summary>
 /// One saved moment. <paramref name="Points"/> has x, y and z of each point in meters, where it is now.
@@ -16,14 +16,14 @@ public sealed record Volume(Vec3 Low, double Cell, int Wide, int High, int Deep,
 /// In a file it's: "NJF2", the time (double), how many points and tetrahedra (int), then both lists
 /// (float and int). Then the fire: how many cubes in x, y and z (int, all 0 without fire), the corner and the size
 /// of a cube (4 floats), and the values (half). All little-endian. "NJF1" is the same without the fire, and "NJF3" has
-/// the flow (half) after it. "NJF4" has the fog (half) after that.
+/// the flow (half) after it. "NJF4" has the fog (half) after that, and "NJF5" always has the fog and then the dust (half).
 /// </summary>
 public sealed record Frame(double Time, float[] Points, int[] Tets, Volume? Fire = null)
 {
     public void Save(string file)
     {
         using var to = new BinaryWriter(File.Create(file));
-        to.Write(Fire?.Flow == null ? "NJF2"u8 : Fire.Fog == null ? "NJF3"u8 : "NJF4"u8);
+        to.Write(Fire?.Flow == null ? "NJF2"u8 : Fire.Dust != null ? "NJF5"u8 : Fire.Fog == null ? "NJF3"u8 : "NJF4"u8);
         to.Write(Time);
         to.Write(Points.Length / 3);
         to.Write(Tets.Length / 4);
@@ -36,14 +36,16 @@ public sealed record Frame(double Time, float[] Points, int[] Tets, Volume? Fire
         foreach (double x in new[] { f.Low.X, f.Low.Y, f.Low.Z, f.Cell }) to.Write((float)x);
         to.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(f.Values.AsSpan()));
         if (f.Flow != null) to.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(f.Flow.AsSpan()));
-        if (f.Flow != null && f.Fog != null) to.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(f.Fog.AsSpan()));
+        var fog = f.Fog ?? (f.Dust == null ? null : new Half[f.Dust.Length]);
+        if (f.Flow != null && fog != null) to.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(fog.AsSpan()));
+        if (f.Flow != null && f.Dust != null) to.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(f.Dust.AsSpan()));
     }
 
     public static Frame Load(string file)
     {
         using var from = new BinaryReader(File.OpenRead(file));
         byte[] kind = from.ReadBytes(4);
-        bool old = kind.AsSpan().SequenceEqual("NJF1"u8), fogs = kind.AsSpan().SequenceEqual("NJF4"u8), flows = fogs || kind.AsSpan().SequenceEqual("NJF3"u8);
+        bool old = kind.AsSpan().SequenceEqual("NJF1"u8), dusts = kind.AsSpan().SequenceEqual("NJF5"u8), fogs = dusts || kind.AsSpan().SequenceEqual("NJF4"u8), flows = fogs || kind.AsSpan().SequenceEqual("NJF3"u8);
         if (!old && !flows && !kind.AsSpan().SequenceEqual("NJF2"u8)) throw new InvalidDataException($"{file} isn't a frame of NJFLab");
         double time = from.ReadDouble();
         var points = new float[from.ReadInt32() * 3];
@@ -61,7 +63,9 @@ public sealed record Frame(double Time, float[] Points, int[] Tets, Volume? Fire
         if (flow != null) from.BaseStream.ReadExactly(System.Runtime.InteropServices.MemoryMarshal.AsBytes(flow.AsSpan()));
         var fog = fogs ? new Half[wide * high * deep] : null;
         if (fog != null) from.BaseStream.ReadExactly(System.Runtime.InteropServices.MemoryMarshal.AsBytes(fog.AsSpan()));
-        return new(time, points, tets, new(low, cell, wide, high, deep, values, flow, fog));
+        var dust = dusts ? new Half[wide * high * deep] : null;
+        if (dust != null) from.BaseStream.ReadExactly(System.Runtime.InteropServices.MemoryMarshal.AsBytes(dust.AsSpan()));
+        return new(time, points, tets, new(low, cell, wide, high, deep, values, flow, fog, dust));
     }
 }
 

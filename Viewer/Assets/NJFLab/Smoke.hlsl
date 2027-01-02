@@ -16,3 +16,7 @@ float3 ShadeOf(float soot, float meters) { return 1 - exp(-5e6 / Waves * soot / 
 // The part of the light that fog (g/m3) turns aside over this many meters. Its drops are about a hundredth of a millimeter wide. They
 // don't take light away, so fog is white
 float VeilOf(float fog, float meters) { return 1 - exp(-0.3 * fog * meters); }
+
+// The part of the light that dust (g/m3, grains of 0.02 mm) stops over this many meters. What it gives back has the color of dry soil
+static const float3 Soil = float3(0.56, 0.42, 0.29);
+float DustOf(float dust, float meters) { return 1 - exp(-0.028 * dust * meters); }

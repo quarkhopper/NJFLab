@@ -11,21 +11,21 @@ public sealed class FireballScene : IScene
 
     public string Name => "fireball";
     public string What => $"Jet fuel in drops of {Drop * 1000} mm is thrown out by 1% as much TNT, above the ground, and burns. 10 kg starts at 7 m";
-    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "sizes", "fuel", "fuelBits", "fingers", "soot", "sootBurns", "backscatter", "humidity", "slowSound", "graphics", "stepSafety", "duration", "framesPerSecond", "slice", "seed" };
+    public IReadOnlySet<string> Uses { get; } = new HashSet<string> { "airCell", "sizes", "fuel", "fuelBits", "fingers", "soot", "sootBurns", "backscatter", "humidity", "dust", "height", "slowSound", "graphics", "stepSafety", "duration", "framesPerSecond", "slice", "space", "seed" };
     public Dials Standard { get; } = new(("airCell", 0.5), ("fuelBits", 1e6), ("graphics", 1), ("duration", 1.5), ("framesPerSecond", 60));
 
     public RunResult Run(Dials dials, Action<Frame>? save = null)
     {
         // The slice is a quarter between two mirrors here. Eddies need all three directions, so a flat one burns differently
         // Everything is as large as a fire of this much fuel gets, compared to one of 10 kg
-        double Kilos = dials.Kilos, times = Math.Cbrt(Kilos / 10), Wide = 20 * times, High = 24 * times, Up = 7 * times, Radius = 0.3 * times, Charge = Kilos / 100;
+        double Kilos = dials.Kilos, times = Math.Cbrt(Kilos / 10), Wide = 20 * times * dials.Space, High = 24 * times, Up = Math.Max(7 * dials.Height, 0.5) * times, Radius = 0.3 * times, Charge = Kilos / 100;
         double Burst = Charge * Bomb.EnergyPerKilo / 2;      // J, half of it throws the fuel, and the rest is in the hot gas
         double Fastest = Math.Sqrt(Burst / (0.3 * Kilos));   // for a speed that goes up with the distance
         bool quarter = dials.Slice > 0;
         int half = (int)Math.Round(Wide / 2 / dials.AirCell / dials.Coarser), wide = quarter ? half : 2 * half, copies = quarter ? 4 : 1;
         double cell = Wide / 2 / half;
         Edge low = quarter ? Edge.Mirror : Edge.Still;
-        var air = new Air(wide, (int)Math.Round(High / cell), wide, cell, [low, Edge.Wall, low], [Edge.Still, Edge.Still, Edge.Still], fuel: Fuel.Kerosene with { SootAfter = dials.Soot }) { SlowSound = dials.SlowSound, Coarser = dials.Coarser, SootBurns = dials.SootBurns, Backscatter = dials.Backscatter, Humidity = dials.Humidity, FogTimes = dials.FogTimes, Seed = dials.Seed, OnGraphics = dials.OnGraphics };
+        var air = new Air(wide, (int)Math.Round(High / cell), wide, cell, [low, Edge.Wall, low], [Edge.Still, Edge.Still, Edge.Still], fuel: Fuel.Kerosene with { SootAfter = dials.Soot }) { SlowSound = dials.SlowSound, Coarser = dials.Coarser, SootBurns = dials.SootBurns, Backscatter = dials.Backscatter, Humidity = dials.Humidity, FogTimes = dials.FogTimes, Ground = dials.Dust > 0 ? Ground.Soil : null, DustTimes = dials.Dust, Seed = dials.Seed, OnGraphics = dials.OnGraphics };
         Vec3 at = quarter ? new(0, Up, 0) : new(half * cell, Up, half * cell);
         var (moving0, heat0) = air.Energy();
         var rough = new WeakSpots(dials.Seed, 0.9, dials.Fingers); // it comes out in fingers

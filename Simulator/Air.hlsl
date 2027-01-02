@@ -13,6 +13,8 @@ cbuffer Values : register(b0)
     float Sign;
     int Second, Lifts, Axis, Places, Drops;
     float Seconds, Depth;  // how thick a layer of cells is, if there's only one
+    float Falls0, Falls1, Falls2, Falls3, Weighs0, Weighs1, Weighs2, Weighs3; // for what the air takes along: how fast it falls, and if it weighs on the air
+    float Rough, Starts, Gives; // the ground
 };
 
 static const float G = 1.4, StillDensity = 1.225, StillPressure = 101325, Cold = 288.15;
@@ -259,12 +261,16 @@ void Divide(int3 at : SV_DispatchThreadID, uint3 group : SV_GroupID, uint n : SV
     Books[3 * Groups + group.x + (Wide + 7) / 8 * (group.y + (High + 7) / 8 * group.z)] += sum * Cell * Cell * Depth;
 }
 
+// What the air takes along, in kg/m3. All 0 if there's nothing like that
+StructuredBuffer<float4> Dust : register(t5);
+bool Dusty(int i) { return any(Dust[i] > 1e-5); }
+
 // ---------------------------------------------------------------- small eddies
 
 StructuredBuffer<float3> Swirls : register(t4);
 RWStructuredBuffer<float> ToStirs : register(u4);
 
-bool HasBomb(int3 at) { return Inside(at) && B[Index(at)].y > 1e-9; }
+bool HasBomb(int3 at) { return Inside(at) && (B[Index(at)].y > 1e-9 || Dusty(Index(at))); }
 bool Near(int3 at)
 {
     return HasBomb(at) || HasBomb(at - int3(1, 0, 0)) || HasBomb(at + int3(1, 0, 0)) || HasBomb(at - int3(0, 1, 0)) || HasBomb(at + int3(0, 1, 0))
@@ -368,7 +374,7 @@ void Burn(int3 at : SV_DispatchThreadID, uint3 group : SV_GroupID, uint n : SV_G
                 if (!Inside(to)) continue;
                 int j = Index(to);
                 float4 b2 = B[j];
-                if (Covered[j] != 0 || b.y <= 1e-9 && b2.y <= 1e-9) continue;
+                if (Covered[j] != 0 || b.y <= 1e-9 && b2.y <= 1e-9 && !Dusty(i) && !Dusty(j)) continue;
                 float4 a2 = A[j];
                 float flow = Drags * (d * Stirs[i] + a2.x * Stirs[j]) / 2 * Step;
                 sum += flow * float4(1, 1, 1, Spreading) * (float4(a2.yzw, b2.x + (G - 1) * (b2.x - Moving(a2))) / a2.x - here);
@@ -408,7 +414,7 @@ void Burn(int3 at : SV_DispatchThreadID, uint3 group : SV_GroupID, uint n : SV_G
 
             if (Lifts)
             {
-                float push = (StillDensity - a.x) * Gravity * Step, work = push * (a.z + push / 2) / a.x;
+                float push = (StillDensity - a.x - dot(Dust[i], float4(Weighs0, Weighs1, Weighs2, Weighs3))) * Gravity * Step, work = push * (a.z + push / 2) / a.x;
                 a.z += push;
                 b.x += work;
                 shared4[n].z = work;
@@ -428,6 +434,81 @@ void Burn(int3 at : SV_DispatchThreadID, uint3 group : SV_GroupID, uint n : SV_G
     Books[2 * Groups + g] += all.y;
     Books[3 * Groups + g] += all.y * (1 - 1 / Slow);
     Books[4 * Groups + g] += all.z;
+}
+
+// ---------------------------------------------------------------- what the air takes along
+
+RWStructuredBuffer<float4> ToDust : register(u3);
+RWStructuredBuffer<float4> Lies : register(u2); // on the ground, in kg/m2
+
+// What goes through the side between two cells next to each other, in kg/m2s
+float4 Passes(int3 low, int3 high, int axis)
+{
+    int3 one = high - low;
+    bool inLow = Inside(low), inHigh = Inside(high);
+    float4 falls = axis == 1 ? float4(Falls0, Falls1, Falls2, Falls3) : 0;
+    if (!inLow || !inHigh)
+    {
+        // It can leave through an open edge, and nothing comes in there
+        int edge = inHigh ? (axis == 0 ? LowX : axis == 1 ? LowY : LowZ) : axis == 0 ? HighX : axis == 1 ? HighY : HighZ, i = Index(inHigh ? high : low);
+        if (edge != 2 || Covered[i] != 0) return 0;
+        float4 speed = A[i][axis + 1] / A[i].x - falls;
+        return Dust[i] * (inHigh ? min(speed, 0) : max(speed, 0));
+    }
+    int l = Index(low), h = Index(high);
+    if (Covered[l] != 0 || Covered[h] != 0) return 0;
+    float dl = A[l].x, dh = A[h].x;
+    float4 speed = (A[l][axis + 1] / dl + A[h][axis + 1] / dh) / 2 - falls, a = Dust[l], b = Dust[h];
+    int3 under = low - one, over = high + one;
+    float4 before = Inside(under) && Covered[Index(under)] == 0 ? Dust[Index(under)] : a, after = Inside(over) && Covered[Index(over)] == 0 ? Dust[Index(over)] : b;
+    float4 part = 1 - min(1, abs(speed) * Step / Cell);
+    float4 up = a + part * HalfSlope(a - before, b - a), down = b - part * HalfSlope(b - a, after - b);
+    float mixes = Drags * Spreading * (dl * Stirs[l] + dh * Stirs[h]) / 2 * Cell;
+    return max(speed, 0) * up + min(speed, 0) * down - mixes * (b / dh - a / dl);
+}
+
+[numthreads(8, 8, 4)]
+void Waft(int3 at : SV_DispatchThreadID)
+{
+    if (!Inside(at)) return;
+    int i = Index(at);
+    float4 sum = 0;
+    if (Covered[i] == 0) [unroll] for (int axis = 0; axis < 3; axis++)
+    {
+        int3 one = int3(axis == 0, axis == 1, axis == 2);
+        sum += Passes(at - one, at, axis) - Passes(at, at + one, axis);
+    }
+    ToDust[i] = max(0, Dust[i] + sum * Step / Cell);
+}
+
+// Dust falls on the ground, and wind takes it from there. The wind right at the ground follows from the one in the middle of the cell, like over any
+// rough ground (the law of the wall). It drives sand along (White), and that throws up dust. The air loses the speed that the dust gets, and the speed that it loses by rubbing over the ground.
+// That energy goes to the small eddies, and those throw the dust up
+[numthreads(8, 8, 1)]
+void Raise(int3 id : SV_DispatchThreadID)
+{
+    if (id.x >= Wide || id.y >= Deep) return;
+    int i = Index(int3(id.x, 0, id.y)), floor_ = id.x + Wide * id.y;
+    if (Covered[i] != 0) return;
+    float4 a = ToA[i], lies = Lies[floor_], flies = ToDust[i];
+    float4 settles = flies * (1 - exp(-float4(Falls0, Falls1, Falls2, Falls3) * Step / Cell));
+    flies -= settles;
+    lies += settles * Cell;
+    float had = Moving(a), slows = 0.4 / max(1, log(Cell / 2 / Rough)), wind = length(a.yw) / a.x, rubs = slows * wind, all = dot(lies, 1);
+    a.yw /= 1 + slows * slows * wind * Step / Cell;
+    if (rubs > Starts && all > 0)
+    {
+        float less = Starts / rubs, sand = 2.61 * a.x / Gravity * rubs * rubs * rubs * (1 - less * less) * (1 + less);
+        float4 takes = lies * min(1, Gives * sand * Step / all);
+        lies -= takes;
+        flies += takes / Cell;
+        a.yzw *= a.x / (a.x + dot(takes, 1) / Cell);
+    }
+    float lost = had - Moving(a);
+    ToA[i] = a;
+    ToB[i] += float4(-lost, 0, 0, lost);
+    Lies[floor_] = lies;
+    ToDust[i] = flies;
 }
 
 // ---------------------------------------------------------------- light
