@@ -54,6 +54,8 @@ namespace NJFLab.Viewer
         public float moment = 0.3f;
         /// <summary>What Run does after simulating. Again is only for the next time, and filmOf is what the newest film was made from.</summary>
         public bool renders = true, exports, again;
+        /// <summary>Which layers go in to the film. Those of the look are only for what you see in the window.</summary>
+        public bool bakesFire = true, bakesDust = true, bakesFog = true, bakesSolids = true, bakesDetail = true;
         public string filmOf = "";
         /// <summary>The newest explosion and film, in the folder Runs.</summary>
         public string run = "", film = "";

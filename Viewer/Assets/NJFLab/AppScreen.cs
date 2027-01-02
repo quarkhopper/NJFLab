@@ -387,12 +387,18 @@ namespace NJFLab.Viewer
                 m.AddSeparator("");
                 Item(m, "Import model (FBX)...", app.project != null, () => app.ImportModel());
             });
-            Menu("steps", "Which steps Run does", m =>
+            Menu("steps", "Which steps Run does, and what goes in to the film", m =>
             {
                 var p = app.project;
                 Item(m, "1. Simulate" + (p != null && app.UpToDate && !p.again ? " (done, gets used again)" : ""), false, () => { }, true);
                 Item(m, "2. Render the film", p != null, () => app.Edit(() => (p.renders, p.exports) = (!p.renders, false)), p?.renders ?? true);
                 Item(m, "3. Export the mp4, and ask where to save it", p != null, () => app.Edit(() => (p.exports, p.renders) = (!p.exports, p.renders || !p.exports)), p?.exports ?? false);
+                m.AddSeparator("");
+                Item(m, "In the film: fire, smoke, dust and fog", p != null, () => app.Edit(() => p.bakesFire = !p.bakesFire), p?.bakesFire ?? true);
+                Item(m, "In the film: dust", p != null, () => app.Edit(() => p.bakesDust = !p.bakesDust), p?.bakesDust ?? true);
+                Item(m, "In the film: fog", p != null, () => app.Edit(() => p.bakesFog = !p.bakesFog), p?.bakesFog ?? true);
+                Item(m, "In the film: boxes and walls", p != null, () => app.Edit(() => p.bakesSolids = !p.bakesSolids), p?.bakesSolids ?? true);
+                Item(m, "In the film: fine detail, sparks and grit", p != null, () => app.Edit(() => p.bakesDetail = !p.bakesDetail), p?.bakesDetail ?? true);
                 m.AddSeparator("");
                 Item(m, "Simulate again next time, also if nothing changed", p != null, () => app.Edit(() => p.again = !p.again), p?.again ?? false);
             });

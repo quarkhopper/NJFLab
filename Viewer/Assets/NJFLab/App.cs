@@ -389,10 +389,11 @@ namespace NJFLab.Viewer
         {
             if (project == null || state.tab == 0 || state.run == "" || Busy) return "";
             float now = UnityEngine.Time.unscaledTime;
-            if (now - outdatedLooked < 1 && outdatedTab == state.tab) return outdated;
+            if (now - outdatedLooked < 0.5f && outdatedTab == state.tab) return outdated;
             (outdatedLooked, outdatedTab) = (now, state.tab);
             return outdated = !UpToDate ? "Out of date: the scene changed since this run. Press Run to calculate it again"
-                : state.tab == 2 && filmFile != "" && project.filmOf != FilmOf() ? "Out of date: the look, the camera or the lights changed since this film. Press Run to render it again" : "";
+                : state.tab == 2 && filmFile != "" && project.filmOf != FilmOf() ? "Out of date: the look, the camera or the lights changed since this film. Press Run to render it again"
+                : Redrawn ? "Drawn again without some of its layers. The film itself still has them" : "";
         }
         string outdated = "";
         float outdatedLooked = -10;
@@ -425,7 +426,27 @@ namespace NJFLab.Viewer
                 catch (UnauthorizedAccessException) { }
         }
         bool exportNext;
-        string FilmOf() => string.Join("\n", state.run, project.size, project.speed, JsonUtility.ToJson(look), JsonUtility.ToJson(view), JsonUtility.ToJson(new Recipe { things = project.things.Where(t => t.IsLight).ToList() }));
+        /// <summary>The look with the layers that go in to the film.</summary>
+        Look Baked()
+        {
+            var to = look.Copy();
+            if (project != null) (to.fire, to.dust, to.fog, to.solids, to.detail) = (project.bakesFire, project.bakesDust, project.bakesFog, project.bakesSolids, project.bakesDetail);
+            return to;
+        }
+        /// <summary>A layer of the film is off in the View menu. A video can't do that, so the Film tab draws the saved frames then, with the same camera.</summary>
+        public bool Redrawn => state.tab == 2 && project != null && filmFile != "" && Frames > 1 && film == null
+            && (project.bakesFire && !look.fire || project.bakesDust && !look.dust || project.bakesFog && !look.fog || project.bakesSolids && !look.solids || project.bakesDetail && !look.detail);
+        bool redrew;
+        /// <summary>The film and the frames go on from the same moment.</summary>
+        void SwapFilm()
+        {
+            if (Redrawn == redrew) return;
+            redrew = Redrawn;
+            if (cinema == null || !cinema.isPrepared) return;
+            if (redrew) { cinema.Pause(); Seek((int)Math.Max(cinema.frame, 0)); } else if (state.tab == 2) cinema.frame = state.frame;
+        }
+        // Films from before the layer for fire don't have that word in there
+        string FilmOf() => string.Join("\n", state.run, project.size, project.speed, JsonUtility.ToJson(Baked()).Replace(",\"fire\":true", ""), JsonUtility.ToJson(view), JsonUtility.ToJson(new Recipe { things = project.things.Where(t => t.IsLight).ToList() }));
 
         /// <summary>Stops the calculation and the film.</summary>
         public void Stop()
@@ -492,7 +513,7 @@ namespace NJFLab.Viewer
             cinema.playbackSpeed = state.speed;
             screen.Show(cinema.texture);
         }
-        bool OnFilm => state.tab == 2;
+        bool OnFilm => state.tab == 2 && !Redrawn;
         public int ShownFrames => Filming ? filming.All : OnFilm ? cinema != null && cinema.isPrepared ? (int)cinema.frameCount : 0 : Frames;
         public int ShownFrame => Filming ? Math.Max(filming.Done - 1, 0) : OnFilm ? cinema != null ? (int)Math.Max(cinema.frame, 0) : 0 : state.frame;
         public double ShownTime => Filming ? stage.player.Times[ShownFrame] : OnFilm ? cinema != null ? cinema.time : 0 : Time;
@@ -826,7 +847,8 @@ namespace NJFLab.Viewer
             {
                 Try(Preview);
                 Stand();
-                if (state.tab is 1 or 3 || state.tab == 0 && standing != "")
+                SwapFilm();
+                if (state.tab is 1 or 3 || Redrawn || state.tab == 0 && standing != "")
                 {
                     Go();
                     Draw();
@@ -897,6 +919,12 @@ namespace NJFLab.Viewer
             fresh = false;
             var now = screen.ViewSize;
             if (Frames == 0 || now.x < 16 || now.y < 16) return;
+            if (Redrawn)
+            {
+                // The same picture as the film, so what's at its edges is too
+                float scale = Mathf.Min(now.x / (float)project.Size.Wide, now.y / (float)project.Size.High);
+                now = new Vector2Int((int)(project.Size.Wide * scale) / 2 * 2, (int)(project.Size.High * scale) / 2 * 2);
+            }
             if (now != size) { size = now; Forget(); }
             if (lookChanged) { stage.Set(standsPreview ? look.Plain() : look, state.tab == 3); Forget(); }
             if (viewChanged) { stage.Set(Seen); Forget(); moved = UnityEngine.Time.unscaledTime; }
@@ -1117,7 +1145,8 @@ namespace NJFLab.Viewer
         {
             string file = Path.Combine(OpenFolder, "film-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".mp4");
             beingMade = file;
-            stage.Set(look);
+            stage.Set(Baked());
+            lookChanged = true; // the window can have other layers
             stage.Set(view);
             SetLamps();
             SetModels();

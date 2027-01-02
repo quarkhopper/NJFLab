@@ -167,7 +167,7 @@ From this folder. Ladder pages go in `Runs/` (not in git), the kept numbers in `
 - **The film comes first and export after it** (Dan). Render film only calculates when something in the scene changed since the last run (`UpToDate`), and then makes the mp4. Export only copies it.
 - **The preview** calculates the scene again in at most 200,000 cells, half a second after a change, and shows it behind the lines. About 6 s for 10 kg and for a ton with dust. It has no fine detail. Its frames are in `Runs/.preview`.
 - **Time left** (`Doing` in `App.cs`, the bar at the lower right) goes by the last 8 frames and not by the average, because the first moments of an explosion take far longer. It adds how long the last film took to render. `work` in `GET state` has the same numbers.
-- **Layers** in the View menu, like the fine detail, can be left out. The film leaves them out too.
+- **Layers** (Dan, 2027-01-02: to analyse a film without the explosion). Those in the View menu are only for looking, and work in every tab. In the Film tab it then draws the saved frames with the same camera (`Redrawn`), because a video has no layers. What goes in to the film is chosen under Steps (`bakesFire` and so on in `Project.cs`, `POST steps`).
 
 **Work on the explosion with the app open**, so Dan can watch. What a change needs:
 
