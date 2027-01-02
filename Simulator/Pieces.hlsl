@@ -20,7 +20,7 @@ static const float Rubs = 0.6, GivesBack = 0.2, Sliding = 2, Spare = 1.5;
 struct Piece { float3 Far, Rest; float4 Turn; float3 Speed, Spin; };        // Turn is x, y, z, w
 struct About { float3 Place, Sunk, Normal; float Mass, Inertia, Thick, Size; int Held, First, Last; };
 struct Joint { int A, B; float3 Way, Arm, Up, Side; float Area, Stiff, Slips, First, Last, Apart, Damp; }; // m2 for each place, Pa/m, Pa/m, and then in m: how far it opens when it starts to let go, when it's through, and when it's gone for good
-struct Crack { float4 Opened, Later; float Energy, Faded, Holds, Rate; int Gone; }; // Later: how much later each place starts to let go, as a factor. Rate: how fast it was torn apart (1/s)
+struct Crack { float4 Opened, Later; float Energy, Faded, Holds, Rate, Load; int Gone; }; // Later: how much later each place starts to let go, as a factor. Rate: how fast it was torn apart (1/s). Load: how hard it's pulled now, as a part of what it can take before it cracks
 struct Pulls { float3 Push, TurnA, TurnB; };
 struct Hits { float3 Push, Turn; float Fast; }; // Fast: how fast something came at it (m/s)
 
@@ -54,6 +54,7 @@ void Pull(uint id : SV_DispatchThreadID)
         Joint b = JointList[id];
         Piece p = Now[b.A], q = Now[b.B];
         float3 between = (q.Far - p.Far) + (q.Rest - p.Rest), drift = q.Speed - p.Speed, wayA = Turned3(p.Turn, b.Way), wayB = Turned3(q.Turn, b.Way), way = wayA + wayB;
+        c.Load = 0;
         float both = 1 / length(way), most = 0, held = 0, furthest = 0, fades = 0, fastest = 0;
         way *= both; wayA *= both; wayB *= both;
         [unroll] for (int k = 0; k < 4; k++)
@@ -71,6 +72,7 @@ void Pull(uint id : SV_DispatchThreadID)
                 c.Opened[k] = now;
                 left = less;
             }
+            c.Load = max(c.Load, left < 1 ? 1 : now / first);
             most = max(most, left);
             fastest = max(fastest, length(speed));
             // Pressed together it holds, also when it's cracked. When the pieces turn, what counts as apart and what as sliding turns along, and that takes work too

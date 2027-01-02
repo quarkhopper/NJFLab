@@ -19,7 +19,7 @@ namespace NJFLab.Viewer
     /// -breading 1 (which part of the edge gets fine folds, the most violent places first. 0 is off, the standard, 0.1 only the most violent, and 1 everywhere), with
     /// -crisp 4 (how strong), -crumbs 8 (the widest folds, in cells), -loose 2 (how far they can push the surface), -uneven 0 (more energy in some places and less in others) and -finer 2 (cells in one of the simulation). See Shell.cs
     /// -bits 0 (flecks that fly along, for each m3 of the edge), -fleck 4 (how wide the smallest are, in cm) and -shutter 10 (how long their streaks are, in ms)
-    /// -only 9,30,60 (only these frames)
+    /// -only 9,30,60 (only these frames) and -pure 1 (only the structure and the forces, like the Simulation tab)
     /// It makes a film.mp4, a film.html that plays in a browser, and a picture of each frame. The width and height have to be even.
     /// </summary>
     public static class FilmMaker
@@ -41,7 +41,7 @@ namespace NJFLab.Viewer
                 sees = Number("sees", normal.sees), exposure = Number("exposure", normal.exposure), glare = Number("glare", normal.glare), breading = Number("breading", normal.breading), crisp = Number("crisp", normal.crisp),
                 crumbs = Number("crumbs", normal.crumbs), loose = Number("loose", normal.loose), uneven = Number("uneven", normal.uneven), finer = (int)Number("finer", normal.finer),
                 bits = Number("bits", normal.bits), fleck = Number("fleck", normal.fleck), shutter = Number("shutter", normal.shutter), gritFire = Gritty("Fire", normal.gritFire), gritSmoke = Gritty("Smoke", normal.gritSmoke), gritDust = Gritty("Dust", normal.gritDust), gritFog = Gritty("Fog", normal.gritFog),
-            });
+            }, Number("pure", 0) > 0);
             // The models that it was made with
             if (File.Exists(Path.Combine(frames, "things.json")))
                 player.SetModels(JsonUtility.FromJson<Project>(File.ReadAllText(Path.Combine(frames, "things.json"))).things.Where(t => t.IsModel)

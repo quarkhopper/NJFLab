@@ -52,7 +52,7 @@ public sealed class Pieces(Graphics g, double size)
     [StructLayout(LayoutKind.Sequential)] struct Piece { public Three Far, Rest; public Four Turn; public Three Speed, Spin; }
     [StructLayout(LayoutKind.Sequential)] struct About { public Three Place, Sunk, Normal; public float Mass, Inertia, Thick, Size; public int Held, First, Last; }
     [StructLayout(LayoutKind.Sequential)] struct Joint { public int A, B; public Three Way, Arm, Up, Side; public float Area, Stiff, Slips, First, Last, Apart, Damp; }
-    [StructLayout(LayoutKind.Sequential)] struct Crack { public Four Opened, Later; public float Energy, Faded, Holds, Rate; public int Gone; }
+    [StructLayout(LayoutKind.Sequential)] struct Crack { public Four Opened, Later; public float Energy, Faded, Holds, Rate, Load; public int Gone; }
     [StructLayout(LayoutKind.Sequential)] struct Pulls { public Three Push, TurnA, TurnB; }
     [StructLayout(LayoutKind.Sequential)] struct Hits { public Three Push, Turn; public float Fast; }
     [StructLayout(LayoutKind.Sequential)] struct Spot { public int X, Y, Z; }
@@ -351,6 +351,20 @@ public sealed class Pieces(Graphics g, double size)
         g.Fetch<Piece>(now, pieces);
         if (joints.Count > 0) g.Fetch<Crack>(crackList, cracks);
         TakeTotals();
+    }
+
+    /// <summary>For each piece how the air pushes on it (N, in x, y and z), and how hard its joints are pulled: 1 is cracking, and -1 is a piece without any. Only after Fetch.</summary>
+    public float[] Forces()
+    {
+        var all = new float[4 * Count];
+        if (Count == 0) return all;
+        var push = new Four[room];
+        g.Fetch<Four>(blows, push);
+        for (int n = 0; n < Count; n++) (all[4 * n], all[4 * n + 1], all[4 * n + 2], all[4 * n + 3]) = split[n] ? (0, 0, 0, -1) : (push[n].X, push[n].Y, push[n].Z, held[n] ? 0 : -1);
+        for (int j = 0; j < joints.Count; j++)
+            if (cracks[j].Gone == 0)
+                foreach (int n in new[] { joints[j].A, joints[j].B }) all[4 * n + 3] = Math.Max(all[4 * n + 3], cracks[j].Load);
+        return all;
     }
 
     /// <summary>One piece that became smaller ones: those follow each other from First on, in the order of Spots.</summary>

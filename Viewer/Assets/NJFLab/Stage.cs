@@ -110,6 +110,7 @@ namespace NJFLab.Viewer
         readonly ComputeShader shell;
         readonly Light sun;
         readonly Texture3D dice;
+        readonly GameObject floor;
         Look look;
 
         /// <summary>Random numbers around 0 for the grit, the same ones each time.</summary>
@@ -158,7 +159,7 @@ namespace NJFLab.Viewer
                 Object.DestroyImmediate(made.GetComponent<Collider>());
                 return made.transform;
             }
-            Shape(PrimitiveType.Plane, "Ground", Vector3.one * 200, ground);
+            floor = Shape(PrimitiveType.Plane, "Ground", Vector3.one * 200, ground).gameObject;
             var air = Shape(PrimitiveType.Cube, "Haze", Vector3.one * 500, haze).GetComponent<MeshRenderer>();
             air.shadowCastingMode = ShadowCastingMode.Off;
 
@@ -172,6 +173,7 @@ namespace NJFLab.Viewer
             (player.glow, player.haze, player.fire, player.solid, player.smoke) = (glow, air, Copy("Fire.mat"), (Material)asset("Concrete.mat"), (ComputeShader)asset("Smoke.compute"));
             shell = (ComputeShader)asset("Shell.compute");
             player.bits = new Material((Shader)asset("Bits.shader"));
+            player.flat = new Material((Shader)asset("Forces.shader"));
             player.fire.SetTexture("_Dice", dice = Dice());
             player.Begin();
 
@@ -190,15 +192,22 @@ namespace NJFLab.Viewer
             camera.transform.LookAt(v.Target);
         }
 
-        public void Set(Look to)
+        /// <param name="pure">Only the structure and the forces, in even light and without any effects.</param>
+        public void Set(Look to, bool pure = false)
         {
+            if (pure) { to = to.Plain(); (to.sky, to.sun, to.exposure, to.glare, to.solids) = (1, 0, 0, 0, true); }
+            camera.clearFlags = pure ? CameraClearFlags.SolidColor : CameraClearFlags.Skybox;
+            camera.backgroundColor = new Color(0.09f, 0.1f, 0.115f);
+            camera.GetUniversalAdditionalCameraData().renderPostProcessing = !pure;
+            floor.SetActive(!pure);
+            player.Pure = pure;
             bool shellChanged = look == null || !look.SameShell(to);
             look = to.Copy();
             player.fire.SetFloat("_WhiteHot", to.white);
             player.fire.SetFloat("_Gives", to.gives);
             haze.SetFloat("_Sees", to.sees);
             for (int n = 0; n < SkyColors.Length; n++) sky.SetColor(SkyColors[n], (skyColors[n] * to.sky).gamma);
-            RenderSettings.ambientLight = (FromSky.linear * to.sky).gamma;
+            RenderSettings.ambientLight = pure ? Color.white : (FromSky.linear * to.sky).gamma;
             (sun.enabled, sun.intensity) = (to.sun > 0, to.sun);
             ground.color = (paleness * (to.ground / 0.15f)).gamma;
             exposure.postExposure.Override(to.exposure);

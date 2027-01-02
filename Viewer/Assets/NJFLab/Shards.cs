@@ -52,7 +52,8 @@ namespace NJFLab.Viewer
 
         /// <param name="frame">Which frame it is, because what split before it has shards of its own.</param>
         /// <param name="paint">The material of a part of a model.</param>
-        public void Show(Transform under, int frame, float[] moved, System.Func<int, int, Material> paint)
+        /// <param name="colors">A color for each piece, if the material shows them.</param>
+        public void Show(Transform under, int frame, float[] moved, System.Func<int, int, Material> paint, Color[] colors = null)
         {
             for (; read <= frame; read++)
             {
@@ -77,8 +78,8 @@ namespace NJFLab.Viewer
                     for (int i = 0; i < all.Length; i++) all[i] = i;
                     l.mesh.SetTriangles(all, 0);
                     made.GetComponent<MeshFilter>().sharedMesh = l.mesh;
-                    made.GetComponent<MeshRenderer>().sharedMaterial = paint(l.model, l.part);
                 }
+                l.shown.GetComponent<MeshRenderer>().sharedMaterial = paint(l.model, l.part);
             }
             shown.SetActive(true);
             int count = Mathf.Min(was.Count, moved.Length / 7);
@@ -111,6 +112,12 @@ namespace NJFLab.Viewer
                 });
                 l.mesh.SetVertices(l.at);
                 l.mesh.SetNormals(l.facing);
+                if (colors != null)
+                {
+                    var each = new Color[l.points.Length];
+                    for (int i = 0; i < each.Length; i++) each[i] = l.piece[i] >= 0 && l.piece[i] < count ? colors[l.piece[i]] : Forces.Calm.linear;
+                    l.mesh.SetColors(each);
+                }
                 l.mesh.RecalculateBounds();
             }
         }

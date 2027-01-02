@@ -20,7 +20,7 @@ namespace NJFLab.Viewer
         public sealed class State
         {
             public string project = "", run = "", scene = "fireball", calculating = "";
-            /// <summary>Which tab is open: 0 is the scene, 1 the explosion and 2 the film.</summary>
+            /// <summary>Which tab is open: 0 is the scene, 1 the explosion, 2 the film and 3 the simulation, with only the structure and the forces.</summary>
             public int tab = 1, overlays;
             public bool preview = true;
             /// <summary>If the Scene tab looks through the camera of the film.</summary>
@@ -339,17 +339,46 @@ namespace NJFLab.Viewer
             Save();
         }
         /// <summary>Makes the whole film. It only calculates when something changed in the scene since the last time.</summary>
-        public void RenderFilm()
+        public void RenderFilm() => RenderFilm(project != null && !UpToDate);
+        void RenderFilm(bool simulate)
         {
             if (project == null) { twoSteps = false; Film(); return; }
-            twoSteps = !UpToDate;
+            twoSteps = simulate;
             if (twoSteps) Simulate();
             filmNext = true;
         }
+        /// <summary>Does the steps that are chosen. What an earlier run already made and still fits isn't made again.</summary>
+        public void Run()
+        {
+            exportNext = false;
+            if (project == null) { RenderFilm(); return; }
+            bool again = project.again;
+            (project.again, unsaved) = (false, true);
+            bool simulated = !again && UpToDate;
+            if (!project.renders)
+            {
+                if (!simulated) { Simulate(); return; }
+                ShowTab(3);
+                status = exported = "Nothing in the scene changed, so the simulation from before still fits";
+                return;
+            }
+            if (simulated && File.Exists(filmFile) && project.filmOf == FilmOf())
+            {
+                ShowTab(2);
+                status = exported = "Nothing changed, so the film from before still fits";
+                if (project.exports) Export();
+                return;
+            }
+            RenderFilm(!simulated);
+            exportNext = project.exports;
+        }
+        bool exportNext;
+        string FilmOf() => string.Join("\n", state.run, project.size, project.speed, JsonUtility.ToJson(look), JsonUtility.ToJson(view), JsonUtility.ToJson(new Recipe { things = project.things.Where(t => t.IsLight).ToList() }));
+
         /// <summary>Stops the calculation and the film.</summary>
         public void Stop()
         {
-            (filmNext, watching) = (false, false);
+            (filmNext, watching, exportNext) = (false, false, false);
             if (film != null) StopFilm();
             simulation.Stop();
             status = exported = "Stopped";
@@ -382,7 +411,9 @@ namespace NJFLab.Viewer
 
         public void ShowTab(int tab)
         {
-            state.tab = Mathf.Clamp(tab, 0, 2);
+            tab = Mathf.Clamp(tab, 0, 3);
+            if (tab == 3 != (state.tab == 3)) lookChanged = viewChanged = true;
+            state.tab = tab;
             Stand();
             screen?.Show(null);
             if (state.tab == 2) OpenFilm(); else if (cinema != null) cinema.Pause();
@@ -490,7 +521,7 @@ namespace NJFLab.Viewer
         /// <summary>Saves the finished film somewhere else. Without a place it asks for one.</summary>
         public void Export(string to = null)
         {
-            if (filmFile == "" || !File.Exists(filmFile)) throw new InvalidOperationException("There's no finished film yet. Press Render film first");
+            if (filmFile == "" || !File.Exists(filmFile)) throw new InvalidOperationException("There's no finished film yet. Turn on Render the film under Steps, and press Run");
             to ??= SaveDialog.Ask("Export the film", Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), (project != null ? state.project : "film") + ".mp4", "mp4");
             if (to == null) return;
             if (!to.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) to += ".mp4";
@@ -743,7 +774,7 @@ namespace NJFLab.Viewer
             {
                 Try(Preview);
                 Stand();
-                if (state.tab == 1 || state.tab == 0 && standing != "")
+                if (state.tab is 1 or 3 || state.tab == 0 && standing != "")
                 {
                     Go();
                     Draw();
@@ -772,7 +803,7 @@ namespace NJFLab.Viewer
             if (film != null || simulation.Folder == "") return;
             string run = Path.GetRelativePath(RunsFolder, simulation.Folder).Replace('\\', '/');
             if (!runs.Contains(run)) return;
-            if (state.run != run && waitFor != run && (simulation.Running || watching)) { waitFor = run; Open(run); ShowTab(1); state.playing = true; }
+            if (state.run != run && waitFor != run && (simulation.Running || watching)) { waitFor = run; Open(run); ShowTab(3); state.playing = true; }
             else if (state.run == run && !standsPreview) stage.player.Open(simulation.Folder, more: true);
         }
         string waitFor; // the run that was already shown by itself, so it doesn't pull you back when you look at another one
@@ -814,7 +845,7 @@ namespace NJFLab.Viewer
             var now = screen.ViewSize;
             if (Frames == 0 || now.x < 16 || now.y < 16) return;
             if (now != size) { size = now; Forget(); }
-            if (lookChanged) { stage.Set(standsPreview ? look.Plain() : look); Forget(); }
+            if (lookChanged) { stage.Set(standsPreview ? look.Plain() : look, state.tab == 3); Forget(); }
             if (viewChanged) { stage.Set(Seen); Forget(); moved = UnityEngine.Time.unscaledTime; }
             if (SetLamps() | SetModels()) Forget();
             lookChanged = viewChanged = false;
@@ -1061,11 +1092,12 @@ namespace NJFLab.Viewer
             }
             StopFilm(true);
             filmFile = file;
-            if (project != null) (project.film, unsaved) = (Path.GetRelativePath(RunsFolder, file).Replace('\\', '/'), true);
+            if (project != null) (project.film, project.filmOf, unsaved) = (Path.GetRelativePath(RunsFolder, file).Replace('\\', '/'), FilmOf(), true);
             state.drawing = (UnityEngine.Time.unscaledTime - began) / Frames / (of.x * of.y / 1e6f);
             status = exported = "The film is done. Export it with File > Export mp4";
             state.playing = true;
             ShowTab(2);
+            if (exportNext) { exportNext = false; Try(() => Export()); }
         }
 
         /// <param name="done">All of it is there. Otherwise the piece that was made gets thrown away.</param>
@@ -1133,6 +1165,8 @@ namespace NJFLab.Viewer
                     case "POST /things": Edit(() => { project.things = asked.things ?? throw new ArgumentException("Which things?"); selected = null; }); break;
                     case "POST /tab": ShowTab(asked.tab); break;
                     case "POST /simulate": Simulate(); break;
+                    case "POST /steps": Edit(() => JsonUtility.FromJsonOverwrite(body, project)); break;
+                    case "POST /runsteps": Run(); break;
                     case "POST /preview": SetPreview(asked.on); break;
                     case "POST /render":
                         if (project != null)

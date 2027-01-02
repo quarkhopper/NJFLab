@@ -52,6 +52,9 @@ namespace NJFLab.Viewer
         public string notes = "", made = "";
         /// <summary>The moment that the preview shows, in seconds of the explosion.</summary>
         public float moment = 0.3f;
+        /// <summary>What Run does after simulating. Again is only for the next time, and filmOf is what the newest film was made from.</summary>
+        public bool renders = true, exports, again;
+        public string filmOf = "";
         /// <summary>The newest explosion and film, in the folder Runs.</summary>
         public string run = "", film = "";
 

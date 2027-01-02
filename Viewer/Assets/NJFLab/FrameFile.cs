@@ -24,32 +24,38 @@ namespace NJFLab.Viewer
         /// <summary>Where the pieces of broken buildings are: x, y and z, and then the x, y, z and w of a quaternion. Null if nothing can break.</summary>
         public float[] Moved;
 
+        /// <summary>For each of those pieces how the air pushes on it (N, in x, y and z), and how hard its joints are pulled: 1 is cracking, and -1 is loose. Null in older frames.</summary>
+        public float[] Forces;
+
         /// <param name="flow">Without the wind it's faster, and takes half the memory.</param>
         public static FrameFile Load(string file, bool flow = true)
         {
             using var from = new BinaryReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20));
-            string kind = new string(from.ReadChars(4));
-            if (kind != "NJF1" && kind != "NJF2" && kind != "NJF3" && kind != "NJF4" && kind != "NJF5") throw new InvalidDataException($"{file} isn't a frame of NJFLab");
+            string format = new string(from.ReadChars(4));
+            if (format != "NJF1" && format != "NJF2" && format != "NJF3" && format != "NJF4" && format != "NJF5") throw new InvalidDataException($"{file} isn't a frame of NJFLab");
             var f = new FrameFile { Time = from.ReadDouble(), Points = new Vector3[from.ReadInt32()], Tets = new int[from.ReadInt32() * 4] };
             for (int i = 0; i < f.Points.Length; i++) f.Points[i] = new Vector3(from.ReadSingle(), from.ReadSingle(), from.ReadSingle());
             Buffer.BlockCopy(from.ReadBytes(f.Tets.Length * 4), 0, f.Tets, 0, f.Tets.Length * 4);
-            string pieces = Path.ChangeExtension(file, ".njp");
-            if (File.Exists(pieces))
+            (f.Moved, f.Forces) = (Floats(".njp"), Floats(".njl"));
+            float[] Floats(string kind)
             {
-                byte[] all = File.ReadAllBytes(pieces);
-                f.Moved = new float[all.Length / 4];
-                Buffer.BlockCopy(all, 0, f.Moved, 0, all.Length);
+                string next = Path.ChangeExtension(file, kind);
+                if (!File.Exists(next)) return null;
+                byte[] all = File.ReadAllBytes(next);
+                var values = new float[all.Length / 4];
+                Buffer.BlockCopy(all, 0, values, 0, all.Length);
+                return values;
             }
-            if (kind == "NJF1") return f;
+            if (format == "NJF1") return f;
             (f.Wide, f.High, f.Deep) = (from.ReadInt32(), from.ReadInt32(), from.ReadInt32());
             f.Low = new Vector3(from.ReadSingle(), from.ReadSingle(), from.ReadSingle());
             f.Cell = from.ReadSingle();
             f.Fire = from.ReadBytes(4 * f.Wide * f.High * f.Deep);
-            bool flows = kind == "NJF3" || kind == "NJF4" || kind == "NJF5";
+            bool flows = format == "NJF3" || format == "NJF4" || format == "NJF5";
             if (flows && flow) f.Flow = from.ReadBytes(8 * f.Wide * f.High * f.Deep);
             else if (flows) from.BaseStream.Seek(8L * f.Wide * f.High * f.Deep, SeekOrigin.Current);
-            if (kind == "NJF4" || kind == "NJF5") f.Fog = from.ReadBytes(2 * f.Wide * f.High * f.Deep);
-            if (kind == "NJF5") f.Dust = from.ReadBytes(2 * f.Wide * f.High * f.Deep);
+            if (format == "NJF4" || format == "NJF5") f.Fog = from.ReadBytes(2 * f.Wide * f.High * f.Deep);
+            if (format == "NJF5") f.Dust = from.ReadBytes(2 * f.Wide * f.High * f.Deep);
             if (flows && from.BaseStream.Length - from.BaseStream.Position >= 24)
             {
                 var ends = new float[6];

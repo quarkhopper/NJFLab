@@ -1,12 +1,13 @@
 # What Porkshop does
-Porkshop calculates how things blow up, and makes a film of it. You place bombs, boxes, buildings, lights and the camera, choose how long the film is, and press Render film. Point at anything in the window to see at the bottom what it does.
+Porkshop calculates how things blow up, and makes a film of it. You place bombs, boxes, buildings, lights and the camera, choose how long the film is, and press Run. Point at anything in the window to see at the bottom what it does.
 
 # Make a film
 - Choose **File > New or open project** and give it a name. It starts with one bomb.
 - Place things in the **Scene** tab, and put the camera where you want it.
 - With **Preview** on, the Scene tab shows a quick version of the explosion behind the lines, at the moment you choose at the bottom. It follows every change after a few seconds. It shows the shape, the dust and the fog, but not the fine folds.
-- Press **Simulate** to see the real explosion. The frames show up while they're calculated.
-- Choose the length, the speed and the size of the film at the top right, and press **Render film**. It only calculates again if something in the scene has changed.
+- Choose the length, the speed and the size of the film at the top right, and press **Run**.
+- **Steps** says what Run does: only simulate, also render the film, and also export it. What was already made and still fits is used again. So you can simulate first and add the film later, and a new look only needs a new film.
+- The **Simulation** tab shows only the structure and the forces, without fire, smoke or effects. It's there right away. Gray to yellow to red is how hard a wall is pulled, and red is cracking. Orange arrows are how hard the air pushes on it, light blue ones are the wind, and blue-gray pieces are loose.
 - The bar at the bottom right shows how far it is, and about how long it still takes. That gets more exact along the way.
 - The finished film plays in the **Film** tab. Now **File > Export mp4** saves it where you want it.
 

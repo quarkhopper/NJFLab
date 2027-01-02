@@ -109,7 +109,7 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>
         var (points, tets) = boxes.Length > 0 ? air.Blocks(zero, drawn) : ([], []);
 
         // The first frame says how everything is cut
-        Frame Look() { var cut = shards ?? breaking?.New(); shards = null; return new(air.Time, points, tets, air.Picture(zero), cut, breaking?.Moved()); }
+        Frame Look() { var cut = shards ?? breaking?.New(); shards = null; return new(air.Time, points, tets, air.Picture(zero), cut, breaking?.Moved(), breaking?.Pieces.Forces()); }
 
         // Anything thinner than a cell would have holes
         bool In(Thing b, Vec3 at)

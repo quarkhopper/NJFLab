@@ -21,6 +21,13 @@ namespace NJFLab.Viewer
 
         [Tooltip("The bits that fly along with the fire")] public Material bits;
 
+        [Tooltip("Flat colors, for the forces")] public Material flat;
+
+        Forces forces;
+        bool pure;
+        /// <summary>Only the structure and what pushes on it: no fire, smoke, dust or light to work out. So each frame is there right away.</summary>
+        public bool Pure { get => pure; set { if (pure == value) return; pure = value; Relight(); } }
+
         Shell shell;
         int shellAt = -1; // the last frame that the shell went on to. It needs all of them, one after the other
         FrameFile current;
@@ -45,7 +52,7 @@ namespace NJFLab.Viewer
         public double[] Times => times;
         public string FileOf(int n) => files[n];
         /// <summary>False while the frame on screen still has to get its shell.</summary>
-        public bool ShellReady => shell == null || shown < 0 || shellAt == shown || current?.Flow == null;
+        public bool ShellReady => pure || shell == null || shown < 0 || shellAt == shown || current?.Flow == null;
         /// <summary>The frame that the shell needs next, to get to the one on screen.</summary>
         public int ShellNeeds => shellAt > shown ? 0 : shellAt + 1;
         /// <summary>In seconds.</summary>
@@ -216,8 +223,17 @@ namespace NJFLab.Viewer
                 models.gameObject.SetActive(showSolids);
                 foreach (Transform model in models) model.gameObject.SetActive(!breaks);
             }
-            if (breaks && showSolids) shards.Show(transform, int.Parse(Path.GetFileNameWithoutExtension(files[n])), frame.Moved, (model, part) => models.GetChild(Mathf.Min(model, models.childCount - 1)).GetComponent<MeshRenderer>().sharedMaterials[part]);
+            if (breaks && showSolids) shards.Show(transform, int.Parse(Path.GetFileNameWithoutExtension(files[n])), frame.Moved, (model, part) => pure ? flat : models.GetChild(Mathf.Min(model, models.childCount - 1)).GetComponent<MeshRenderer>().sharedMaterials[part], pure ? Forces.Paint(frame) : null);
             else shards?.Hide(gone: false);
+            haze.enabled = !pure;
+            if (pure)
+            {
+                if (box != null) box.gameObject.SetActive(false);
+                if (glow != null) glow.intensity = 0;
+                (forces ??= new Forces(transform, flat)).Show(frame);
+                return;
+            }
+            forces?.Hide();
             if (box == null)
             {
                 box = GameObject.CreatePrimitive(PrimitiveType.Cube).transform;

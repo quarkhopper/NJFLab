@@ -15,7 +15,6 @@
             <ui:VisualElement class="gap" />
             <ui:Button name="through" text="Look through camera" />
             <ui:Button name="preview" text="Preview" />
-            <ui:Button name="simulate" text="Simulate" />
             <ui:Button name="agentbutton" text="Agent" />
             <ui:VisualElement class="space" />
             <ui:VisualElement name="filmsettings" class="bar">
@@ -24,7 +23,8 @@
                 <ui:DropdownField name="filmspeed" />
                 <ui:DropdownField name="filmsize" />
             </ui:VisualElement>
-            <ui:Button name="render" text="Render film" class="main" />
+            <ui:Button name="steps" text="Steps" />
+            <ui:Button name="render" text="Run" class="main" />
         </ui:VisualElement>
         <ui:VisualElement name="columns">
             <ui:VisualElement name="left" class="panel">
@@ -39,11 +39,13 @@
             <ui:VisualElement name="middle">
                 <ui:VisualElement name="tabs">
                     <ui:Button name="tab0" text="Scene" class="tab" />
+                    <ui:Button name="tab3" text="Simulation" class="tab" />
                     <ui:Button name="tab1" text="Explosion" class="tab" />
                     <ui:Button name="tab2" text="Film" class="tab" />
                 </ui:VisualElement>
                 <ui:VisualElement name="view">
                     <ui:Label name="empty" />
+                    <ui:Label name="legend" />
                 </ui:VisualElement>
                 <ui:VisualElement name="ask">
                     <ui:Label name="asktext" />

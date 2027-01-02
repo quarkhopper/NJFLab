@@ -17,8 +17,8 @@ namespace NJFLab.Viewer
         readonly PanelSettings panel;
         readonly Image view;
         readonly Schematic schematic = new();
-        readonly Label help, progress, time, title, empty, cost, noThings;
-        readonly Button play, simulate, render, fit;
+        readonly Label legend, help, progress, time, title, empty, cost, noThings;
+        readonly Button play, render, fit;
         readonly Button[] tabs, adds;
         readonly SliderInt frames;
         readonly DropdownField speed;
@@ -50,13 +50,16 @@ namespace NJFLab.Viewer
             (bar, filled, left) = (Get<VisualElement>("bar"), Get<VisualElement>("filled"), Get<Label>("timeleft"));
             Explain(bar, "How far it is. The time left is a guess from how fast the last frames came in. Early on it's usually too high, because the first moments of an explosion take the longest");
             empty.pickingMode = PickingMode.Ignore;
-            (play, simulate, render, fit) = (Get<Button>("play"), Get<Button>("simulate"), Get<Button>("render"), Get<Button>("fit"));
-            (tabs, adds) = (new[] { Get<Button>("tab0"), Get<Button>("tab1"), Get<Button>("tab2") }, new[] { Get<Button>("addbomb"), Get<Button>("addbox"), Get<Button>("addlight") });
+            (play, render, fit, legend) = (Get<Button>("play"), Get<Button>("render"), Get<Button>("fit"), Get<Label>("legend"));
+            legend.pickingMode = PickingMode.Ignore;
+            string Hex(Color of) => ColorUtility.ToHtmlStringRGB(of);
+            legend.text = $"<color=#{Hex(Forces.Calm)}>Gray</color> to <color=#{Hex(Forces.Strained)}>yellow</color> to <color=#{Hex(Forces.Cracks)}>red</color>: how hard a wall is pulled. Red is cracking\n<color=#{Hex(Forces.Loose)}>Blue-gray</color>: loose\n<color=#{Hex(Forces.Push)}>Orange</color>: how hard the air pushes on it\n<color=#{Hex(Forces.Wind)}>Light blue</color>: wind";
+            (tabs, adds) = (new[] { Get<Button>("tab0"), Get<Button>("tab1"), Get<Button>("tab2"), Get<Button>("tab3") }, new[] { Get<Button>("addbomb"), Get<Button>("addbox"), Get<Button>("addlight") });
             (frames, speed, dials, things, runs, projects) = (Get<SliderInt>("frames"), Get<DropdownField>("speed"), Get<ScrollView>("dials"), Get<ListView>("things"), Get<ListView>("runs"), Get<ListView>("projects"));
             (inspector, guide, start, details, filmSettings) = (Get<VisualElement>("inspector"), Get<VisualElement>("guide"), Get<VisualElement>("start"), Get<VisualElement>("details"), Get<VisualElement>("filmsettings"));
 
             // While a film is rendered only Stop, Help, the progress and a few things under File work
-            var off = new[] { "edit", "add", "show", "filmsettings", "left", "tabs", "timeline", "start", "details", "right" }.Select(Get<VisualElement>).ToArray();
+            var off = new[] { "edit", "add", "show", "steps", "filmsettings", "left", "tabs", "timeline", "start", "details", "right" }.Select(Get<VisualElement>).ToArray();
             lockUp = () =>
             {
                 foreach (var each in off) each.SetEnabled(!app.Rendering);
@@ -72,21 +75,20 @@ namespace NJFLab.Viewer
             sync.Add(() => { through.EnableInClassList("on", app.project != null && app.state.tab == 0 && app.state.through); through.SetEnabled(app.project != null && !app.Rendering); });
             Explain(through, "Shows the scene through the camera of the film. Then moving around moves that camera too. Off, you look around freely and see the camera in the scene");
             Details(Get<TextField>("projectname"), Get<TextField>("notes"), Get<Label>("about"), Get<Button>("copyproject"), Get<Button>("closedetails"));
-            simulate.clicked += () => app.Try(() => { if (app.Busy) app.Stop(); else app.Simulate(); });
             var preview = Get<Button>("preview");
             preview.clicked += () => app.Try(() => app.SetPreview(!app.state.preview));
             sync.Add(() => { preview.EnableInClassList("on", app.state.preview); preview.SetEnabled(app.project != null && !app.Rendering); });
             Explain(preview, "Shows a quick, coarse explosion in the Scene tab, at the moment you choose at the bottom. It follows every change, but leaves out the fine detail");
-            render.clicked += () => app.Try(app.RenderFilm);
+            render.clicked += () => app.Try(() => { if (app.Busy) app.Stop(); else app.Run(); });
             fit.clicked += () => app.Try(() => { app.FitDetail(); ShowScenes(); });
             for (int n = 0; n < tabs.Length; n++) { int to = n; tabs[n].clicked += () => { Over(null); app.ShowTab(to); }; }
             Explain(adds[0], "Puts a bomb in the scene, in the middle of the view");
             Explain(adds[1], "Puts a box in the scene, that can't move or break. Make it flat for a wall or a roof");
-            Explain(simulate, "Calculates the explosion, and shows the frames while they come in. Use it to check the scene before you make the film");
-            Explain(render, "Makes the whole film. It calculates the explosion first if something in the scene has changed");
+            Explain(render, "Does the steps that are on under Steps. What was already made and still fits is used again. While it works, this stops it");
             Explain(fit, "Chooses the size of the cells and of the fingers of fuel for your largest bomb. That's about two million cells for one bomb in the open");
             Explain(tabs[0], "Where you place things. Click one to select it, drag to move it, and hold Shift to move it up or down. Right-click for more");
             Explain(tabs[1], "The explosion as it's calculated, with the look you choose on the right");
+            Explain(tabs[3], "Only the structure and the forces on it, without fire, smoke or effects. It's there right away, so use it to check what happens");
             Explain(tabs[2], "The finished film. This is exactly what you export");
 
             // The film
@@ -378,6 +380,15 @@ namespace NJFLab.Viewer
                 m.AddSeparator("");
                 Item(m, "Import model (FBX)...", app.project != null, () => app.ImportModel());
             });
+            Menu("steps", "Which steps Run does", m =>
+            {
+                var p = app.project;
+                Item(m, "1. Simulate" + (p != null && app.UpToDate && !p.again ? " (done, gets used again)" : ""), false, () => { }, true);
+                Item(m, "2. Render the film", p != null, () => app.Edit(() => (p.renders, p.exports) = (!p.renders, false)), p?.renders ?? true);
+                Item(m, "3. Export the mp4, and ask where to save it", p != null, () => app.Edit(() => (p.exports, p.renders) = (!p.exports, p.renders || !p.exports)), p?.exports ?? false);
+                m.AddSeparator("");
+                Item(m, "Simulate again next time, also if nothing changed", p != null, () => app.Edit(() => p.again = !p.again), p?.again ?? false);
+            });
             Menu("show", "What's laid over the explosion, and which layers of it you see", m =>
             {
                 void Over(string text, Schematic.Parts part) => Item(m, text, true, () => app.state.overlays ^= (int)part, (app.state.overlays & (int)part) != 0);
@@ -640,7 +651,7 @@ namespace NJFLab.Viewer
                 view.CapturePointer(e.pointerId);
                 view.Focus();
                 (began, moved, holds, kept) = (e.localPosition, false, false, false);
-                (flying, flew) = (e.button == 1 && app.state.tab < 2, false);
+                (flying, flew) = (e.button == 1 && app.state.tab != 2, false);
                 pressed.Clear();
                 if (app.state.tab != 0 || app.project == null) return;
                 var hit = schematic.At(e.localPosition);
@@ -826,13 +837,14 @@ namespace NJFLab.Viewer
             schematic.film = tab == 0 && project != null && !app.state.through ? app.view : null;
             schematic.holds = holdsCamera ??= new[] { app.camera, app.aim };
             schematic.shape = tab == 0 && project != null ? (float)project.Size.Wide / project.Size.High : 0;
-            schematic.show = tab == 0 ? project != null ? Schematic.Parts.Grid | Schematic.Parts.Things | Schematic.Parts.Air : 0 : tab == 1 ? (Schematic.Parts)app.state.overlays : 0;
+            schematic.show = tab == 0 ? project != null ? Schematic.Parts.Grid | Schematic.Parts.Things | Schematic.Parts.Air : 0 : tab == 1 ? (Schematic.Parts)app.state.overlays : tab == 3 ? (Schematic.Parts)app.state.overlays | Schematic.Parts.Grid : 0;
             schematic.air = project?.Air(cell, (float)app.DialOf("space")) ?? default;
             schematic.faint = view.image != null;
             schematic.model = app.ModelOf;
             schematic.MarkDirtyRepaint();
             empty.text = tab == 0 && project == null ? "This older explosion has no scene to change. Make a project with File > New or open project"
-                : tab == 1 && app.Frames == 0 ? "Nothing calculated yet. Press Simulate or Render film" : tab == 2 && app.filmFile == "" ? "No film yet. Press Render film" : "";
+                : tab is 1 or 3 && app.Frames == 0 ? "Nothing calculated yet. Press Run" : tab == 2 && app.filmFile == "" ? "No film yet. Turn on Render the film under Steps, and press Run" : "";
+            legend.style.display = tab == 3 && app.Frames > 0 && !app.Filming ? DisplayStyle.Flex : DisplayStyle.None;
             for (int n = 0; n < tabs.Length; n++) tabs[n].EnableInClassList("open", n == tab);
 
             // The scene
@@ -857,9 +869,8 @@ namespace NJFLab.Viewer
 
             // What it's doing
             bool busy = app.Busy;
-            simulate.text = busy ? "Stop" : "Simulate";
-            simulate.SetEnabled(busy || project != null);
-            render.SetEnabled(!busy && (project != null || app.Frames > 1));
+            render.text = busy ? "Stop" : "Run";
+            render.SetEnabled(busy || project != null || app.Frames > 1);
             if (Time.unscaledTime - counted > 0.5f)
             {
                 counted = Time.unscaledTime;
@@ -879,7 +890,7 @@ namespace NJFLab.Viewer
             frames.SetValueWithoutNotify(app.ShownFrame); // before its end moves, or it thinks that you moved it
             (frames.lowValue, frames.highValue) = (0, Mathf.Max(app.ShownFrames - 1, 1));
             speed.SetValueWithoutNotify(SpeedText(app.state.speed));
-            string waits = tab == 1 && app.Drawn < app.Frames && app.state.playing && !app.Filming ? $"   Drawing {app.Drawn} of {app.Frames}" : "";
+            string waits = tab is 1 or 3 && app.Drawn < app.Frames && app.state.playing && !app.Filming ? $"   Drawing {app.Drawn} of {app.Frames}" : "";
             time.text = string.Format(CultureInfo.InvariantCulture, "{0:0.00} of {1:0.00} s{2}", app.ShownTime, app.ShownLength, waits);
             if (help.text == "" || help.text == lastStatus) help.text = lastStatus = app.status != "" ? app.status : app.Rendering ? "Most of the window is off while the film is made. Press Stop if you want to change something" : "Point at anything to see what it does";
         }
