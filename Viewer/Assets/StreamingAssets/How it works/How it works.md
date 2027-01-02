@@ -99,6 +99,14 @@ You can import a building as an FBX file, which is a common format for 3D models
 
 Those blocks never show in the film. What you see is always the model itself.
 
+An empty shell folds like a cardboard box, and in our first tests such a house fell down almost by itself. So the program also guesses what’s inside:
+
+- **Floors**, about 3 m apart, at heights where they cross as little window as possible.
+- **Shear walls**, two heavy walls that cross in the middle. They keep a building from folding sideways.
+- **Light inner walls** of wood, which also give a fire inside something to burn.
+
+Floors and shear walls in stone and brick buildings are concrete with steel in it. The concrete cracks first, and then the steel still has to be torn apart. That takes about 400 times as much energy, so these parts often stay up while the outside is blown off. You can change or leave out each of them.
+
 ### How a building breaks
 
 Each blocked cell becomes one piece of wall. Four springs hold it to each of its neighbors, and together those are a joint.
@@ -245,7 +253,7 @@ A simulation is a program of its own, so it goes on when you close Porkshop, and
 
 ## How we know it’s right
 
-140 automatic tests compare the simulation with known answers: a beam that bends, a shock in a tube, a block that breaks, heat that may not get lost. In the explosion of a ton of fuel on these pages, the energy that went in and came out differs by less than 0.01%.
+145 automatic tests compare the simulation with known answers: a beam that bends, a shock in a tube, a block that breaks, heat that may not get lost. In the explosion of a ton of fuel on these pages, the energy that went in and came out differs by less than 0.01%.
 
 | Check | Porkshop | Should be |
 | --- | --- | --- |
