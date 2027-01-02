@@ -15,6 +15,10 @@ Shader "NJFLab/Fire"
         [NoScaleOffset] _Trail5 ("Where the air came from (m), trail 5", 3D) = "black" {}
         [NoScaleOffset] _Trail6 ("Where the air came from (m), trail 6", 3D) = "black" {}
         [NoScaleOffset] _Trail7 ("Where the air came from (m), trail 7", 3D) = "black" {}
+        [NoScaleOffset] _Trail8 ("Where the air came from (m), trail 8", 3D) = "black" {}
+        [NoScaleOffset] _Trail9 ("Where the air came from (m), trail 9", 3D) = "black" {}
+        [NoScaleOffset] _Trail10 ("Where the air came from (m), trail 10", 3D) = "black" {}
+        [NoScaleOffset] _Trail11 ("Where the air came from (m), trail 11", 3D) = "black" {}
         [NoScaleOffset] _Moved ("From where the shell moved the fire (m)", 3D) = "black" {}
         [NoScaleOffset] _Dice ("Random numbers", 3D) = "black" {}
         [NoScaleOffset] _Light ("Light on the soot", 3D) = "" {}
@@ -46,7 +50,8 @@ Shader "NJFLab/Fire"
             TEXTURE3D(_Dust);
             TEXTURE3D(_Light); // what gets to the soot in each place, from Smoke.compute
             TEXTURE3D(_Trail0); TEXTURE3D(_Trail1); TEXTURE3D(_Trail2); TEXTURE3D(_Trail3);
-            TEXTURE3D(_Trail4); TEXTURE3D(_Trail5); TEXTURE3D(_Trail6); TEXTURE3D(_Trail7); TEXTURE3D(_Moved); TEXTURE3D(_Dice); // for the grit, from Shell.cs
+            TEXTURE3D(_Trail4); TEXTURE3D(_Trail5); TEXTURE3D(_Trail6); TEXTURE3D(_Trail7);
+            TEXTURE3D(_Trail8); TEXTURE3D(_Trail9); TEXTURE3D(_Trail10); TEXTURE3D(_Trail11); TEXTURE3D(_Moved); TEXTURE3D(_Dice); // for the grit, from Shell.cs
             SAMPLER(sampler_linear_clamp);
             SAMPLER(sampler_trilinear_repeat);
             CBUFFER_START(UnityPerMaterial)
@@ -54,7 +59,7 @@ Shader "NJFLab/Fire"
                 float4 _Cells;
                 float _Gives, _Exposure, _WhiteHot, _Sees;
                 int _Steps;
-                float4 _GritLow, _GritNow;                // m, and the clock of the trails and if there are any
+                float4 _GritLow, _GritNow;                // m, and the clock of the trails and how long one lasts (s), 0 without them
                 float4 _GritStrong, _GritSize, _GritPatches; // of fire, smoke, dust and fog. The size is in m
             CBUFFER_END
 

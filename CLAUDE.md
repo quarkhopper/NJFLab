@@ -305,7 +305,8 @@ Dan missed a flash in the first moments. The light for it was there already: aft
 Small variations with contrast in dust, smoke, fire and fog (Dan, 2027-01-01), each with a strength, a size and patches (`gritDust` and so on in `Look`, `-gritDust 1 -gritDustSize 0.8 -gritDustPatches 0.5` of `FilmMaker`). It's made up, only changes the picture, and is off at 0. `Grit.hlsl` draws it, and it needs frames with the wind in them.
 - It belongs to the air and not to the screen. `Trace` in `Shell.compute` keeps for each place where the air there came from, and that says which grain it is. So the wind carries and turns the grains.
 - **Grit that keeps turning in to other grit looks alive** (Dan), and a still doesn't show that. With one pair of trails of 0.35 s calm dust pulsed, and with a slow and a quick pair the stem still did, because everything swapped on the same clock.
-- Now eight trails of 6 s start one after the other. Each place leans to the ones that are stretched least there, and patches like one trail more than another, so old grit fades where it's torn and never everywhere at once. The strength stays the same as long as one of them is fit to see. Without that fade it looks like dog hair (Dan).
+- Now twelve trails of 4.5 s start one after the other. Each place leans to the ones that are stretched least there, and some patches like one trail more than another, so old grit fades where it's torn and never everywhere at once. Grains that are pulled out far look like dog hair (Dan).
+- **How strong the grit is follows from how fast the wind tears there, over all trails** (`tears` in `PlaceOf`), and never from the newest trail alone. That made dust jump from hazy to crisp each time one started (Dan): in the dust skirt it swelled and dropped by almost half, every 0.75 s. The gritty patches have trails of their own weight too, so they outlive the grains. It's one rule for everything: grit knows nothing about skirts or stems (Dan).
 - Measure it on frames in a row: follow each block of 24 pixels to where it fits best 3 frames later, and see what's gone, and how much the texture wobbles. Frames 70 to 82 of the dust ring:
 
   | Grit | Gone in the ring | Gone in the stem | Wobble in the stem |
@@ -314,6 +315,9 @@ Small variations with contrast in dust, smoke, fire and fog (Dan, 2027-01-01), e
   | One pair, 0.35 s | 45% | 56% | 0.067 |
   | A slow and a quick pair | 30% | 49% | 0.071 |
   | Eight of 6 s | 23% | 45% | 0.022 |
+  | Twelve of 4.5 s, steady strength | 22% | 47% | 0.028 |
+
+  13 frames in a row are too short to see something that takes a second. So also compare the strength of the grit over 2 s or more, every third frame, with a run without grit.
 - What's smaller than a pixel or a step through the smoke fades too, or it would flicker.
 - Clumps have a limit. Without it they looked like cut-out flakes, and smoke got bright worms from the light on them.
 - The dust ring has dust 1.1, smoke 0.5 and fire 0.8. The film took 158 s to draw.

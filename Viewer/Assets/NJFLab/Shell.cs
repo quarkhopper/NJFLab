@@ -45,18 +45,18 @@ namespace NJFLab.Viewer
         }
 
         /// <summary>
-        /// Where the air came from, so grit goes along with it. A trail that gets old is pulled in to threads, so there are eight that start
+        /// Where the air came from, so grit goes along with it. A trail that gets old is pulled in to threads, so there are twelve that start
         /// one after the other. Grit.hlsl lets each place use the ones that are stretched least there, so old grit fades where it's torn
         /// and not everywhere at once.
         /// </summary>
-        readonly RenderTexture[] trails = new RenderTexture[8];
-        readonly int[] trail = new int[8];
-        const float Lasts = 6; // s
+        readonly RenderTexture[] trails = new RenderTexture[12];
+        readonly int[] trail = new int[12];
+        public const float Lasts = 4.5f; // s
         /// <summary>All trails. Null without grit.</summary>
         public Texture[] Trails => grit && trails[0] != null ? trails : null;
         /// <summary>Where the shell moved the fire from.</summary>
         public Texture Moved => off;
-        /// <summary>How many times the first trail started again, with its age as the part behind the point. Each next one is an eighth further.</summary>
+        /// <summary>How many times the first trail started again, with its age as the part behind the point. Each next one is a twelfth further.</summary>
         public float TrailClock { get; private set; }
 
         void Trace(FrameFile frame, Action<int, RenderTexture, RenderTexture> run)
@@ -64,7 +64,7 @@ namespace NJFLab.Viewer
             TrailClock = (float)frame.Time / Lasts;
             for (int n = 0; n < trails.Length && grit; n++)
             {
-                int number = Mathf.FloorToInt(TrailClock + n / 8f);
+                int number = Mathf.FloorToInt(TrailClock + n / (float)trails.Length);
                 var to = Make(frame.Wide, frame.High, frame.Deep, GraphicsFormat.R16G16B16A16_SFloat);
                 if (trails[n] != null && trail[n] == number) run(n, trails[n], to);
                 Drop(ref trails[n]);
