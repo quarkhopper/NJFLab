@@ -5,11 +5,9 @@ using UnityEngine;
 
 namespace NJFLab.Viewer
 {
-    /// <summary>Plays the saved frames of a run.</summary>
+    /// <summary>Draws the saved frames of a run. Who uses it decides which one and when.</summary>
     public sealed class FilmPlayer : MonoBehaviour
     {
-        [Tooltip("A folder with .njf files, that a run made")] public string folder;
-        [Tooltip("1 is as fast as it really goes")] public float speed = 0.5f;
         public Material fire;
         [Tooltip("Shines on the ground with the light of the fire")] public Light glow;
 
@@ -18,8 +16,9 @@ namespace NJFLab.Viewer
         [Tooltip("What solid things are made of")] public Material solid;
         [Tooltip("Works out how much light gets to the smoke")] public ComputeShader smoke;
 
-        /// <summary>Adds fine folds to the edge of the fire. Null leaves it as it was simulated.</summary>
-        public Shell shell;
+        Shell shell;
+        int shellAt = -1; // the last frame that the shell went on to. It needs all of them, one after the other
+        FrameFile current;
 
         string[] files = Array.Empty<string>();
         MeshFilter solids;
@@ -28,22 +27,52 @@ namespace NJFLab.Viewer
         RenderTexture lit;
         Texture drawn; // the fire with its shell
         int shown = -1;
-        double[] times;
-        float now;
+        double[] times = Array.Empty<double>();
 
         public int Count => files.Length;
+        public int Shown => shown;
+        public double[] Times => times;
+        public string FileOf(int n) => files[n];
+        /// <summary>False while the frame on screen still has to get its shell.</summary>
+        public bool ShellReady => shell == null || shown < 0 || shellAt == shown || current?.Flow == null;
+        /// <summary>The frame that the shell needs next, to get to the one on screen.</summary>
+        public int ShellNeeds => shellAt > shown ? 0 : shellAt + 1;
         /// <summary>In seconds.</summary>
         public double Length => times[^1];
 
-        public void Open(string from)
+        /// <param name="more">It's the same run, that may have more frames by now.</param>
+        public void Open(string from, bool more = false)
         {
-            folder = from;
             files = Directory.GetFiles(from, "*.njf").OrderBy(f => f, StringComparer.Ordinal).ToArray();
             if (files.Length == 0) throw new InvalidOperationException($"There are no frames in {from}");
-            times = files.Select(TimeOf).ToArray();
-            shown = -1;
+            int had = more ? times.Length : 0;
+            times = times.Take(had).Concat(files.Skip(had).Select(TimeOf)).ToArray();
+            if (more) return;
+            (shown, current) = (-1, null);
+            shell?.Reset();
+            shellAt = -1;
         }
 
+        /// <summary>Adds fine folds to the edge of the fire. Null leaves it as it was simulated.</summary>
+        public void SetShell(Shell to)
+        {
+            shell?.Dispose();
+            (shell, shellAt) = (to, -1);
+            if (current != null) Show(shown, current, again: true);
+        }
+
+        /// <summary>The look changed, so light the frame that's there again.</summary>
+        public void Relight() { if (current != null) Show(shown, current, again: true); }
+
+        /// <summary>Lets the shell go one frame closer to the one on screen.</summary>
+        /// <param name="ready">The frame it needs, if it was already read.</param>
+        public void CatchUp(FrameFile ready = null)
+        {
+            if (ShellReady) return;
+            if (shellAt > shown) { shell.Reset(); shellAt = -1; }
+            if (shellAt + 1 < shown) Skip(shellAt + 1, ready);
+            else Show(shown, current, again: true);
+        }
         static double TimeOf(string file)
         {
             using var from = new BinaryReader(File.OpenRead(file));
@@ -51,24 +80,15 @@ namespace NJFLab.Viewer
             return from.ReadDouble();
         }
 
-        void Start() => Open(folder);
-
-        void Update()
-        {
-            now += Time.deltaTime * speed;
-            if (now > times[^1]) now = 0;
-            int n = Array.BinarySearch(times, now);
-            Show(Mathf.Clamp(n < 0 ? ~n - 1 : n, 0, files.Length - 1));
-        }
-
         /// <summary>Lets the shell go on to this frame, without drawing it.</summary>
-        public void Skip(int n)
+        public void Skip(int n, FrameFile ready = null)
         {
-            if (shell == null) return;
-            var frame = FrameFile.Load(files[n]);
+            if (shell == null || n != shellAt + 1) return;
+            shellAt = n;
+            var frame = ready ?? FrameFile.Load(files[n]);
             if (frame.Wide == 0) return;
             Fill(frame);
-            shell.Next(frame, cloud, walls, false);
+            if (frame.Flow != null) shell.Next(frame, cloud, walls, false);
         }
 
         /// <summary>Brings the fire and the walls to the graphics card.</summary>
@@ -89,11 +109,12 @@ namespace NJFLab.Viewer
             walls.Apply(false);
         }
 
-        public void Show(int n)
+        /// <param name="ready">The frame, if it was already read.</param>
+        public void Show(int n, FrameFile ready = null, bool again = false)
         {
-            if (n == shown) return;
+            if (n == shown && !again) return;
             shown = n;
-            var frame = FrameFile.Load(files[n]);
+            var frame = current = ready ?? FrameFile.Load(files[n]);
             ShowSolids(frame);
             if (box == null)
             {
@@ -108,7 +129,7 @@ namespace NJFLab.Viewer
                 filter.sharedMesh = mesh;
                 DestroyImmediate(box.GetComponent<Collider>());
                 var shown3D = box.GetComponent<MeshRenderer>();
-                shown3D.sharedMaterial = fire = new Material(fire);
+                shown3D.sharedMaterial = fire;
                 shown3D.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
             box.gameObject.SetActive(frame.Wide > 0);
@@ -118,7 +139,8 @@ namespace NJFLab.Viewer
             if (frame.Wide == 0) return;
 
             Fill(frame);
-            drawn = shell?.Next(frame, cloud, walls, true) ?? cloud;
+            if (shell != null && frame.Flow != null && shellAt == n - 1) (drawn, shellAt) = (shell.Next(frame, cloud, walls, true), n);
+            else if (shell == null || shellAt != n || drawn == null) drawn = cloud; // without the shell, until it has caught up
             var cells = new Vector3(frame.Wide, frame.High, frame.Deep);
             box.localPosition = frame.Low;
             box.localScale = cells * frame.Cell;
@@ -369,6 +391,13 @@ namespace NJFLab.Viewer
                 // The air only lights up where you can see the fire from
                 Haze(n, lights[n].transform.position, outside[best[n]] * (more * meter), Mathf.Max(size[0], size[2]) * frame.Cell / Parts / 4);
             }
+        }
+
+        void OnDestroy()
+        {
+            shell?.Dispose();
+            foreach (UnityEngine.Object made in new UnityEngine.Object[] { cloud, walls, lit, fire, solids != null ? solids.sharedMesh : null, box != null ? box.GetComponent<MeshFilter>().sharedMesh : null })
+                if (made != null) DestroyImmediate(made);
         }
     }
 }

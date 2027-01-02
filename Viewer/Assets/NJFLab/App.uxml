@@ -1,0 +1,35 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:VisualElement name="app">
+        <ui:VisualElement name="columns">
+            <ui:VisualElement class="panel">
+                <ui:Label text="New explosion" class="title" />
+                <ui:DropdownField name="scene" />
+                <ui:ScrollView name="dials" />
+                <ui:Button name="start" text="Start" class="main" />
+                <ui:Label name="progress" />
+                <ui:Label name="says" class="quiet" />
+                <ui:Label text="Saved explosions" class="title" />
+                <ui:ListView name="runs" />
+            </ui:VisualElement>
+            <ui:VisualElement name="middle">
+                <ui:VisualElement name="view" />
+                <ui:VisualElement name="timeline">
+                    <ui:Button name="play" text="Play" />
+                    <ui:SliderInt name="frames" />
+                    <ui:Label name="time" />
+                    <ui:DropdownField name="speed" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement class="panel">
+                <ui:ScrollView>
+                    <ui:Label text="Look" class="title" />
+                    <ui:VisualElement name="looks" />
+                    <ui:Label text="Camera" class="title" />
+                    <ui:VisualElement name="cameras" />
+                </ui:ScrollView>
+                <ui:Button name="film" text="Make a film" class="main" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:Label name="help" />
+    </ui:VisualElement>
+</ui:UXML>

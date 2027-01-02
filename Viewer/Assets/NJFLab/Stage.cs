@@ -1,0 +1,153 @@
+using System;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using Object = UnityEngine.Object;
+
+namespace NJFLab.Viewer
+{
+    /// <summary>What can be changed about the picture without calculating the explosion again.</summary>
+    [Serializable]
+    public sealed class Look
+    {
+        /// <summary>The temperature that fills the picture (K). Higher is a shorter exposure, and shows folds in a fire that would be all white.</summary>
+        public float white = 1350;
+        /// <summary>How bright the sky is. It also lights the smoke and the ground.</summary>
+        public float sky = 1;
+        /// <summary>How bright the sun is. 0 for fires, that bring their own light.</summary>
+        public float sun = 0;
+        /// <summary>Part of the light that the ground gives back. Soil is 0.15, and pale dry ground about 0.4.</summary>
+        public float ground = 0.15f;
+        /// <summary>Part of the light that soot gives back. More shows more folds in dark smoke, and makes it grayer.</summary>
+        public float gives = 0.2f;
+        /// <summary>How far you can see through the haze (m).</summary>
+        public float sees = 1500;
+        /// <summary>-1 makes the finished picture half as bright.</summary>
+        public float exposure = 0;
+        /// <summary>See Shell.cs for these.</summary>
+        public float breading = 0, crisp = 6, crumbs = 8, loose = 2;
+        public int finer = 2;
+
+        /// <summary>A fire in the open starts with the look that Dan approved. A ton that comes out of a building needs another exposure.</summary>
+        public static Look For(bool walls) => walls ? new Look { white = 1500, sky = 8, ground = 0.4f, sees = 16000 } : new Look();
+        /// <summary>Without a fire there's nothing else that gives light.</summary>
+        public static Look Daylight => new() { sky = 12, sun = 2, ground = 0.4f, sees = 16000 };
+        public Look Copy() => (Look)MemberwiseClone();
+        public bool SameShell(Look other) => (breading, crisp, crumbs, loose, finer) == (other.breading, other.crisp, other.crumbs, other.loose, other.finer);
+    }
+
+    /// <summary>Where the camera is. It looks at a place above the middle.</summary>
+    [Serializable]
+    public sealed class View
+    {
+        /// <summary>In m, along the ground. Aim is how high it looks, and from is how high it is.</summary>
+        public float distance = 25, aim = 5, from = 1.7f;
+        /// <summary>What's in the middle, if that isn't the bomb (m).</summary>
+        public float x = 0, z = 0;
+        /// <summary>Around the middle, in radians.</summary>
+        public float turn = 0.5f;
+        public View Copy() => (View)MemberwiseClone();
+    }
+
+    /// <summary>The camera, the sky, the ground and the lights around an explosion. The app and FilmMaker both use it, so they make the same pictures.</summary>
+    public sealed class Stage : IDisposable
+    {
+        public readonly Camera camera;
+        public readonly FilmPlayer player;
+        readonly GameObject root;
+        readonly Material sky, ground, haze;
+        readonly Color paleness;
+        readonly Color[] skyColors;
+        static readonly string[] SkyColors = { "_Clouds", "_Gaps", "_Horizon" };
+        static readonly Color FromSky = new(0.14f, 0.16f, 0.20f);
+        readonly ColorAdjustments exposure;
+        readonly VolumeProfile adjusts;
+        readonly ComputeShader shell;
+        readonly Light sun;
+        Look look;
+
+        /// <param name="asset">Gives a material, shader or so by its file name.</param>
+        public Stage(Func<string, Object> asset)
+        {
+            root = new GameObject("Stage");
+            T Part<T>(string name) where T : Component
+            {
+                var made = new GameObject(name, typeof(T));
+                made.transform.SetParent(root.transform, false);
+                return made.GetComponent<T>();
+            }
+            Material Copy(string name) => new((Material)asset(name)); // what's changed here stays here
+            (sky, ground, haze) = (Copy("Sky.mat"), Copy("Ground.mat"), Copy("Haze.mat"));
+            skyColors = Array.ConvertAll(SkyColors, n => sky.GetColor(n).linear);
+            paleness = ground.color.linear;
+            RenderSettings.ambientMode = AmbientMode.Flat;
+            RenderSettings.skybox = sky;
+            RenderSettings.reflectionIntensity = 0;
+
+            camera = Part<Camera>("Camera");
+            camera.clearFlags = CameraClearFlags.Skybox;
+            camera.fieldOfView = 40;
+            camera.enabled = false; // it only draws when it's asked to
+            var more = camera.GetUniversalAdditionalCameraData();
+            (more.renderPostProcessing, more.requiresDepthTexture) = (true, true);
+
+            Transform Shape(PrimitiveType kind, string name, Vector3 size, Material of)
+            {
+                var made = GameObject.CreatePrimitive(kind);
+                (made.name, made.transform.localScale) = (name, size);
+                made.transform.SetParent(root.transform, false);
+                made.GetComponent<MeshRenderer>().sharedMaterial = of;
+                Object.DestroyImmediate(made.GetComponent<Collider>());
+                return made.transform;
+            }
+            Shape(PrimitiveType.Plane, "Ground", Vector3.one * 200, ground);
+            var air = Shape(PrimitiveType.Cube, "Haze", Vector3.one * 500, haze).GetComponent<MeshRenderer>();
+            air.shadowCastingMode = ShadowCastingMode.Off;
+
+            var glow = Part<Light>("Glow");
+            glow.type = LightType.Point;
+            sun = Part<Light>("Sun");
+            sun.type = LightType.Directional;
+            sun.shadows = LightShadows.Soft;
+            sun.transform.rotation = Quaternion.Euler(35, -75, 0);
+            player = Part<FilmPlayer>("Film");
+            (player.glow, player.haze, player.fire, player.solid, player.smoke) = (glow, air, Copy("Fire.mat"), (Material)asset("Concrete.mat"), (ComputeShader)asset("Smoke.compute"));
+            shell = (ComputeShader)asset("Shell.compute");
+
+            Part<Volume>("Look").sharedProfile = (VolumeProfile)asset("Look.asset");
+            var above = Part<Volume>("Exposure");
+            above.priority = 1;
+            above.sharedProfile = adjusts = ScriptableObject.CreateInstance<VolumeProfile>();
+            exposure = adjusts.Add<ColorAdjustments>();
+        }
+
+        public void Set(View v)
+        {
+            camera.transform.position = new Vector3(v.x + Mathf.Sin(v.turn) * v.distance, v.from, v.z - Mathf.Cos(v.turn) * v.distance);
+            camera.transform.LookAt(new Vector3(v.x, v.aim, v.z));
+        }
+
+        public void Set(Look to)
+        {
+            bool shellChanged = look == null || !look.SameShell(to);
+            look = to.Copy();
+            player.fire.SetFloat("_WhiteHot", to.white);
+            player.fire.SetFloat("_Gives", to.gives);
+            haze.SetFloat("_Sees", to.sees);
+            for (int n = 0; n < SkyColors.Length; n++) sky.SetColor(SkyColors[n], (skyColors[n] * to.sky).gamma);
+            RenderSettings.ambientLight = (FromSky.linear * to.sky).gamma;
+            (sun.enabled, sun.intensity) = (to.sun > 0, to.sun);
+            ground.color = (paleness * (to.ground / 0.15f)).gamma;
+            exposure.postExposure.Override(to.exposure);
+            if (shellChanged) player.SetShell(to.breading > 0 ? new Shell(shell, to.breading, to.crisp, to.crumbs, to.loose, to.finer) : null);
+            player.Relight();
+        }
+
+        public void Dispose()
+        {
+            player.SetShell(null);
+            Object.DestroyImmediate(root);
+            foreach (Object made in new Object[] { sky, ground, haze, adjusts }) Object.DestroyImmediate(made);
+        }
+    }
+}

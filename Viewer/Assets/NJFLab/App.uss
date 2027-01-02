@@ -1,0 +1,56 @@
+/* Dark and calm, so the fire is the brightest thing on the screen */
+:root { --back: #101114; --panel: #191b20; --field: #25282f; --line: #33373f; --text: #e2e4e8; --quiet: #969ca8; --fire: #ff8c32; }
+#app { flex-grow: 1; background-color: var(--back); color: var(--text); font-size: 13px; }
+#columns { flex-grow: 1; flex-direction: row; }
+.panel { width: 310px; flex-shrink: 0; padding: 6px 12px 12px 12px; background-color: var(--panel); }
+.title { font-size: 15px; -unity-font-style: bold; margin: 10px 0 6px 0; padding: 0; color: var(--text); }
+.quiet { color: var(--quiet); white-space: normal; font-size: 12px; }
+.panel > ScrollView { flex-grow: 1; flex-basis: 0; }
+#runs { height: 30%; }
+#runs Label { padding: 0 6px; -unity-text-align: middle-left; color: var(--text); }
+#progress { color: var(--fire); }
+#says { max-height: 130px; overflow: hidden; }
+
+#middle { flex-grow: 1; flex-basis: 0; }
+#view { flex-grow: 1; background-color: black; }
+.picture { flex-grow: 1; }
+#timeline { flex-direction: row; align-items: center; height: 48px; padding: 0 12px; }
+#scene { margin: 0 0 6px 0; }
+#play { width: 72px; }
+#frames { flex-grow: 1; margin: 0 12px; }
+#time { min-width: 110px; color: var(--quiet); }
+#speed { width: 84px; }
+#help { height: 38px; margin: 0; padding: 0 14px; flex-shrink: 0; -unity-text-align: middle-left; white-space: normal; background-color: var(--panel); border-top-width: 1px; border-color: var(--line); color: var(--quiet); }
+
+.row { flex-direction: row; align-items: center; height: 26px; }
+.row > Label { width: 108px; flex-shrink: 0; padding: 0; color: var(--text); }
+.row > Slider { flex-grow: 1; margin: 0 6px 0 0; }
+.row > FloatField { width: 62px; margin: 0; }
+.row > DoubleField { flex-grow: 1; margin: 0 8px 0 0; }
+#dials .row > Label { width: 160px; }
+
+.unity-base-text-field__input { padding: 0 6px; height: 22px; }
+.unity-base-text-field__input > .unity-text-element { padding: 0; margin: 0; -unity-text-align: middle-left; flex-grow: 1; }
+.unity-base-popup-field__input { padding: 0 8px; height: 28px; }
+.unity-base-text-field__input, .unity-base-popup-field__input { background-color: var(--field); border-color: var(--line); border-radius: 4px; color: var(--text); }
+.unity-base-popup-field__text { color: var(--text); }
+.unity-base-popup-field { margin: 0; }
+.unity-base-popup-field__arrow { -unity-background-image-tint-color: var(--quiet); }
+.turned .unity-base-text-field__input { border-color: var(--fire); }
+.unity-button { background-color: var(--field); border-color: var(--line); border-radius: 4px; color: var(--text); margin: 0; height: 28px; }
+.unity-button:hover { background-color: var(--line); }
+.main { height: 34px; margin-top: 8px; background-color: var(--fire); border-width: 0; color: #1a0f05; -unity-font-style: bold; }
+.main:hover { background-color: #ffa75e; }
+.unity-base-slider__dragger { background-color: var(--fire); border-width: 0; border-radius: 4px; }
+.unity-base-slider__tracker { background-color: var(--line); border-width: 0; }
+.unity-scroller__low-button, .unity-scroller__high-button { display: none; }
+.unity-scroller--vertical { width: 8px; border-width: 0; background-color: var(--panel); }
+.unity-scroller--vertical > .unity-scroller__slider { margin: 0; }
+.unity-scroller--vertical .unity-base-slider__tracker { background-color: var(--panel); }
+.unity-scroller--vertical .unity-base-slider__dragger { left: 1px; width: 6px; border-radius: 3px; background-color: var(--line); }
+.unity-collection-view__item:hover { background-color: var(--field); }
+.unity-collection-view__item--selected, .unity-collection-view__item--selected:hover { background-color: #5a3515; }
+.unity-base-dropdown__container-inner { background-color: var(--field); border-color: var(--line); }
+.unity-base-dropdown__item { color: var(--text); }
+.unity-base-dropdown__item:hover { background-color: #5a3515; }
+.unity-base-dropdown__label { color: var(--text); }

@@ -5,6 +5,7 @@ using NJFLab.Simulator;
 
 const string Help = """
     run <scene> [--dial value ...]      calculates a scene once, and saves the frames if it moves
+        --out folder  puts the frames there, and what it says in run.txt. The app uses this
     ladder <scene> [--dial value ...]   calculates it finer and finer, and makes a page of that
         --rungs 3     how many resolutions, each half the size of the one before. The dials you give are the coarsest
         --keep        if it's good, keep these numbers in Baselines to compare the next ladder with
@@ -19,6 +20,7 @@ const string Help = """
         --seed 1
     dials                               lists all dials
     scenes                              lists all scenes
+    describe                            scenes and dials as JSON, for the app
     """;
 
 try
@@ -31,6 +33,14 @@ try
         "detail" => AddDetail(args),
         "dials" => Print(Dials.All.Select(d => $"{d.Name,-16} {Dials.Text(d.Default) + " " + d.Unit,-10} {d.What}")),
         "scenes" => Print(Scenes.All.Select(s => $"{s.Name,-10} {s.What}. Uses {string.Join(", ", s.Uses)}")),
+        "describe" => Print([JsonSerializer.Serialize(new
+        {
+            scenes = Scenes.All.Select(s => new
+            {
+                name = s.Name, what = s.What,
+                dials = Dials.All.Where(d => s.Uses.Contains(d.Name)).Select(d => new { name = d.Name, unit = d.Unit, value = s.Standard[d.Name], what = d.What }),
+            }),
+        })]),
         _ => Print([Help]),
     };
 }
@@ -48,16 +58,30 @@ static int Print(IEnumerable<string> lines)
 
 static int Run(string[] args)
 {
+    int at = Array.IndexOf(args, "--out");
+    string? to = at > 0 && at + 1 < args.Length ? Path.GetFullPath(args[at + 1]) : null;
+    if (to != null)
+    {
+        args = [.. args[..at], .. args[(at + 2)..]];
+        Directory.CreateDirectory(to);
+        var said = new StreamWriter(Path.Combine(to, "run.txt")) { AutoFlush = true };
+        Console.SetOut(said);
+        Console.SetError(said);
+        Console.WriteLine(string.Join(' ', args));
+    }
     var (scene, dials, _, _) = Read(args, ladder: false);
     var clock = System.Diagnostics.Stopwatch.StartNew();
-    string frames = Path.Combine(Root(), "Runs", scene.Name, "run-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Environment.ProcessId);
+    string frames = to ?? Path.Combine(Root(), "Runs", scene.Name, "run-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Environment.ProcessId);
     int saved = 0;
     bool solid = false, fire = false;
     var result = scene.Run(dials, frame =>
     {
         Directory.CreateDirectory(frames);
         (solid, fire) = (solid || frame.Tets.Length > 0, fire || frame.Fire != null);
-        frame.Save(Path.Combine(frames, $"{saved++:00000}.njf"));
+        // Somebody may be watching, so a frame only gets its name once all of it is there
+        string file = Path.Combine(frames, $"{saved++:00000}.njf");
+        frame.Save(file + ".part");
+        File.Move(file + ".part", file, overwrite: true);
     });
     foreach (var n in result.Numbers)
         Console.WriteLine($"{n.Name}: {Dials.Text(n.Value)} {n.Unit}{(n.Exact is { } exact ? $" (exact: {Dials.Text(exact)})" : "")}");

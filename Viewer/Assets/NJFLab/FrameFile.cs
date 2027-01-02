@@ -20,7 +20,7 @@ namespace NJFLab.Viewer
 
         public static FrameFile Load(string file)
         {
-            using var from = new BinaryReader(new MemoryStream(File.ReadAllBytes(file)));
+            using var from = new BinaryReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20));
             string kind = new string(from.ReadChars(4));
             if (kind != "NJF1" && kind != "NJF2" && kind != "NJF3") throw new InvalidDataException($"{file} isn't a frame of NJFLab");
             var f = new FrameFile { Time = from.ReadDouble(), Points = new Vector3[from.ReadInt32()], Tets = new int[from.ReadInt32() * 4] };

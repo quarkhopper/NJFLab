@@ -140,12 +140,43 @@ From this folder. Ladder pages go in `Runs/` (not in git), the kept numbers in `
 | `dotnet run --project Runner -c Release -- run beam --solidSize 0.05` | One run, that saves its frames in `Runs/`, with a `film.html` to watch them in 3D. Any dial can be set like that |
 | `dotnet run --project Runner -c Release -- film Runs/wall/run-...` | Makes the film again from saved frames |
 | `dotnet run --project Runner -c Release -- run fireball --airCell 0.25 --fuelBits 16000` | A whole fireball. With `--slice 1` it's a quarter between two mirrors, for the ladder |
-| Unity: menu `NJFLab` > `Play the frames of a run` | Plays a fire. `FilmMaker.cs` says how to make pictures from the command line |
+| `Viewer/Build/NJFLab.exe` | [The app](#the-app). `FilmMaker.cs` says how to make films without it, from the command line |
 | `dotnet run --project Runner -c Release -- run room --fuel 1000 --fingers 0.3 --airCell 0.4 --backscatter 4` | A fire in a closed building with ten windows, that can't break |
 | `dotnet run --project Runner -c Release -- detail Runs/fireball/run-...` | The second pass: adds small billows to a fire |
 | `dotnet run --project Runner -c Release -- dials` | Lists the dials. `scenes` lists the scenes |
 
 - **One seed is one roll of the dice.** Use the same seed on both sides to see what a change does. But before calling something an effect or a bias, like one side that burns longer, repeat it with about five seeds. In Dan's earlier project a seed that never changed looked like biases that didn't exist.
+
+## The app
+`Viewer/Build/NJFLab.exe` (not in git). Build it with Unity: `-batchmode -quit -projectPath Viewer -executeMethod NJFLab.Viewer.AppMaker.All`. It opens saved explosions, plays them, changes their look and camera, starts the simulator and shows its frames while they come in, and makes films.
+
+**Work on the explosion with the app open**, so Dan can watch. What a change needs:
+
+| Changed | To see it |
+|---|---|
+| The simulator | `dotnet build`, and start a run. Each run gets a copy of the newest one (`Simulation.cs`). For new scenes or dials also `POST refresh` |
+| Shaders, compute shaders, materials, `App.uxml`, `App.uss` | `-executeMethod NJFLab.Viewer.AppMaker.Look`, and `POST refresh`. About 10 s |
+| The C# of the app | `POST quit`, `AppMaker.All`, and start it again. It comes back with the same explosion and frame, and a run goes on in the meantime |
+
+**The API** (`Api.cs`) is on `http://127.0.0.1:17017`, only for this PC, and web pages are refused. Bodies are JSON, and only what's in them changes. Every POST answers with the whole state.
+
+| | |
+|---|---|
+| `GET state`, `scenes`, `runs` | What's open and what went wrong, the scenes with their dials, and the saved explosions |
+| `GET picture`, `view` | The window as a PNG, and only the explosion. `view` needs `ready` to be true in the state |
+| `POST open` | `{"run":"room/run-..."}` |
+| `POST play` | `{"playing":0,"frame":20,"speed":0.5}` |
+| `POST look`, `view` | The fields of `Look` and `View` in `Stage.cs`, like `{"breading":1,"white":1500}`. Each explosion remembers its own, in `app.json` in its folder |
+| `POST dials`, `run` | `{"scene":"fireball","dials":[{"name":"airCell","value":0.3}]}`. `dials` only turns them, and `run` starts it too |
+| `POST stop`, `film`, `refresh`, `quit` | `film` takes `width` and `height`, and puts an mp4 with the frames |
+
+- What a button does and what the API does is the same function in `App.cs`. The window itself is `AppScreen.cs`.
+- `Stage.cs` is the camera, sky, ground and lights. `FilmMaker` uses the same one, so the app and the command line make the same pictures.
+- Each frame is drawn once and kept, until the look, the camera or the size of the window changes. So the first time it plays slowly, and after that at its real speed.
+- Breading needs all frames in order. After a jump it has to catch up first, and says so at the bottom.
+- Solid things without a fire get daylight (`sun`). For fires the sun is off, so the look that Dan approved is the same.
+- `POST click` with `x` and `y` clicks in the window without the real mouse, `toX` and `toY` drag, and `scroll` scrolls. In pixels of `GET picture`, to test the buttons.
+- `Mp4.cs` writes films with what's in Windows, without the Unity editor.
 
 ## Tests with a known answer
 Before anything gets blown up:
@@ -175,7 +206,7 @@ Don't start a step before the one before it holds on the ladder.
 ### After the prototype
 Dan's plans for when the steps above work and are dialed in, in this order:
 - Check in the Claude skills that are crucial to the design
-- The app with its UI, and an API in it. **This is what comes next** (Dan, 2027-01-01). After that the work on the explosion goes on inside it: the app stays open while Claude changes things, and Claude calls the API to load a scene, turn dials and refresh the viewport. So a change to the simulator or the look has to show up without starting the app again, wherever that's possible. Claude uses that to load scenes, turn dials and start films while Dan watches, and the UI refreshes while new things are being built. It only listens on this PC.
+- The app with its UI, and an API in it. **Built**, see [The app](#the-app). From now on the work on the explosion goes on inside it (Dan, 2027-01-01): the app stays open while Claude changes things, and Claude calls the API to load a scene, turn dials and refresh the viewport. Still missing in it: ladders, the second pass, and comparing two looks next to each other
 - Air at rest that can be set: its temperature and pressure, and so its density. They can change gradually, like with height, and there can be zones, like a cold cellar or a room under pressure. Two things to solve: air that gets thinner with height has to carry itself and stay at rest (test that first), and a zone with another pressure needs walls around it. `Gas.Still` is that air now, the same everywhere. Lift, the edges of the scene and covered cells count on it. The temperature and the glow in `Fire.cs` have their own fixed 288.15 K
   - In the full version the air settles by itself before the bomb goes off. Constant sources (heat, cold, pressure, wind, a fan) keep pumping at the edges and at surfaces, and go on during the explosion. What's set by hand is then only where it starts from
   - It's settled when the averages don't change anymore. Warm air keeps swirling, so it never stands completely still. Say in the output how far it got
@@ -183,7 +214,7 @@ Dan's plans for when the steps above work and are dialed in, in this order:
   - It needs what isn't there yet: edges that hold a temperature, pressure or flow, heat that goes between air and walls, and small eddies everywhere instead of only near the fire
   - Settling takes minutes and not seconds. With a step that follows the speed of sound that's millions of steps, so it needs the first one of the [optimizations](#optimizations)
 - Real time: the optimizations, each with its own switch and strength. See [Optimizations](#optimizations)
-- Export videos. `FilmMaker` already makes a `film.mp4` with what Unity has built in, so ffmpeg is only needed for other formats. That part only works in the Unity editor, and not yet in a finished app
+- Export videos. Both the app and `FilmMaker` make an mp4 with what's in Windows, so ffmpeg is only needed for other formats
 - For fun: import parts of VRChat avatars as models in a scene, and put textures on objects
 
 ## Sources

@@ -1,0 +1,104 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using UnityEngine;
+
+namespace NJFLab.Viewer
+{
+    [Serializable] public sealed class DialInfo { public string name, unit, what; public double value; }
+    [Serializable] public sealed class SceneInfo { public string name, what; public DialInfo[] dials; }
+    [Serializable] public sealed class SceneList { public SceneInfo[] scenes = Array.Empty<SceneInfo>(); }
+    /// <summary>A dial that somebody turned.</summary>
+    [Serializable] public sealed class Turned { public string scene, name; public double value; }
+
+    /// <summary>
+    /// Starts the simulator. It's a program of its own, so it can be changed while the app is open: each run gets a copy
+    /// of it, and the next run has the newest one.
+    /// </summary>
+    public sealed class Simulation
+    {
+        const string Program = "NJFLab.Runner";
+        readonly string root;
+        Process process;
+
+        /// <summary>Where its frames go. Empty if nothing was started yet.</summary>
+        public string Folder { get; private set; } = "";
+        public int Expected { get; private set; }
+        public int Id => Running ? process.Id : 0;
+        public bool Running => process != null && !process.HasExited;
+        /// <summary>What it says about its results, or what went wrong.</summary>
+        public string Says => Folder != "" && File.Exists(Path.Combine(Folder, "run.txt")) ? ReadShared(Path.Combine(Folder, "run.txt")) : "";
+
+        public Simulation(string root) => this.root = root;
+
+        string Built => Path.Combine(root, "Runner", "bin", "Release", "net10.0");
+        string Copies => Path.Combine(root, "Runs", ".simulator");
+
+        static string ReadShared(string file)
+        {
+            using var from = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+            return from.ReadToEnd();
+        }
+
+        static Process Launch(string folder, string arguments, bool listen) => Process.Start(new ProcessStartInfo(Path.Combine(folder, Program + ".exe"), arguments)
+        {
+            // A run goes through Windows, or it inherits the port of the app, and then the app can't be started again until it's done
+            UseShellExecute = !listen, WindowStyle = ProcessWindowStyle.Hidden, CreateNoWindow = true, RedirectStandardOutput = listen, WorkingDirectory = folder,
+        });
+
+        /// <summary>Takes a copy, so building a new simulator never has to wait for a run.</summary>
+        string Copy()
+        {
+            if (!File.Exists(Path.Combine(Built, Program + ".exe"))) throw new InvalidOperationException("The simulator isn't built yet: dotnet build NJFLab.slnx -c Release");
+            Directory.CreateDirectory(Copies);
+            foreach (string old in Directory.GetDirectories(Copies))
+                try { Directory.Delete(old, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // still running
+            string to = Path.Combine(Copies, Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(to);
+            foreach (string file in Directory.GetFiles(Built)) File.Copy(file, Path.Combine(to, Path.GetFileName(file)));
+            return to;
+        }
+
+        /// <summary>Asks the simulator which scenes and dials it has.</summary>
+        public Task<SceneList> Describe()
+        {
+            string copy = Copy();
+            return Task.Run(() =>
+            {
+                using var asked = Launch(copy, "describe", true);
+                string said = asked.StandardOutput.ReadToEnd();
+                asked.WaitForExit();
+                return JsonUtility.FromJson<SceneList>(said);
+            });
+        }
+
+        public void Start(SceneInfo scene, IEnumerable<Turned> turned)
+        {
+            if (Running) throw new InvalidOperationException("An explosion is still being calculated. Stop it first");
+            var mine = turned.Where(t => t.scene == scene.name && scene.dials.Any(d => d.name == t.name)).ToArray();
+            double Of(string name) => mine.LastOrDefault(t => t.name == name)?.value ?? scene.dials.FirstOrDefault(d => d.name == name)?.value ?? 0;
+            Folder = Path.Combine(root, "Runs", scene.name, "run-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-app");
+            Expected = (int)Math.Round(Of("duration") * Of("framesPerSecond")) + 1;
+            string dials = string.Concat(mine.Select(t => $" --{t.name} {t.value.ToString("R", CultureInfo.InvariantCulture)}"));
+            process = Launch(Copy(), $"run {scene.name}{dials} --out \"{Folder}\"", false);
+        }
+
+        /// <summary>After the app was started again: goes on watching what it had started before.</summary>
+        public void Watch(string folder, int id, int expected)
+        {
+            (Folder, Expected) = (folder, expected);
+            try
+            {
+                var found = Process.GetProcessById(id);
+                if (found.ProcessName == Program) process = found;
+            }
+            catch (ArgumentException) { } // it's done
+        }
+
+        public void Stop() { if (Running) process.Kill(); }
+    }
+}

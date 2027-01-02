@@ -212,6 +212,13 @@ namespace NJFLab.Viewer
             what = null;
         }
 
+        /// <summary>The next frame is the first one again.</summary>
+        public void Reset()
+        {
+            Drop(ref a); Drop(ref b); Drop(ref off);
+            age = 0;
+        }
+
         public void Dispose()
         {
             Drop(ref a); Drop(ref b); Drop(ref off); Drop(ref drawn);

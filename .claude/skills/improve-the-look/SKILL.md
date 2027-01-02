@@ -64,3 +64,6 @@ Dan about the whole fireball with cells of 17 cm: it looks like a believable sma
 
 ## Example: why the fire had no folds
 The films with cells of 25 cm had a few large lobes and a smooth edge. The ladder of a quarter `fireball` showed the cause without a new run: at 67 and 33 cm it's a smooth blob, and at 17 cm the edge rolls up. So it was the size of the cells. The finest one took almost half an hour next to another run, and a whole fireball would be 4 times that, so the fine cells should only be in and around the fire.
+
+## With the app open
+Dan watches in the app (see 'The app' in CLAUDE.md). Keep it running: change the simulator or a shader, refresh, and call the API to open the run and set the look and the camera. Look at it yourself first with `GET view`. Only restart the app when its own C# changed.
