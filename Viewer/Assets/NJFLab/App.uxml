@@ -15,7 +15,6 @@
             <ui:Button name="preview" text="Preview" />
             <ui:Button name="simulate" text="Simulate" />
             <ui:VisualElement class="space" />
-            <ui:Label name="progress" />
             <ui:VisualElement name="filmsettings" class="bar">
                 <ui:Label text="Film length (s)" />
                 <ui:FloatField name="seconds" is-delayed="true" />
@@ -72,6 +71,13 @@
                 </ui:ScrollView>
             </ui:VisualElement>
         </ui:VisualElement>
-        <ui:VisualElement name="bottom"><ui:Label name="help" /></ui:VisualElement>
+        <ui:VisualElement name="bottom">
+            <ui:Label name="help" />
+            <ui:VisualElement name="bar">
+                <ui:VisualElement name="filled" picking-mode="Ignore" />
+                <ui:Label name="progress" picking-mode="Ignore" />
+                <ui:Label name="timeleft" picking-mode="Ignore" />
+            </ui:VisualElement>
+        </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

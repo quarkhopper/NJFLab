@@ -46,6 +46,8 @@ namespace NJFLab.Viewer
             Get<VisualElement>("view").Insert(0, view);
             Get<VisualElement>("view").Insert(1, schematic);
             (help, progress, time, title, empty, cost, noThings) = (Get<Label>("help"), Get<Label>("progress"), Get<Label>("time"), Get<Label>("title"), Get<Label>("empty"), Get<Label>("cost"), Get<Label>("nothings"));
+            (bar, filled, left) = (Get<VisualElement>("bar"), Get<VisualElement>("filled"), Get<Label>("timeleft"));
+            Explain(bar, "How far it is. The time left is a guess from how fast the last frames came in. Early on it's usually too high, because the first moments of an explosion take the longest");
             empty.pickingMode = PickingMode.Ignore;
             (play, simulate, render, fit) = (Get<Button>("play"), Get<Button>("simulate"), Get<Button>("render"), Get<Button>("fit"));
             (tabs, adds) = (new[] { Get<Button>("tab0"), Get<Button>("tab1"), Get<Button>("tab2") }, new[] { Get<Button>("addbomb"), Get<Button>("addbox") });
@@ -570,16 +572,18 @@ namespace NJFLab.Viewer
             simulate.text = busy ? "Stop" : "Simulate";
             simulate.SetEnabled(busy || project != null);
             render.SetEnabled(!busy && (project != null || app.Frames > 1));
-            if (app.Filming) progress.text = $"Rendering frame {app.filming.Done} of {app.filming.All}";
-            else if (!app.simulation.Running) progress.text = tab == 0 && app.Previewing ? "Updating the preview" : "";
-            else if (Mathf.FloorToInt(Time.unscaledTime) != second)
+            if (Time.unscaledTime - counted > 0.5f)
             {
-                second = Mathf.FloorToInt(Time.unscaledTime);
-                var calculating = app.simulation;
-                int done = System.IO.Directory.Exists(calculating.Folder) ? System.IO.Directory.GetFiles(calculating.Folder, "*.njf").Length : 0;
-                progress.text = calculating.Expected > 1 ? $"Simulating frame {done} of {calculating.Expected}" : "Simulating";
+                counted = Time.unscaledTime;
+                var work = app.Doing();
+                bar.style.visibility = work == null ? Visibility.Hidden : Visibility.Visible;
+                if (work != null)
+                {
+                    filled.style.width = Length.Percent(100f * work.done / Mathf.Max(work.all, 1));
+                    progress.text = work.what + (work.all > 1 ? $"   {work.done} of {work.all} frames" : "");
+                    left.text = app.Previewing && !app.Busy ? "" : Left(work.left);
+                }
             }
-
             // Playing
             play.SetEnabled(app.ShownFrames > 1);
             frames.SetEnabled(app.ShownFrames > 1);
@@ -591,7 +595,20 @@ namespace NJFLab.Viewer
             time.text = string.Format(CultureInfo.InvariantCulture, "{0:0.00} of {1:0.00} s{2}", app.ShownTime, app.ShownLength, waits);
             if (help.text == "" || help.text == lastStatus) help.text = lastStatus = app.status != "" ? app.status : "Point at anything to see what it does";
         }
-        int second = -1, listed;
+        /// <summary>In words, and not more exact than it is.</summary>
+        static string Left(double seconds)
+        {
+            if (seconds < 0) return "Estimating the time left";
+            if (seconds < 8) return "A few seconds left";
+            if (seconds < 55) return $"About {Math.Ceiling(seconds / 10) * 10:0} s left";
+            double minutes = Math.Max(1, Math.Round(seconds / 60));
+            return minutes < 60 ? $"About {minutes:0} min left" : $"About {Math.Floor(minutes / 60):0} h {minutes % 60:0} min left";
+        }
+
+        readonly VisualElement bar, filled;
+        readonly Label left;
+        float counted = -1;
+        int listed;
         string lastStatus = "";
 
         public void Dispose() => Object.DestroyImmediate(made);

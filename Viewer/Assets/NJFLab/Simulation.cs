@@ -38,7 +38,8 @@ namespace NJFLab.Viewer
         string Built => Path.Combine(root, "Runner", "bin", "Release", "net10.0");
         string Copies => Path.Combine(root, "Runs", ".simulator");
 
-        static string ReadShared(string file)
+        /// <summary>Reads a file that the simulator may still be writing.</summary>
+        public static string ReadShared(string file)
         {
             using var from = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
             return from.ReadToEnd();

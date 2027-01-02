@@ -23,6 +23,10 @@ namespace NJFLab.Viewer
             /// <summary>Which tab is open: 0 is the scene, 1 the explosion and 2 the film.</summary>
             public int tab = 1, overlays;
             public bool preview = true;
+            /// <summary>How long the last film took to render, in seconds for each million pixels.</summary>
+            public float drawing = 0.25f;
+            /// <summary>What comes after the calculation, also if the app was closed in the meantime.</summary>
+            public bool filmNext, watching, twoSteps;
             public int frame, process, expected;
             public bool playing = true, sized;
             public float speed = 1;
@@ -35,7 +39,7 @@ namespace NJFLab.Viewer
         [Serializable]
         sealed class Told
         {
-            public State state; public Look look; public View view; public Project project; public string film;
+            public State state; public Look look; public View view; public Project project; public Work work; public string film;
             public int frames, drawn, done; public double time; public bool calculating, ready; public string status, wrong, says;
         }
 
@@ -117,7 +121,7 @@ namespace NJFLab.Viewer
             standing = "";
             string was = state.run;
             int frame = state.frame, tab = state.tab;
-            if (state.project != "" && File.Exists(FileOf(Home))) { string name = state.project; project = null; OpenProject(name, false); Seek(frame); ShowTab(tab); }
+            if (state.project != "" && File.Exists(FileOf(Home))) { string name = state.project; bool next = filmNext; project = null; OpenProject(name, false); filmNext = next; Seek(frame); ShowTab(tab); }
             else if (was != "" && Directory.Exists(OpenFolder) && Directory.EnumerateFiles(OpenFolder, "*.njf").Any()) { Open(was); Seek(frame); }
             else screen.ShowStart(true);
         }
@@ -218,10 +222,39 @@ namespace NJFLab.Viewer
         static bool Finished(string folder)
         {
             string said = Path.Combine(folder, "run.txt");
-            return File.Exists(said) && File.ReadAllText(said).Contains("\nTook ");
+            return File.Exists(said) && Simulation.ReadShared(said).Contains("\nTook ");
         }
 
-        bool filmNext, watching;
+        /// <summary>What it's busy with. Left is in seconds, and below 0 as long as it can't tell.</summary>
+        [Serializable] public sealed class Work { public string what; public int done, all; public double left = -1; }
+        bool twoSteps { get => state.twoSteps; set => state.twoSteps = value; } // it calculates first, and then renders the film
+        float began; // when rendering did
+        public Work Doing()
+        {
+            float pixels = project == null ? 2 : project.Size.Wide * project.Size.High / 1e6f;
+            if (film != null)
+            {
+                var (done, all) = filming;
+                float each = done < 5 ? -1 : (UnityEngine.Time.unscaledTime - began) / done;
+                return new Work { what = twoSteps ? "Step 2 of 2: rendering the film" : "Rendering the film", done = done, all = all, left = each < 0 ? -1 : each * (all - done) };
+            }
+            var at = simulation.Running ? simulation : previewing ? previewer : null;
+            if (at == null || !Directory.Exists(at.Folder)) return null;
+            var files = Directory.GetFiles(at.Folder, "*.njf");
+            var work = new Work { what = at == previewer ? "Updating the preview" : filmNext && twoSteps ? "Step 1 of 2: simulating" : "Simulating", done = files.Length, all = Math.Max(at.Expected, files.Length) };
+            // The first moments of an explosion take far longer than the rest, so only the newest frames count
+            int last = Math.Min(8, files.Length - 1);
+            if (at == previewer || files.Length < 4 || files.Length < work.all / 20) return work;
+            Array.Sort(files, StringComparer.Ordinal);
+            DateTime newest = File.GetLastWriteTimeUtc(files[^1]);
+            double one = (newest - File.GetLastWriteTimeUtc(files[^(last + 1)])).TotalSeconds / last;
+            work.left = Math.Max(0, one * (work.all - files.Length) - Math.Min(one, (DateTime.UtcNow - newest).TotalSeconds));
+            if (filmNext && twoSteps) work.left += work.all * pixels * state.drawing;
+            return work;
+        }
+
+        bool filmNext { get => state.filmNext; set => state.filmNext = value; }
+        bool watching { get => state.watching; set => state.watching = value; }
         /// <summary>Calculates the scene of the project. The frames show up while it does.</summary>
         public void Simulate()
         {
@@ -239,8 +272,9 @@ namespace NJFLab.Viewer
         /// <summary>Makes the whole film. It only calculates when something changed in the scene since the last time.</summary>
         public void RenderFilm()
         {
-            if (project == null) { Film(); return; }
-            if (!UpToDate) Simulate();
+            if (project == null) { twoSteps = false; Film(); return; }
+            twoSteps = !UpToDate;
+            if (twoSteps) Simulate();
             filmNext = true;
         }
         /// <summary>Stops the calculation and the film.</summary>
@@ -717,6 +751,7 @@ namespace NJFLab.Viewer
             page = new Texture2D(of.x, of.y, TextureFormat.BGRA32, false);
             video = new Mp4(file, of.x, of.y, FilmRate(speed), Math.Clamp(24.0 * of.x * of.y / (1920 * 1080), 12, 80));
             filming = (0, Frames);
+            began = UnityEngine.Time.unscaledTime;
             for (int n = 0, all = Frames; n < all; n++)
             {
                 FrameFile frame;
@@ -736,6 +771,7 @@ namespace NJFLab.Viewer
             StopFilm(true);
             filmFile = file;
             if (project != null) (project.film, unsaved) = (Path.GetRelativePath(RunsFolder, file).Replace('\\', '/'), true);
+            state.drawing = (UnityEngine.Time.unscaledTime - began) / Frames / (of.x * of.y / 1e6f);
             status = exported = "The film is done. Export it with File > Export mp4";
             state.playing = true;
             ShowTab(2);
@@ -814,7 +850,7 @@ namespace NJFLab.Viewer
                 }
                 request.Answer(JsonUtility.ToJson(new Told
                 {
-                    state = state, look = look, view = view, project = project, film = filmFile, frames = Frames, drawn = Drawn, time = Time, calculating = simulation.Running, ready = fresh,
+                    state = state, look = look, view = view, project = project, work = Doing(), film = filmFile, frames = Frames, drawn = Drawn, time = Time, calculating = simulation.Running, ready = fresh,
                     done = simulation.Folder != "" && Directory.Exists(simulation.Folder) ? Directory.GetFiles(simulation.Folder, "*.njf").Length : 0, status = status, wrong = wrong, says = simulation.Says,
                 }, true));
             }

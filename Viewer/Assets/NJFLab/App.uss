@@ -8,7 +8,10 @@
 #tools Button { margin-right: 4px; }
 .gap { width: 16px; }
 .space { flex-grow: 1; }
-#progress { color: var(--fire); margin-right: 14px; }
+#bar { width: 460px; flex-shrink: 0; height: 17px; margin: 0 0 0 16px; flex-direction: row; align-items: center; overflow: hidden; background-color: #121316; border-width: 1px; border-color: var(--line); border-radius: 3px; }
+#filled { position: absolute; left: 0; top: 0; bottom: 0; background-color: #8a4a16; }
+#progress { flex-grow: 1; margin: 0; padding: 0 8px; }
+#timeleft { margin: 0; padding: 0 8px; }
 #filmsettings { margin-right: 6px; }
 #seconds { width: 44px; margin: 0 6px 0 0; }
 #filmspeed { width: 120px; margin-right: 6px; }

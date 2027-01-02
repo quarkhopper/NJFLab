@@ -7,6 +7,7 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs 
 - With **Preview** on, the Scene tab shows a quick version of the explosion behind the lines, at the moment you choose at the bottom. It follows every change after a few seconds. It shows the shape, the dust and the fog, but not the fine folds.
 - Press **Simulate** to see the real explosion. The frames show up while they're calculated.
 - Choose the length, the speed and the size of the film at the top right, and press **Render film**. It only calculates again if something in the scene has changed.
+- The bar at the bottom right shows how far it is, and about how long it still takes. That gets more exact along the way.
 - The finished film plays in the **Film** tab. Now **File > Export mp4** saves it where you want it.
 
 # Place things
