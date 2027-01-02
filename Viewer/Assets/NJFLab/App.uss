@@ -54,6 +54,7 @@
 #newname { flex-grow: 1; margin: 0 6px 0 0; }
 #closestart { margin-top: 8px; }
 #closeguide { align-self: flex-start; margin: 0 0 4px 0; }
+#works Image { width: 100%; max-width: 1000px; margin: 0 0 8px 0; flex-shrink: 0; }
 
 .row { flex-direction: row; align-items: center; height: 20px; flex-shrink: 0; }
 .row > Label { width: 112px; flex-shrink: 0; padding: 0; color: var(--text); }

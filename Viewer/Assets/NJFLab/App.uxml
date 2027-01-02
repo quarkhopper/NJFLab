@@ -60,6 +60,7 @@
                     <ui:DropdownField name="speed" />
                 </ui:VisualElement>
                 <ui:ScrollView name="guide" class="over" />
+                <ui:ScrollView name="works" class="over" />
                 <ui:VisualElement name="details" class="over">
                     <ui:Label text="Project details" class="title" />
                     <ui:VisualElement class="row">

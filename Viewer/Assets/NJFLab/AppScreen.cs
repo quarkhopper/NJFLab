@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -13,7 +14,7 @@ namespace NJFLab.Viewer
     {
         readonly App app;
         readonly GameObject made;
-        readonly VisualElement all, inspector, guide, start, details, filmSettings;
+        readonly VisualElement all, inspector, guide, works, start, details, filmSettings;
         readonly PanelSettings panel;
         readonly Image view;
         readonly Schematic schematic = new();
@@ -57,6 +58,7 @@ namespace NJFLab.Viewer
             legend.text = $"<color=#{Hex(Forces.Calm)}>Gray</color> to <color=#{Hex(Forces.Strained)}>yellow</color> to <color=#{Hex(Forces.Cracks)}>red</color>: how hard a wall is pulled. Red is cracking\n<color=#{Hex(Forces.Loose)}>Blue-gray</color>: loose\n<color=#{Hex(Forces.Push)}>Orange</color>: how hard the air pushes on it\n<color=#{Hex(Forces.Wind)}>Light blue</color>: wind";
             (tabs, adds) = (new[] { Get<Button>("tab0"), Get<Button>("tab1"), Get<Button>("tab2"), Get<Button>("tab3") }, new[] { Get<Button>("addbomb"), Get<Button>("addbox"), Get<Button>("addlight") });
             (frames, speed, dials, things, runs, projects) = (Get<SliderInt>("frames"), Get<DropdownField>("speed"), Get<ScrollView>("dials"), Get<ListView>("things"), Get<ListView>("runs"), Get<ListView>("projects"));
+            works = Get<VisualElement>("works");
             (inspector, guide, start, details, filmSettings) = (Get<VisualElement>("inspector"), Get<VisualElement>("guide"), Get<VisualElement>("start"), Get<VisualElement>("details"), Get<VisualElement>("filmsettings"));
 
             // While a film is rendered only Stop, Help, the progress and a few things under File work
@@ -418,7 +420,11 @@ namespace NJFLab.Viewer
                 Item(m, "Layer: fog", true, () => { app.look.fog = !app.look.fog; app.LookChanged(); }, app.look.fog);
                 Item(m, "Layer: boxes and walls", true, () => { app.look.solids = !app.look.solids; app.LookChanged(); }, app.look.solids);
             });
-            Menu("helps", "How everything works", m => Item(m, "Guide\tF1", true, () => Over(guide)));
+            Menu("helps", "How everything works", m =>
+            {
+                Item(m, "Guide\tF1", true, () => Over(guide));
+                Item(m, "How it makes an explosion", true, () => { Works(); ((ScrollView)works).scrollOffset = Vector2.zero; Over(works); });
+            });
         }
 
         /// <summary>Opens a menu, with what comes after a tab at the right, like the keys.</summary>
@@ -443,6 +449,7 @@ namespace NJFLab.Viewer
         {
             bool was = page != null && page.ClassListContains("open");
             guide.RemoveFromClassList("open");
+            works.RemoveFromClassList("open");
             start.RemoveFromClassList("open");
             details.RemoveFromClassList("open");
             if (page != null && !was) page.AddToClassList("open");
@@ -476,6 +483,26 @@ namespace NJFLab.Viewer
             menu.AddItem("Duplicate", false, () => app.Try(() => app.Duplicate(t)));
             menu.AddItem("Delete", false, () => app.Try(() => app.Delete(t)));
             Drop(menu, new Rect(at, Vector2.zero), view);
+        }
+
+        /// <summary>The document about how it all works, as pictures of its pages. They only load when somebody opens it.</summary>
+        void Works()
+        {
+            if (works.childCount > 0) return;
+            string folder = Path.Combine(Application.streamingAssetsPath, "How it works");
+            var buttons = new VisualElement();
+            buttons.AddToClassList("row");
+            buttons.Add(new Button(() => Over(null)) { text = "Close (Esc)" });
+            buttons.Add(new Button(() => Application.OpenURL(new Uri(Directory.GetFiles(folder, "*.pdf")[0]).AbsoluteUri)) { text = "Open as PDF" });
+            works.Add(buttons);
+            foreach (string page in Directory.GetFiles(folder, "*.jpg").OrderBy(f => f))
+            {
+                var picture = new Texture2D(2, 2);
+                picture.LoadImage(File.ReadAllBytes(page), true);
+                var image = new Image { image = picture, scaleMode = ScaleMode.ScaleToFit };
+                image.style.aspectRatio = new Ratio((float)picture.width / picture.height);
+                works.Add(image);
+            }
         }
 
         void Guide(string text)

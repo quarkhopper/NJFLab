@@ -212,6 +212,7 @@ From this folder. Ladder pages go in `Runs/` (not in git), the kept numbers in `
 
 - What a button does and what the API does is the same function in `App.cs`. The window itself is `AppScreen.cs`.
 - `Stage.cs` is the camera, sky, ground and lights. `FilmMaker` uses the same one, so the app and the command line make the same pictures.
+- **How it works** is a document of 14 pages (made in Claude Docs, without an author), for people who ask. It's in `Viewer/Assets/StreamingAssets/How it works`, as a PDF and as pictures of its pages, and the Help menu shows it. When the document changes, replace both.
 - `Guide.md` explains the app, and the app shows it with F1. Keep it up to date when a button or dial changes. Everything in the window needs a line of help too (`Explain` in `AppScreen.cs`).
 - Each frame is drawn once and kept, until the look, the camera or the size of the window changes. So the first time it plays slowly, and after that at its real speed.
 - Breading needs all frames in order. After a jump it has to catch up first, and says so at the bottom.
