@@ -221,9 +221,10 @@ public sealed partial class Air
     public bool Blocked(Vec3 at) => fine != null ? fine.Blocked(at) : Walls != null && CellAt(at) is >= 0 and var i && i < count && Walls.Covered[i];
 
     /// <summary>The cells in a wall as tetrahedra, to draw them: as few blocks as fit, and five in each.</summary>
-    public (float[] Points, int[] Tets) Blocks(Vec3 zero)
+    /// <param name="only">If it's given, only these cells.</param>
+    public (float[] Points, int[] Tets) Blocks(Vec3 zero, bool[]? only = null)
     {
-        if (fine != null) return fine.Blocks(zero);
+        if (fine != null) return fine.Blocks(zero, only);
         var points = new List<float>();
         var tets = new List<int>();
         var done = new bool[count];
@@ -241,7 +242,7 @@ public sealed partial class Air
             foreach (int n in new[] { 0, 1, 2, 4, 3, 1, 2, 7, 5, 1, 4, 7, 6, 2, 4, 7, 1, 2, 4, 7 }) tets.Add(first + n);
         }
         return ([.. points], [.. tets]);
-        bool Free(int x, int y, int z) => Covered(Index(x, y, z)) && !done[Index(x, y, z)];
+        bool Free(int x, int y, int z) => Covered(Index(x, y, z)) && !done[Index(x, y, z)] && only?[Index(x, y, z)] != false;
     }
 
     bool Covered(int i) => Walls != null && Walls.Covered[i];

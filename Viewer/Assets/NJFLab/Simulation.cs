@@ -49,7 +49,7 @@ namespace NJFLab.Viewer
         static Process Launch(string folder, string arguments, bool listen) => Process.Start(new ProcessStartInfo(Path.Combine(folder, Program + ".exe"), arguments)
         {
             // A run goes through Windows, or it inherits the port of the app, and then the app can't be started again until it's done
-            UseShellExecute = !listen, WindowStyle = ProcessWindowStyle.Hidden, CreateNoWindow = true, RedirectStandardOutput = listen, WorkingDirectory = folder,
+            UseShellExecute = !listen, WindowStyle = ProcessWindowStyle.Hidden, CreateNoWindow = true, RedirectStandardOutput = listen, RedirectStandardError = listen, WorkingDirectory = folder,
         });
 
         /// <summary>Takes a copy, so building a new simulator never has to wait for a run.</summary>
@@ -58,7 +58,8 @@ namespace NJFLab.Viewer
             if (!File.Exists(Path.Combine(built, Program + ".exe"))) throw new InvalidOperationException(installed ? "The simulator is missing. Install Porkshop again" : "The simulator isn't built yet: dotnet build NJFLab.slnx -c Release");
             if (installed) return built;
             Directory.CreateDirectory(Copies);
-            foreach (string old in Directory.GetDirectories(Copies))
+            // Not a new one, because something may be about to start from it
+            foreach (string old in Directory.GetDirectories(Copies).Where(f => DateTime.UtcNow - Directory.GetCreationTimeUtc(f) > TimeSpan.FromMinutes(2)))
                 try { Directory.Delete(old, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // still running
             string to = Path.Combine(Copies, Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(to);
@@ -79,9 +80,40 @@ namespace NJFLab.Viewer
             });
         }
 
+        /// <summary>Makes a model of a file from another program, in this folder. Gives the name of the new file.</summary>
+        public Task<string> Import(string file, string folder)
+        {
+            string copy = Copy();
+            return Task.Run(() =>
+            {
+                // Two different files with the same name stay two models
+                string name = Path.GetFileNameWithoutExtension(file), to = name, between = Path.Combine(folder, ".importing");
+                Directory.CreateDirectory(between);
+                try
+                {
+                    using var asked = Launch(copy, $"import \"{file}\" \"{between}\"", true);
+                    var wrong = asked.StandardError.ReadToEndAsync();
+                    asked.StandardOutput.ReadToEnd();
+                    asked.WaitForExit();
+                    string made = Path.Combine(between, name + ".njm");
+                    if (asked.ExitCode != 0 || !File.Exists(made)) throw new InvalidOperationException(wrong.Result.Trim().Split('\n')[0].Trim() is { Length: > 0 } said ? said : "This file couldn't be imported");
+                    byte[] bytes = File.ReadAllBytes(made);
+                    for (int n = 2; File.Exists(Path.Combine(folder, to + ".njm")); n++)
+                    {
+                        if (File.ReadAllBytes(Path.Combine(folder, to + ".njm")).AsSpan().SequenceEqual(bytes)) return to + ".njm";
+                        to = $"{name} {n}";
+                    }
+                    File.Move(made, Path.Combine(folder, to + ".njm"));
+                    return to + ".njm";
+                }
+                finally { Directory.Delete(between, true); }
+            });
+        }
+
+        /// <param name="models">The folder with the models that are in the scene.</param>
         /// <param name="home">The folder in Runs, if that isn't the name of the scene.</param>
         /// <param name="things">What was placed in the scene, as JSON.</param>
-        public void Start(SceneInfo scene, IEnumerable<Turned> turned, string home = null, string things = null)
+        public void Start(SceneInfo scene, IEnumerable<Turned> turned, string home = null, string things = null, string models = null)
         {
             if (Running) throw new InvalidOperationException("An explosion is still being calculated. Stop it first");
             var mine = turned.Where(t => t.scene == scene.name && scene.dials.Any(d => d.name == t.name)).ToArray();
@@ -94,7 +126,7 @@ namespace NJFLab.Viewer
                 Directory.CreateDirectory(Folder);
                 string file = Path.Combine(Folder, "things.json");
                 File.WriteAllText(file, things);
-                dials += $" --things \"{file}\"";
+                dials += $" --things \"{file}\"" + (models != null ? $" --models \"{models}\"" : "");
             }
             process = Launch(Copy(), $"run {scene.name}{dials} --out \"{Folder}\"", false);
         }

@@ -33,6 +33,8 @@ namespace NJFLab.Viewer
         /// <summary>Layers that can be left out of the picture.</summary>
         public bool showDust = true, showFog = true, showSolids = true;
         RenderTexture lit, wide, wideNext, wideFirst;
+        bool anyWalls; // there are cells in this frame that are blocked
+        Transform models; // what was imported, drawn smooth
         Texture drawn; // the fire with its shell
         int shown = -1;
         double[] times = Array.Empty<double>();
@@ -71,6 +73,36 @@ namespace NJFLab.Viewer
 
         /// <summary>The look changed, so light the frame that's there again.</summary>
         public void Relight() { if (current != null) Show(shown, current, again: true); }
+
+        /// <summary>The imported models. The frames only have the cells that they block.</summary>
+        public void SetModels(System.Collections.Generic.IEnumerable<(Thing Thing, ModelFile File)> to)
+        {
+            if (models != null)
+            {
+                foreach (var had in models.GetComponentsInChildren<MeshRenderer>()) foreach (var paint in had.sharedMaterials) DestroyImmediate(paint);
+                DestroyImmediate(models.gameObject);
+            }
+            models = new GameObject("Models").transform;
+            models.SetParent(transform, false);
+            foreach (var (t, file) in to)
+            {
+                var made = new GameObject(t.name, typeof(MeshFilter), typeof(MeshRenderer));
+                made.transform.SetParent(models, false);
+                (made.transform.localPosition, made.transform.localRotation) = (t.Place, Quaternion.Euler(0, -t.turn, 0));
+                made.transform.localScale = new Vector3(t.wide / Mathf.Max(file.size.x, 1e-4f), t.high / Mathf.Max(file.size.y, 1e-4f), t.deep / Mathf.Max(file.size.z, 1e-4f));
+                made.GetComponent<MeshFilter>().sharedMesh = file.Mesh;
+                made.GetComponent<MeshRenderer>().sharedMaterials = file.parts.Select((p, n) =>
+                {
+                    var paint = new Material(solid) { color = p.color };
+                    string stuff = t.StuffOf(n, file);
+                    paint.SetFloat("_Smoothness", stuff == ModelFile.Glass ? 0.9f : stuff == "Metal" ? 0.6f : 0.15f);
+                    return paint;
+                }).ToArray();
+                // What's left out isn't drawn either
+                if (file.parts.Where((_, n) => t.StuffOf(n, file) == ModelFile.Open).Any()) made.GetComponent<MeshFilter>().sharedMesh = file.Without(n => t.StuffOf(n, file) == ModelFile.Open);
+            }
+            models.gameObject.SetActive(showSolids);
+        }
 
         public const int MostLamps = 8;
         readonly Light[] lamps = new Light[MostLamps];
@@ -144,7 +176,10 @@ namespace NJFLab.Viewer
                 cloud = new Texture3D(frame.Wide, frame.High, frame.Deep, TextureFormat.RGHalf, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
                 walls = new Texture3D(frame.Wide, frame.High, frame.Deep, TextureFormat.R8, false) { filterMode = FilterMode.Point };
             }
-            cloud.SetPixelData(frame.Tets.Length > 0 ? WarmWalls(frame) : frame.Fire, 0);
+            var wall = new byte[frame.Wide * frame.High * frame.Deep];
+            System.Threading.Tasks.Parallel.For(0, wall.Length, i => { if (frame.Fire[4 * i] == 0 && frame.Fire[4 * i + 1] == 0) wall[i] = 255; });
+            anyWalls = Array.IndexOf(wall, (byte)255) >= 0;
+            cloud.SetPixelData(anyWalls ? WarmWalls(frame, models != null && models.childCount > 0) : frame.Fire, 0);
             cloud.Apply(false);
             (fog, dust) = (Veil(fog, showFog ? frame.Fog : null), Veil(dust, showDust ? frame.Dust : null));
             Texture3D Veil(Texture3D had, byte[] values)
@@ -157,8 +192,6 @@ namespace NJFLab.Viewer
             }
             fire.SetTexture("_Dust", dust);
             fire.SetTexture("_Fog", fog);
-            var wall = new byte[frame.Wide * frame.High * frame.Deep];
-            System.Threading.Tasks.Parallel.For(0, wall.Length, i => { if (frame.Fire[4 * i] == 0 && frame.Fire[4 * i + 1] == 0) wall[i] = 255; });
             walls.SetPixelData(wall, 0);
             walls.Apply(false);
         }
@@ -171,6 +204,7 @@ namespace NJFLab.Viewer
             var frame = current = ready ?? FrameFile.Load(files[n]);
             ShowSolids(frame);
             if (solids != null) solids.gameObject.SetActive(showSolids);
+            if (models != null) models.gameObject.SetActive(showSolids);
             if (box == null)
             {
                 box = GameObject.CreatePrimitive(PrimitiveType.Cube).transform;
@@ -219,14 +253,16 @@ namespace NJFLab.Viewer
         }
 
         /// <summary>A wall is 0 K in the frames. What's drawn is smooth between cells, so without this the fire gets a cold skin next to it.</summary>
-        static byte[] WarmWalls(FrameFile frame)
+        /// <param name="smooth">What stands there is drawn smooth, and can be thinner than a cell. Then a cell in it has open air on both sides, and
+        /// gets the soot of the clearest one, so fire inside never shows on the outside.</param>
+        static byte[] WarmWalls(FrameFile frame, bool smooth)
         {
             byte[] was = frame.Fire, warm = (byte[])was.Clone();
             int[] size = { frame.Wide, frame.High, frame.Deep }, stride = { 1, frame.Wide, frame.Wide * frame.High };
             System.Threading.Tasks.Parallel.For(0, was.Length / 4, i =>
             {
                 if (was[4 * i] != 0 || was[4 * i + 1] != 0) return;
-                ushort hot = 0;
+                ushort hot = 0, clear = ushort.MaxValue;
                 int from = -1;
                 for (int axis = 0; axis < 3; axis++)
                     for (int side = -1; side <= 1; side += 2)
@@ -235,8 +271,11 @@ namespace NJFLab.Viewer
                         if (at < 0 || at >= size[axis]) continue;
                         ushort t = BitConverter.ToUInt16(was, 4 * j); // halves above zero sort like whole numbers
                         if (t > hot) (hot, from) = (t, j);
+                        if (t > 0) clear = Math.Min(clear, BitConverter.ToUInt16(was, 4 * j + 2));
                     }
-                if (from >= 0) Buffer.BlockCopy(was, 4 * from, warm, 4 * i, 4);
+                if (from < 0) return;
+                Buffer.BlockCopy(was, 4 * from, warm, 4 * i, 4);
+                if (smooth) (warm[4 * i + 2], warm[4 * i + 3]) = ((byte)clear, (byte)(clear >> 8));
             });
             return warm;
         }
@@ -380,7 +419,7 @@ namespace NJFLab.Viewer
             glow.color = new Color(1, strong.y / strong.x, strong.z / strong.x).gamma; // Unity turns it back
             glow.intensity = strong.x;
             glow.range = 1000;
-            if (frame.Tets.Length > 0) ShineFromMany(frame, glows, shade, skip);
+            if (anyWalls) ShineFromMany(frame, glows, shade, skip);
             ShowHaze();
         }
 

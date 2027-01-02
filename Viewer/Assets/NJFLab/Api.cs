@@ -15,6 +15,8 @@ namespace NJFLab.Viewer
     public sealed class Api : IDisposable
     {
         public const int Port = 17017;
+        /// <summary>Another one with -port on the command line, to test next to a Porkshop that's open.</summary>
+        public static int Use { get { string[] all = Environment.GetCommandLineArgs(); int n = Array.IndexOf(all, "-port"); return n >= 0 && n + 1 < all.Length && int.TryParse(all[n + 1], out int port) ? port : Port; } }
 
         public sealed class Request
         {
@@ -46,7 +48,7 @@ namespace NJFLab.Viewer
         /// <param name="keyFile">Where the key goes.</param>
         public Api(string keyFile)
         {
-            listener.Prefixes.Add($"http://127.0.0.1:{Port}/");
+            listener.Prefixes.Add($"http://127.0.0.1:{Use}/");
             listener.Start();
             var random = new byte[32];
             using (var dice = System.Security.Cryptography.RandomNumberGenerator.Create()) dice.GetBytes(random);
@@ -63,7 +65,7 @@ namespace NJFLab.Viewer
                     var asked = listener.GetContext();
                     bool ours = IPAddress.IsLoopback(asked.Request.RemoteEndPoint.Address) && asked.Request.Headers["Origin"] == null
                         && asked.Request.Headers["X-Porkshop-Key"] == key
-                        && asked.Request.Headers["Host"] == $"127.0.0.1:{Port}" && asked.Request.ContentLength64 < 1 << 20;
+                        && asked.Request.Headers["Host"] == $"127.0.0.1:{Use}" && asked.Request.ContentLength64 < 1 << 20;
                     if (ours) waiting.Enqueue(new Request(asked));
                     else { asked.Response.StatusCode = 403; asked.Response.Close(); }
                 }

@@ -245,7 +245,7 @@ namespace NJFLab.Viewer
             ShowTab(0);
         });
         public void Delete(Thing t) => Edit(() => { project.things.Remove(t); if (selected == t) selected = null; });
-        public void Duplicate(Thing t) => Edit(() => { var made = t.Copy(); made.name += " copy"; made.x += Mathf.Max(1, t.IsBox ? t.wide : 2); project.things.Add(made); selected = made; });
+        public void Duplicate(Thing t) => Edit(() => { var made = t.Copy(); made.name += " copy"; made.x += Mathf.Max(1, t.IsBox || t.IsModel ? t.wide : 2); project.things.Add(made); selected = made; });
         /// <summary>Cells and fingers that go with the largest bomb: about two million cells for one in the open.</summary>
         public void FitDetail() => Edit(() =>
         {
@@ -262,11 +262,16 @@ namespace NJFLab.Viewer
         List<Thing> Solid => project.things.Where(t => !t.IsLight).ToList();
         string Inputs() => JsonUtility.ToJson(new Recipe { things = Solid, dials = project.Dials().OrderBy(d => d.name, StringComparer.Ordinal).ToList() }, true);
         /// <summary>The same scene gives the same words, also if it was saved by an older version, or if only a name changed.</summary>
-        static string Same(string inputs)
+        string Same(string inputs)
         {
             var recipe = JsonUtility.FromJson<Recipe>(inputs);
             recipe.things.RemoveAll(t => t.IsLight);
-            foreach (var t in recipe.things) (t.name, t.reach, t.hue, t.tint) = ("", 0, 0, 0);
+            foreach (var t in recipe.things)
+            {
+                (t.name, t.reach, t.hue, t.tint) = ("", 0, 0, 0);
+                // For now a material only matters for the air if it lets that through
+                if (ModelOf(t) is { } file) t.stuffs = file.parts.Select((_, n) => ModelFile.Stops(t.StuffOf(n, file)) ? "1" : "0").ToArray();
+            }
             return JsonUtility.ToJson(recipe);
         }
         string sameFile, sameText = ""; // what the run that's open was made from, so the file is only read once
@@ -327,7 +332,7 @@ namespace NJFLab.Viewer
             if (!project.things.Any(t => t.IsBomb)) throw new InvalidOperationException("There's no bomb in the scene yet. Add one first");
             previewer.Stop(); // the graphics card does one thing at a time
             previewing = false;
-            simulation.Start(Placed, project.Dials(), state.project, Inputs());
+            simulation.Start(Placed, project.Dials(), state.project, Inputs(), ModelsFolder);
             (state.calculating, state.process, state.expected) = (simulation.Folder, simulation.Id, simulation.Expected);
             (watching, status, exported, wrong) = (true, "", "", "");
             Save();
@@ -446,6 +451,11 @@ namespace NJFLab.Viewer
             var made = JsonUtility.FromJson<Project>(JsonUtility.ToJson(project));
             (made.run, made.film, made.made) = ("", "", DateTime.Now.ToString("yyyy-MM-dd"));
             Directory.CreateDirectory(Folder(name));
+            if (Directory.Exists(ModelsFolder))
+            {
+                Directory.CreateDirectory(Path.Combine(Folder(name), "models"));
+                foreach (string file in Directory.GetFiles(ModelsFolder)) File.Copy(file, Path.Combine(Folder(name), "models", Path.GetFileName(file)));
+            }
             File.WriteAllText(FileOf(Folder(name)), JsonUtility.ToJson(made, true));
             OpenProject(name, false);
             status = exported = $"This is {name}. The other one stays as it is";
@@ -674,7 +684,7 @@ namespace NJFLab.Viewer
                 foreach (string old in Directory.GetDirectories(home).Where(f => Path.GetFullPath(f) != (previewShown == "" ? "" : Path.GetFullPath(previewShown))))
                     try { Directory.Delete(old, true); } catch (IOException) { } // still being read
             (previewKey, previewRate, previewing, status) = (key, rate, true, "");
-            previewer.Start(Placed, dials, ".preview", key);
+            previewer.Start(Placed, dials, ".preview", key, ModelsFolder);
         }
         public void SetPreview(bool on)
         {
@@ -805,7 +815,7 @@ namespace NJFLab.Viewer
             if (now != size) { size = now; Forget(); }
             if (lookChanged) { stage.Set(standsPreview ? look.Plain() : look); Forget(); }
             if (viewChanged) { stage.Set(Seen); Forget(); moved = UnityEngine.Time.unscaledTime; }
-            if (SetLamps()) Forget();
+            if (SetLamps() | SetModels()) Forget();
             lookChanged = viewChanged = false;
             var player = stage.player;
             if (pictures.TryGetValue(state.frame, out var done)) { screen.Show(done); fresh = true; return; }
@@ -916,6 +926,67 @@ namespace NJFLab.Viewer
             return true;
         }
 
+        string ModelsFolder => Path.Combine(Home, "models");
+        public ModelFile ModelOf(Thing t) => project == null || !t.IsModel ? null : ModelFile.Load(Path.Combine(ModelsFolder, Path.GetFileName(t.model)));
+        string modelsNow = "", ranFile = "";
+        List<Thing> ran = new(); // what the explosion that's open was made from
+        /// <summary>Gives the models to the picture: the ones in the scene, or the ones the explosion was made with.</summary>
+        bool SetModels()
+        {
+            string file = state.run == "" ? "" : Path.Combine(OpenFolder, "things.json");
+            if (file != ranFile) (ranFile, ran) = (file, File.Exists(file) ? JsonUtility.FromJson<Recipe>(File.ReadAllText(file)).things : new List<Thing>());
+            var all = (project == null ? new List<Thing>() : state.tab == 0 ? project.things : ran).Select(t => (t, ModelOf(t))).Where(m => m.Item2 != null).ToList();
+            string key = stage.GetHashCode() + state.project + string.Join(" ", all.Select(m => $"{m.t.model} {m.t.Place.ToString("R")} {m.t.wide} {m.t.high} {m.t.deep} {m.t.turn} {string.Join(",", m.t.stuffs)}"));
+            if (key == modelsNow) return false;
+            modelsNow = key;
+            stage.player.SetModels(all);
+            stage.player.Relight();
+            return true;
+        }
+
+        Task<string> importing;
+        /// <summary>Asks for a file, and puts what's in it in the scene.</summary>
+        public void ImportModel(string file = null)
+        {
+            if (project == null) throw new InvalidOperationException("Open or make a project first");
+            if (importing != null) throw new InvalidOperationException("Another model is still being imported");
+            file ??= SaveDialog.Ask("Import a model", "", "", "fbx", open: true);
+            if (file == null) return;
+            StartCoroutine(Importing(file, state.project));
+        }
+        IEnumerator Importing(string file, string into)
+        {
+            status = $"Importing {Path.GetFileName(file)}";
+            try
+            {
+                importing = simulation.Import(file, ModelsFolder);
+                while (!importing.IsCompleted) yield return null;
+                status = "";
+                if (importing.IsFaulted) status = wrong = importing.Exception.InnerException.Message;
+                else if (state.project == into) Try(() => Place(importing.Result));
+            }
+            finally { importing = null; }
+        }
+        void Place(string model)
+        {
+            var file = ModelFile.Load(Path.Combine(ModelsFolder, model)) ?? throw new InvalidOperationException("The model is missing");
+            Edit(() =>
+            {
+                string word = Path.GetFileNameWithoutExtension(model), name = word;
+                for (int n = 2; project.things.Any(t => t.name == name); n++) name = $"{word} {n}";
+                var made = new Thing { kind = "model", name = name, model = model, wide = Mathf.Max(file.size.x, 0.01f), high = Mathf.Max(file.size.y, 0.01f), deep = Mathf.Max(file.size.z, 0.01f) };
+                if (file.realHeight > 0) made.Resize(file.realHeight);
+                // Next to the bombs, and not on top of one
+                var bombs = project.things.Where(t => t.IsBomb).ToList();
+                (made.x, made.z) = (Mathf.Round(bombs.Select(t => t.x).DefaultIfEmpty(0).Average()), Mathf.Round(bombs.Select(t => t.z).DefaultIfEmpty(0).Max() + 6 + made.deep / 2));
+                // And next to what's already there
+                while (project.things.FirstOrDefault(t => (t.IsBox || t.IsModel) && Mathf.Abs(t.x - made.x) < (t.wide + made.wide) / 2 && Mathf.Abs(t.z - made.z) < (t.deep + made.deep) / 2) is { } there) made.x = Mathf.Ceil(there.x + (there.wide + made.wide) / 2 + 1);
+                project.things.Add(selected = made);
+                ShowTab(0);
+                status = file.realHeight > 0 ? $"{name} is {made.high:0.#} m high now, because its door is about 2.3 m then. Check that, and its materials, on the right" : $"{name} is {made.high:0.#} m high, as in the file. Check that, and its materials, on the right";
+            });
+        }
+
         RenderTexture Render(Vector2Int of)
         {
             var canvas = RenderTexture.GetTemporary(of.x, of.y, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
@@ -964,6 +1035,7 @@ namespace NJFLab.Viewer
             stage.Set(look);
             stage.Set(view);
             SetLamps();
+            SetModels();
             stage.player.Open(OpenFolder);
             reading.Clear();
             page = new Texture2D(of.x, of.y, TextureFormat.BGRA32, false);
@@ -1072,7 +1144,8 @@ namespace NJFLab.Viewer
                         RenderFilm();
                         break;
                     case "POST /still": Still(); break;
-                    case "POST /export": ExportHere(asked.file ?? throw new ArgumentException("To which file?")); break;
+                    case "POST /import": ImportModel(asked.file ?? throw new ArgumentException("Which file?")); break;
+                case "POST /export": ExportHere(asked.file ?? throw new ArgumentException("To which file?")); break;
                     case "POST /click": StartCoroutine(screen.Click(new Vector2(asked.x, asked.y), asked.toX < 0 ? new Vector2(asked.x, asked.y) : new Vector2(asked.toX, asked.toY), asked.right, asked.shift, asked.scroll, asked.hold)); break;
                     case "POST /details": if (asked.name != null) Rename(asked.name); if (asked.notes != null && project != null) Edit(() => project.notes = asked.notes); break;
                     case "POST /free": if (project != null) { JsonUtility.FromJsonOverwrite(body, project.free); LookThrough(false); SeenChanged(); } break;
@@ -1080,7 +1153,7 @@ namespace NJFLab.Viewer
                     case "POST /film": Film(asked.width, asked.height, asked.speed > 0 ? asked.speed : 1); break;
                     case "POST /refresh": Refresh(); break;
                     case "POST /quit": request.Answer("{}"); Application.Quit(); return;
-                    default: request.Answer("{\"wrong\":\"GET state, scenes, runs, picture (the window) or view (only the explosion). POST project, things, tab, preview, simulate, render, still, export, open, play, look, view, dials, run, stop, click, film, refresh or quit\"}", 404); return;
+                    default: request.Answer("{\"wrong\":\"GET state, scenes, runs, picture (the window) or view (only the explosion). POST project, things, tab, preview, simulate, render, still, import, export, open, play, look, view, dials, run, stop, click, film, refresh or quit\"}", 404); return;
                 }
                 request.Answer(JsonUtility.ToJson(new Told
                 {

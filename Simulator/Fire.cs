@@ -180,7 +180,7 @@ public sealed partial class Air
     /// <summary>Drops go through a mirror as if they come from the other side, and stay on the ground.</summary>
     internal void Bounce(Vec3 before, ref Vec3 place, ref Vec3 speed)
     {
-        if (Blocked(place) && !Blocked(before))
+        if (Blocked(place) ? !Blocked(before) : !Reaches(before, place))
         {
             // It sticks to the wall, and can still slide along it
             Vec3 at = before;
@@ -200,6 +200,18 @@ public sealed partial class Air
         if (place.X < 0 && mirror[0]) (place, speed) = (place with { X = -place.X }, speed with { X = -speed.X });
         if (place.Z < 0 && mirror[2]) (place, speed) = (place with { Z = -place.Z }, speed with { Z = -speed.Z });
         if (place.Y < 0 && low[1] == Edge.Wall) (place, speed) = (place with { Y = 0 }, default);
+    }
+
+    /// <summary>
+    /// If a drop can go straight to an open place in a cell next to this one. Where two walls only touch with an edge or a corner, air can't get
+    /// through, and a drop shouldn't either. So there has to be a way around through cells that share a side.
+    /// </summary>
+    bool Reaches(Vec3 was, Vec3 to)
+    {
+        if (fine == null && Walls == null || CellAt(was) == CellAt(to)) return true;
+        bool x = !Blocked(was with { X = to.X }), y = !Blocked(was with { Y = to.Y }), z = !Blocked(was with { Z = to.Z });
+        bool xy = !Blocked(to with { Z = was.Z }), xz = !Blocked(to with { Y = was.Y }), yz = !Blocked(to with { X = was.X });
+        return x && (xy || xz) || y && (xy || yz) || z && (xz || yz);
     }
 
     /// <summary>Fuel that didn't burn yet, in kg.</summary>

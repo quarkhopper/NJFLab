@@ -183,6 +183,7 @@ From this folder. Ladder pages go in `Runs/` (not in git), the kept numbers in `
 | `POST simulate`, `render` | `render` takes `seconds`, `filmSpeed` and `size` (places in the lists of `Project.cs`), and makes the whole film |
 | `POST still`, `export` | A picture of this moment, and `{"file":"film.mp4"}`, that can only go in the folder of the project |
 | `POST details`, `free`, `through` | `{"name":"another name","notes":""}`. `free` takes the fields of `View`, for your own view of the scene, and `through` takes `{"on":true}` to look through the camera of the film |
+| `POST import` | `{"file":"C:/.../house.fbx"}`, puts a model in the open project |
 | `POST open` | `{"run":"room/run-..."}` |
 | `POST play` | `{"playing":0,"frame":20,"speed":0.5}` |
 | `POST look`, `view` | The fields of `Look` and `View` in `Stage.cs`, like `{"breading":1,"white":1500}`. Each explosion remembers its own, in `app.json` in its folder |
@@ -196,6 +197,7 @@ From this folder. Ladder pages go in `Runs/` (not in git), the kept numbers in `
 - Breading needs all frames in order. After a jump it has to catch up first, and says so at the bottom.
 - Solid things without a fire get daylight (`sun`). For fires the sun is off, so the look that Dan approved is the same.
 - `POST click` with `x` and `y` clicks in the window without the real mouse, `toX` and `toY` drag, `scroll` scrolls, and `right` and `shift` hold those. It goes straight to the layout, so it also works while Dan does something else on the PC. In pixels of `GET picture`, to test the buttons.
+- `-port 17018` on the command line gives the app another port, to test next to a Porkshop that's open.
 - `Mp4.cs` writes films with what's in Windows, without the Unity editor.
 
 ### The agent
@@ -207,6 +209,15 @@ From this folder. Ladder pages go in `Runs/` (not in git), the kept numbers in `
 - It's the Messages API over plain HTTP, because the SDK would be one more thing to install. The conversation only gets longer, and what the model says goes back exactly as it came, or its thoughts don't count anymore.
 - `Measured.cs` answers how large the cloud gets and when, from about 30 frames. The cloud is what you can hardly see through from the side.
 - Tested with a server on this PC that plays the model. **Not tested with the real one**, because that needs a key.
+
+### Models
+`Add > Import model (FBX)`, `NJFLab.Runner import <file.fbx> <folder>`, or `POST import` with `file`. The agent can't import, because that takes a file, but it can change what the parts are made of (`set_material`).
+- `Fbx.cs` reads the binary file, and `Model.cs` makes triangles in meters of it, in parts of one material. The result is a `.njm` in the folder `models` of the project. The simulator and the app (`ModelFile.cs`) both read that. Unity can't read FBX while the app runs, and this way nothing had to be installed.
+- **The air gets cells that are blocked** (`Mark`): where the surface crosses the line between the middles of two neighbors. So a wall has no holes however thin it is, it never gets thicker than a cell, and the model doesn't have to be closed. Most of the models that Dan has aren't. The frames only have those cells, and the app draws the model itself, so there are no voxels.
+- **Drops used to slip through walls that aren't straight**, where two blocked cells only touch with an edge. The fire in a closed room that was turned 30 degrees came out. `Reaches` in `Fire.cs` and `Air.hlsl` stops that, and `FireOnlyComesOutOfTheWindow` tests it.
+- **The profiler** (`Profile.cs`) goes by the name of the material, its color, and the size, slope and place of each loose piece. So one gray material becomes a stone part and a roof part. It's only a guess, and the Inspector shows it before anything is calculated. The height comes from the door, that it takes as 2.3 m (an assumption). The colors and sizes it goes by are made up, and were only tried on nine buildings of one maker.
+- **Not in it yet:** models that break, textures, other formats like GLB, and materials that do something. Only glass and what's left out let the air through, from the start. Glass is still drawn then.
+- In Dan's buildings the windows are panes on a closed wall. So no fire gets in until walls can break.
 
 ### The installer
 `Setup\Make.ps1` makes `Setup\Out\Porkshop Setup.exe` (not in git) from what's built. `Setup.cs` is both the installer and the uninstaller, in C# 5, because the compiler for it is the one in Windows.
@@ -253,7 +264,7 @@ Dan's plans for when the steps above work and are dialed in, in this order:
 - **Light sources in the scene: built**. They only change the picture. At `reach` meters a light makes something white completely white (so its intensity is the square of that)
 - **A toolbox for post-processing** (Dan, 2027-01-01, for later): effects on the finished picture, in a place of their own in the app. Dust needs some of it. The first one is built, see [Grit](#grit). Which other effects isn't decided yet. The rules under [Effects in the renderer](#effects-in-the-renderer) go for these too
 - **An agent in the app: built**, see [The agent](#the-agent)
-- **Materials that are guessed from a mesh** (Dan, 2027-01-01): a part of the agent looks at the names, textures, shapes and thickness of the parts of an imported model, and suggests a material for each. It shows its guesses before anything is simulated, so they can be corrected
+- **Materials that are guessed from a mesh: built**, without the agent, see [Models](#models). What Dan asked for (2027-01-01): a part of the agent looks at the names, textures, shapes and thickness of the parts of an imported model, and suggests a material for each. It shows its guesses before anything is simulated, so they can be corrected
 - Your own picture or video behind the explosion (Dan, 2027-01-01, for later): load it in the app, render the explosion in front of it, and export it together as one mp4. So nothing has to be see-through. The hard part is matching the camera and the ground, so the light of the fire falls on what's in the picture
 - Compress the frames. They're binary already (`Frame.cs`), one file for each, so they can be shown while the rest is calculated. Most of it is still air
 - Air at rest that can be set: its temperature and pressure, and so its density. They can change gradually, like with height, and there can be zones, like a cold cellar or a room under pressure. Two things to solve: air that gets thinner with height has to carry itself and stay at rest (test that first), and a zone with another pressure needs walls around it. `Gas.Still` is that air now, the same everywhere. Lift, the edges of the scene and covered cells count on it. The temperature and the glow in `Fire.cs` have their own fixed 288.15 K

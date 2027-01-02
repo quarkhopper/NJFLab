@@ -118,7 +118,7 @@ namespace NJFLab.Viewer
             Explain(speed, "How fast it plays here. This doesn't change the film");
 
             // Lists
-            (things.makeItem, things.bindItem, things.fixedItemHeight, things.selectionType) = (() => new Label(), (e, n) => { var t = (Thing)things.itemsSource[n]; ((Label)e).text = (t.IsBomb ? "\u25cf  " : t.IsBox ? "\u25a0  " : t.IsLight ? "\u25cb  " : "\u25ba  ") + t.name; }, 18, SelectionType.Single);
+            (things.makeItem, things.bindItem, things.fixedItemHeight, things.selectionType) = (() => new Label(), (e, n) => { var t = (Thing)things.itemsSource[n]; ((Label)e).text = (t.IsBomb ? "\u25cf  " : t.IsBox || t.IsModel ? "\u25a0  " : t.IsLight ? "\u25cb  " : "\u25ba  ") + t.name; }, 18, SelectionType.Single);
             things.selectionChanged += _ => { if (things.selectedItem is Thing t) app.selected = t; };
             things.RegisterCallback<PointerDownEvent>(e => { if (e.button == 1 && app.selected != null) Around(app.selected, e.position); }, TrickleDown.TrickleDown);
             (runs.makeItem, runs.bindItem, runs.fixedItemHeight) = (() => new Label(), (e, n) => ((Label)e).text = RunText((string)runs.itemsSource[n]), 18);
@@ -163,9 +163,9 @@ namespace NJFLab.Viewer
                 if (!details.ClassListContains("open")) return;
                 if (!Typing(name)) name.SetValueWithoutNotify(app.state.project);
                 if (!Typing(notes)) notes.SetValueWithoutNotify(p.notes);
-                int bombs = p.things.Count(t => t.IsBomb), boxes = p.things.Count(t => t.IsBox), lights = p.things.Count(t => t.IsLight);
+                int bombs = p.things.Count(t => t.IsBomb), boxes = p.things.Count(t => t.IsBox), models = p.things.Count(t => t.IsModel), lights = p.things.Count(t => t.IsLight);
                 static string Many(int n, string what) => $"{n} {what}{(n == 1 ? "" : what == "box" ? "es" : "s")}";
-                about.text = $"{(p.made == "" ? "" : $"Made on {p.made}. ")}{Many(bombs, "bomb")}, {Many(boxes, "box")} and {Many(lights, "light")}. The film is {p.seconds:0.##} s long.";
+                about.text = $"{(p.made == "" ? "" : $"Made on {p.made}. ")}{Many(bombs, "bomb")}, {Many(boxes, "box")}, {Many(models, "model")} and {Many(lights, "light")}. The film is {p.seconds:0.##} s long.";
             });
             Explain(name, "The name of this project, and of its folder. Press Enter to change it");
             Explain(notes, "Anything you want to remember about this project. It isn't in the film");
@@ -375,6 +375,8 @@ namespace NJFLab.Viewer
                 Item(m, "Bomb", app.project != null, () => app.Add("bomb"));
                 Item(m, "Box", app.project != null, () => app.Add("box"));
                 Item(m, "Light", app.project != null, () => app.Add("light"));
+                m.AddSeparator("");
+                Item(m, "Import model (FBX)...", app.project != null, () => app.ImportModel());
             });
             Menu("show", "What's laid over the explosion, and which layers of it you see", m =>
             {
@@ -435,7 +437,7 @@ namespace NJFLab.Viewer
             menu.AddDisabledItem(t.name, false);
             menu.AddSeparator("");
             menu.AddItem("Show settings", false, () => app.selected = t);
-            menu.AddItem("Look at it", false, () => { var to = t.Place + (t.IsBox ? Vector3.up * t.high / 2 : Vector3.zero); app.Seen.Put(app.Seen.Eye + to - app.Seen.Target, to); app.SeenChanged(); });
+            menu.AddItem("Look at it", false, () => { var to = t.Place + (t.IsBox || t.IsModel ? Vector3.up * t.high / 2 : Vector3.zero); app.Seen.Put(app.Seen.Eye + to - app.Seen.Target, to); app.SeenChanged(); });
             if (!app.CanChange)
             {
                 menu.AddItem("Look through the camera", false, () => app.LookThrough(true));
@@ -572,7 +574,7 @@ namespace NJFLab.Viewer
                 }
                 Number("Left/right (m)", "Where it is along the ground, from the middle", -1000, 1000, () => t.x, v => t.x = v);
                 Number("Front/back (m)", "Where it is along the ground, from the middle", -1000, 1000, () => t.z, v => t.z = v);
-                Number(t.IsBox ? "Underside (m)" : "Height (m)", t.IsBomb ? "How high the middle of the bomb is. Close to the ground, the fire sucks up dust" : t.IsLight ? "How high the light is" : "How high the underside is. 0 stands on the ground", 0, 1000, () => t.y, v => t.y = v);
+                Number(t.IsBox || t.IsModel ? "Underside (m)" : "Height (m)", t.IsBomb ? "How high the middle of the bomb is. Close to the ground, the fire sucks up dust" : t.IsLight ? "How high the light is" : "How high the underside is. 0 stands on the ground", 0, 1000, () => t.y, v => t.y = v);
                 if (t.IsBomb)
                 {
                     Number("Fuel (kg)", "How much jet fuel it throws out. A ton is 1000. The circle in the scene shows about how wide the fire gets", 0.01f, 100000, () => t.fuel, v => t.fuel = v);
@@ -584,6 +586,12 @@ namespace NJFLab.Viewer
                     Number("Color (deg)", "Which color it has, around the color wheel: 0 is red, 30 orange, 60 yellow, 120 green, 240 blue and 300 purple", 0, 360, () => t.hue, v => t.hue = v);
                     Number("Color strength", "How strong the color is. 0 is white and 1 is the full color", 0, 1, () => t.tint, v => t.tint = v);
                 }
+                else if (t.IsModel)
+                {
+                    Number("Height (m)", "How high it is. The rest grows along, so it keeps its shape", 0.01f, 1000, () => t.high, v => t.Resize(v));
+                    Number("Turned (deg)", "How far it's turned, seen from above", -360, 360, () => t.turn, v => t.turn = v);
+                    Materials(t);
+                }
                 else
                 {
                     Number("Width (m)", "How wide it is. Thinner than a cell of the simulation gets as thick as one", 0.01f, 1000, () => t.wide, v => t.wide = v);
@@ -593,6 +601,30 @@ namespace NJFLab.Viewer
                 }
             }
             foreach (var each in inspect) each();
+        }
+
+        /// <summary>What the parts of a model are made of. It starts with guesses, and each one can be changed.</summary>
+        void Materials(Thing t)
+        {
+            if (app.ModelOf(t) is not { } file) { inspector.Add(new Label("The file of this model is missing.")); return; }
+            var hint = new Label(file.realHeight > 0 ? $"Its door says it's about {file.realHeight:0.#} m high in reality. The materials are guesses, so change what's wrong." : "The materials are guesses, so change what's wrong.");
+            hint.AddToClassList("quiet");
+            hint.style.whiteSpace = WhiteSpace.Normal;
+            inspector.Add(hint);
+            for (int n = 0; n < file.parts.Length; n++)
+            {
+                int part = n;
+                var row = Row(inspector, file.parts[n].name == "" ? $"Part {n + 1}" : file.parts[n].name);
+                var spot = new VisualElement();
+                (spot.style.width, spot.style.height, spot.style.marginRight, spot.style.flexShrink, spot.style.alignSelf, spot.style.backgroundColor) = (10, 10, 5, 0, Align.Center, file.parts[n].color);
+                row.Insert(0, spot);
+                var pick = new DropdownField { choices = ModelFile.Stuffs.ToList() };
+                pick.AddToClassList("wide");
+                row.Add(pick);
+                pick.RegisterValueChangedCallback(e => app.Try(() => app.Edit(() => t.SetStuff(part, e.newValue, file))));
+                Explain(row, $"What this part is made of, {file.parts[n].area * Mathf.Pow(t.high / Mathf.Max(file.size.y, 1e-4f), 2):0} m2 of it. Glass doesn't stop the explosion, and Left out is gone. The others all act the same for now, because nothing breaks yet");
+                inspect.Add(() => pick.SetValueWithoutNotify(t.StuffOf(part, file)));
+            }
         }
 
         // ---------------------------------------------------------------- mouse and keys
@@ -797,6 +829,7 @@ namespace NJFLab.Viewer
             schematic.show = tab == 0 ? project != null ? Schematic.Parts.Grid | Schematic.Parts.Things | Schematic.Parts.Air : 0 : tab == 1 ? (Schematic.Parts)app.state.overlays : 0;
             schematic.air = project?.Air(cell, (float)app.DialOf("space")) ?? default;
             schematic.faint = view.image != null;
+            schematic.model = app.ModelOf;
             schematic.MarkDirtyRepaint();
             empty.text = tab == 0 && project == null ? "This older explosion has no scene to change. Make a project with File > New or open project"
                 : tab == 1 && app.Frames == 0 ? "Nothing calculated yet. Press Simulate or Render film" : tab == 2 && app.filmFile == "" ? "No film yet. Press Render film" : "";

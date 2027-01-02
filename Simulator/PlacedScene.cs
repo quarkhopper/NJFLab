@@ -3,29 +3,32 @@ using System.Text.Json;
 namespace NJFLab.Simulator;
 
 /// <summary>Something that was placed in a scene. In meters from the middle, with the ground at 0.</summary>
-/// <param name="Kind">"bomb" or "box".</param>
+/// <param name="Kind">"bomb", "box" or "model".</param>
 /// <param name="Y">How high the middle of a bomb is, or the underside of a box.</param>
 /// <param name="Turn">How far a box is turned around its middle, seen from above, in degrees.</param>
 /// <param name="Fuel">In kg, for a bomb.</param>
 /// <param name="Delay">When a bomb goes off, in seconds after the start.</param>
-public sealed record Thing(string Kind, string Name = "", double X = 0, double Y = 0, double Z = 0, double Wide = 1, double High = 1, double Deep = 1, double Turn = 0, double Fuel = 10, double Delay = 0);
+/// <param name="Model">The file of a model, in the folder with models. It gets stretched to the size that's given here.</param>
+/// <param name="Stuffs">What each part of a model is made of (Profile.Stuffs), if that isn't what was guessed.</param>
+public sealed record Thing(string Kind, string Name = "", double X = 0, double Y = 0, double Z = 0, double Wide = 1, double High = 1, double Deep = 1, double Turn = 0, double Fuel = 10, double Delay = 0, string Model = "", string[]? Stuffs = null);
 
 /// <summary>
 /// Whatever somebody placed: bombs with fuel that each go off at their own moment, and boxes that can't break. The simulation only gets cells that
 /// are blocked or open from it.
 /// </summary>
-public sealed class PlacedScene(IReadOnlyList<Thing> things) : IScene
+public sealed class PlacedScene(IReadOnlyList<Thing> things, Func<string, Model>? models = null) : IScene
 {
     const double Drop = 0.001; // m
 
     public PlacedScene() : this([new("bomb", Y: 7)]) { }
 
     /// <param name="file">JSON, with a list called "things".</param>
-    public static PlacedScene Load(string file)
+    /// <param name="models">The folder with the models that are in it.</param>
+    public static PlacedScene Load(string file, string? models = null)
     {
         var read = JsonSerializer.Deserialize<Saved>(File.ReadAllText(file), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
         // What only matters for the picture, like a light, isn't for the simulation
-        return new([.. (read?.Things ?? throw new ArgumentException($"There's nothing in {file}")).Where(t => t.Kind is "bomb" or "box")]);
+        return new([.. (read?.Things ?? throw new ArgumentException($"There's nothing in {file}")).Where(t => t.Kind is "bomb" or "box" or "model")], name => Model.Load(Path.Combine(models ?? throw new ArgumentException("This scene has a model, so it needs the folder with models"), Path.GetFileName(name))));
     }
     sealed record Saved(List<Thing>? Things);
 
@@ -42,7 +45,7 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things) : IScene
         {
             // A fire gets as wide as it does in the open, and a box only needs some air around it
             double times = Math.Cbrt(t.Fuel / 10), turn = t.Turn * Math.PI / 180, x = 10 * times * dials.Space, z = x, top = t.Y + 17 * times;
-            if (t.Kind == "box")
+            if (t.Kind != "bomb")
             {
                 x = (Math.Abs(Math.Cos(turn)) * t.Wide + Math.Abs(Math.Sin(turn)) * t.Deep) / 2 + 4 * cell;
                 z = (Math.Abs(Math.Sin(turn)) * t.Wide + Math.Abs(Math.Cos(turn)) * t.Deep) / 2 + 4 * cell;
@@ -59,9 +62,10 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things) : IScene
     {
         var bombs = things.Where(t => t.Kind == "bomb").ToArray();
         var boxes = things.Where(t => t.Kind == "box").ToArray();
+        var shapes = things.Where(t => t.Kind == "model").ToArray();
         if (bombs.Length == 0) throw new ArgumentException("There's no bomb in this scene, so nothing would happen");
         if (bombs.FirstOrDefault(b => !(b.Fuel > 0)) is { } empty) throw new ArgumentException($"{empty.Name} has no fuel");
-        if (boxes.FirstOrDefault(b => !(b.Wide > 0 && b.High > 0 && b.Deep > 0)) is { } flat) throw new ArgumentException($"{flat.Name} has no size");
+        if (boxes.Concat(shapes).FirstOrDefault(b => !(b.Wide > 0 && b.High > 0 && b.Deep > 0)) is { } flat) throw new ArgumentException($"{flat.Name} has no size");
         bombs = [.. bombs.OrderBy(b => b.Delay)]; // the same order as they were placed in, if they go off together
         if (bombs[^1].Delay >= dials.Duration) throw new ArgumentException($"{bombs[^1].Name} goes off after the end. Make the film longer, or its delay shorter");
         bool late = bombs[^1].Delay > 0;
@@ -72,8 +76,28 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things) : IScene
         var air = new Air(lowX + highX, up, lowZ + highZ, cell, [Edge.Still, Edge.Wall, Edge.Still], [Edge.Still, Edge.Still, Edge.Still], fuel: Fuel.Kerosene with { SootAfter = dials.Soot })
             { SlowSound = late ? 0 : dials.SlowSound, SootBurns = dials.SootBurns, Backscatter = dials.Backscatter, Humidity = dials.Humidity, FogTimes = dials.FogTimes, Ground = dials.Dust > 0 ? Ground.Soil : null, DustTimes = dials.Dust, Seed = dials.Seed, OnGraphics = dials.OnGraphics };
         Vec3 zero = new(lowX * cell, 0, lowZ * cell);
-        if (boxes.Length > 0) air.Block(at => boxes.Any(b => In(b, at - zero)));
-        var (points, tets) = boxes.Length > 0 ? air.Blocks(zero) : ([], []);
+        int wide = lowX + highX, deep = lowZ + highZ;
+        int CellOf(Vec3 at) => (int)(at.X / cell) + wide * ((int)(at.Y / cell) + up * (int)(at.Z / cell));
+        // The app draws the models themselves, so only the cells of boxes go along with the frames
+        bool[] drawn = new bool[wide * up * deep], walls = drawn;
+        if (boxes.Length > 0)
+            Parallel.For(0, drawn.Length, i => drawn[i] = boxes.Any(b => In(b, new Vec3((i % wide + 0.5) * cell, (i / wide % up + 0.5) * cell, (i / wide / up + 0.5) * cell) - zero)));
+        if (shapes.Length > 0)
+        {
+            walls = [.. drawn];
+            foreach (var t in shapes)
+            {
+                var model = (models ?? throw new ArgumentException($"{t.Name} is a model, and there are none"))(t.Model);
+                double turn = t.Turn * Math.PI / 180, cos = Math.Cos(turn), sin = Math.Sin(turn);
+                model.Mark(walls, wide, up, deep, cell, p =>
+                {
+                    double x = p.X * t.Wide / Math.Max(model.Size.X, 1e-6), z = p.Z * t.Deep / Math.Max(model.Size.Z, 1e-6);
+                    return zero + new Vec3(t.X + cos * x - sin * z, t.Y + p.Y * t.High / Math.Max(model.Size.Y, 1e-6), t.Z + sin * x + cos * z);
+                }, n => Profile.Stops(t.Stuffs is { } own && n < own.Length && own[n] != "" ? own[n] : model.Parts[n].Stuff));
+            }
+        }
+        if (boxes.Length + shapes.Length > 0) air.Block(at => walls[CellOf(at)]);
+        var (points, tets) = boxes.Length > 0 ? air.Blocks(zero, drawn) : ([], []);
 
         // Anything thinner than a cell would have holes
         bool In(Thing b, Vec3 at)
@@ -122,7 +146,7 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things) : IScene
             double radius = 0.3 * Math.Cbrt(b.Fuel / 10);
             Vec3 at = zero + new Vec3(b.X, Math.Max(b.Y, radius), b.Z);
             Vec3[] around = [default, new(radius, 0, 0), new(-radius, 0, 0), new(0, radius, 0), new(0, -radius, 0), new(0, 0, radius), new(0, 0, -radius)];
-            if (around.Any(way => air.Blocked(at + way * 0.99))) throw new ArgumentException($"{b.Name} is in a box, or too close to one. It needs {radius:0.0} m of room around it");
+            if (around.Any(way => air.Blocked(at + way * 0.99))) throw new ArgumentException($"{b.Name} is in a wall, or too close to one. It needs {radius:0.0} m of room around it");
         }
 
         var frames = new FrameClock(dials, save);
@@ -155,7 +179,7 @@ public sealed class PlacedScene(IReadOnlyList<Thing> things) : IScene
             [("Movement", moving - moving0), ("Movement of the drops", flying.Sum(b => b.Moving + b.MovingGone)), ("Heat", heat - heat0), ("Light and rays", air.Glowed), ("Left the scene", air.Left)],
             [],
             [
-                "The boxes never move, never break and take no heat from the air. What's thinner than a cell is made as thick as one.",
+                "The boxes and models never move, never break and take no heat from the air. What's thinner than a cell is made as thick as one.",
                 .. late && dials.SlowSound > 0 ? ["Sound wasn't slowed down, because there are bombs that go off later."] : Array.Empty<string>(),
                 .. !late && dials.SlowSound > 0 ? [$"Sound was slowed down {Dials.Text(Math.Round(air.Slower, 1))} times at the end. Heat that left the scene since then partly counts as still there."] : Array.Empty<string>(),
             ]);

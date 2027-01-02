@@ -23,6 +23,8 @@ namespace NJFLab.Viewer
         /// <summary>How wide the film is, compared to how high. Above 0 it shows what's in the picture.</summary>
         public float shape;
         public Bounds air;
+        /// <summary>The model of a thing, if it has one.</summary>
+        public Func<Thing, ModelFile> model = _ => null;
         /// <summary>There's a picture behind the lines, so the ground stays in the background.</summary>
         public bool faint;
 
@@ -74,7 +76,7 @@ namespace NJFLab.Viewer
             foreach (var t in System.Linq.Enumerable.Concat(things, film != null ? holds : Array.Empty<Thing>()))
             {
                 float far;
-                if (!t.IsBox)
+                if (!t.IsBox && !t.IsModel)
                 {
                     Vector3 place = t.Place;
                     far = Far(place);
@@ -142,9 +144,20 @@ namespace NJFLab.Viewer
 
             foreach (var t in things)
             {
-                if (!t.IsBox) continue;
+                if (!t.IsBox && !t.IsModel) continue;
                 var c = Corners(t);
                 var color = t == selected ? Chosen : Box;
+                if (model(t) is { } shape3D)
+                {
+                    // Its own edges, and only the box around it when it's selected
+                    var turn = Quaternion.Euler(0, -t.turn, 0);
+                    Vector3 grows = new(t.wide / Mathf.Max(shape3D.size.x, 1e-4f), t.high / Mathf.Max(shape3D.size.y, 1e-4f), t.deep / Mathf.Max(shape3D.size.z, 1e-4f));
+                    var ends = shape3D.Edges;
+                    Stroke(new Color(color.r, color.g, color.b, faint ? 0.35f : 0.8f), 1, () => { for (int n = 0; n < ends.Length; n += 2) Between(t.Place + turn * Vector3.Scale(ends[n], grows), t.Place + turn * Vector3.Scale(ends[n + 1], grows)); });
+                    if (t == selected) Stroke(new Color(color.r, color.g, color.b, 0.5f), 1, () => Frame(c));
+                    Name(t, new Vector3(t.x, t.y + t.high, t.z), 0, color);
+                    continue;
+                }
                 if (Array.TrueForAll(c, p => Far(p) > 0.1f))
                 {
                     pen.fillColor = new Color(color.r, color.g, color.b, 0.07f);

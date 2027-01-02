@@ -15,15 +15,24 @@ namespace NJFLab.Viewer
         public float delay;
         /// <summary>For a light: how far away it can be (m) and still light up something white completely, and its color. A tint of 0 is white.</summary>
         public float reach = 10, hue = 30, tint = 0.3f;
+        /// <summary>For a model: its file in the folder models of the project, and what each part is made of if that isn't what was guessed.</summary>
+        public string model = "";
+        public string[] stuffs = Array.Empty<string>();
         public bool IsBomb => kind == "bomb";
         public bool IsLight => kind == "light";
         public bool IsBox => kind == "box";
+        public bool IsModel => kind == "model";
+        /// <summary>What a part of a model is made of.</summary>
+        public string StuffOf(int part, ModelFile of) => part < stuffs.Length && stuffs[part] != "" ? stuffs[part] : of.parts[part].stuff;
+        public void SetStuff(int part, string to, ModelFile of) => stuffs = of.parts.Select((_, n) => n == part ? to : StuffOf(n, of)).ToArray();
+        /// <summary>Makes all of it larger or smaller, so it keeps its shape.</summary>
+        public void Resize(float to) { float times = to / high; (wide, high, deep) = (wide * times, to, deep * times); }
         public Vector3 Place { get => new(x, y, z); set => (x, y, z) = (value.x, value.y, value.z); }
         /// <summary>How bright it is, the way Unity counts.</summary>
         public Vector3 Shines { get { var c = Color.HSVToRGB(Mathf.Repeat(hue / 360, 1), Mathf.Clamp01(tint), 1).linear; return new Vector3(c.r, c.g, c.b) * (reach * reach); } }
         /// <summary>How large the ball of fuel is before it's thrown out (m).</summary>
         public float Radius => 0.3f * Mathf.Pow(Mathf.Max(fuel, 0) / 10, 1 / 3f);
-        public Thing Copy() => (Thing)MemberwiseClone();
+        public Thing Copy() { var made = (Thing)MemberwiseClone(); made.stuffs = (string[])stuffs.Clone(); return made; }
     }
 
     /// <summary>Everything that's needed to make a film: what's in the scene, how it's calculated, how it looks and how long it is.</summary>

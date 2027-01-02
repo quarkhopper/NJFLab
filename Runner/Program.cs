@@ -7,6 +7,8 @@ const string Help = """
     run <scene> [--dial value ...]      calculates a scene once, and saves the frames if it moves
         --out folder  puts the frames there, and what it says in run.txt. The app uses this
         --things file what the scene `placed` has in it, as JSON
+        --models folder  where the models are that are in it
+    import <file.fbx> <folder>          makes a model of it that can go in a scene, and says what it's made of
     ladder <scene> [--dial value ...]   calculates it finer and finer, and makes a page of that
         --rungs 3     how many resolutions, each half the size of the one before. The dials you give are the coarsest
         --keep        if it's good, keep these numbers in Baselines to compare the next ladder with
@@ -31,6 +33,7 @@ try
     {
         "run" => Run(args),
         "ladder" => Climb(args),
+        "import" => Import(args),
         "film" => MakeFilm(args),
         "detail" => AddDetail(args),
         "dials" => Print(Dials.All.Select(d => $"{d.Name,-16} {Dials.Text(d.Default) + " " + d.Unit,-10} {d.What}")),
@@ -47,7 +50,7 @@ try
         _ => Print([Help]),
     };
 }
-catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or InvalidDataException)
 {
     Console.Error.WriteLine(e.Message);
     return 1;
@@ -75,8 +78,11 @@ static int Run(string[] args)
     at = Array.IndexOf(args, "--things");
     string? things = at > 0 && at + 1 < args.Length ? args[at + 1] : null;
     if (things != null) args = [.. args[..at], .. args[(at + 2)..]];
+    at = Array.IndexOf(args, "--models");
+    string? models = at > 0 && at + 1 < args.Length ? args[at + 1] : null;
+    if (models != null) args = [.. args[..at], .. args[(at + 2)..]];
     var (scene, dials, _, _) = Read(args, ladder: false);
-    if (things != null) scene = scene is PlacedScene ? PlacedScene.Load(things) : throw new ArgumentException($"--things only goes with the scene placed, and not {scene.Name}");
+    if (things != null) scene = scene is PlacedScene ? PlacedScene.Load(things, models) : throw new ArgumentException($"--things only goes with the scene placed, and not {scene.Name}");
     var clock = System.Diagnostics.Stopwatch.StartNew();
     string frames = to ?? Path.Combine(Root(), "Runs", scene.Name, "run-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Environment.ProcessId);
     int saved = 0;
@@ -98,6 +104,18 @@ static int Run(string[] args)
     if (saved > 1 && solid && !fire) // Unity draws fire
         MakeFilm(["film", frames]);
     Console.WriteLine($"Took {clock.Elapsed.TotalSeconds:0.0} s");
+    return 0;
+}
+
+static int Import(string[] args)
+{
+    if (args.Length < 3 || !File.Exists(args[1])) throw new ArgumentException("Which file, and in which folder should the model go?");
+    var model = Model.Import(args[1]);
+    Directory.CreateDirectory(args[2]);
+    string to = Path.Combine(args[2], Path.GetFileNameWithoutExtension(args[1]) + ".njm");
+    model.Save(to);
+    Console.WriteLine($"{to}: {model.Size.X:0.0} x {model.Size.Y:0.0} x {model.Size.Z:0.0} m, {model.Of.Length} triangles{(model.RealHeight > 0 ? $", and probably {model.RealHeight} m high in reality" : "")}");
+    foreach (var p in model.Parts) Console.WriteLine($"{p.Name,-16} {p.Stuff,-12} {p.Area,8:0.0} m2");
     return 0;
 }
 

@@ -592,11 +592,21 @@ bool Blocked(float3 at)
     return i >= 0 && Covered[i] != 0;
 }
 
+// If there's a way around where two walls only touch with an edge. Reaches in Fire.cs says why
+bool Reaches(float3 was, float3 to)
+{
+    if (CellAt(was) == CellAt(to)) return true;
+    bool x = !Blocked(float3(to.x, was.yz)), y = !Blocked(float3(was.x, to.y, was.z)), z = !Blocked(float3(was.xy, to.z));
+    bool xy = !Blocked(float3(to.xy, was.z)), xz = !Blocked(float3(to.x, was.y, to.z)), yz = !Blocked(float3(was.x, to.yz));
+    return (x && (xy || xz)) || (y && (xy || yz)) || (z && (xz || yz));
+}
+
 void Bounce(float3 before, inout float3 place, inout float3 speed)
 {
-    if (Blocked(place))
+    bool into = Blocked(place);
+    if (into || !Reaches(before, place))
     {
-        if (!Blocked(before))
+        if (!into || !Blocked(before))
         {
             float3 at = before;
             if (Blocked(float3(place.x, at.yz))) speed.x = 0; else at.x = place.x;

@@ -47,9 +47,9 @@ namespace NJFLab.Viewer
             ("fuel", "bomb", "Jet fuel of a bomb, in kg. A ton is 1000", 0.01f, 100000, t => t.fuel, (t, v) => t.fuel = v),
             ("delay", "bomb", "When a bomb goes off, in s after the start", 0, 120, t => t.delay, (t, v) => t.delay = v),
             ("width", "box", "Width of a box, in m along x", 0.01f, 1000, t => t.wide, (t, v) => t.wide = v),
-            ("height", "box", "Height of a box, in m", 0.01f, 1000, t => t.high, (t, v) => t.high = v),
+            ("height", "box model", "Height of a box or a model, in m. A model keeps its shape", 0.01f, 1000, t => t.high, (t, v) => { if (t.IsModel) t.Resize(v); else t.high = v; }),
             ("depth", "box", "Depth of a box, in m along z", 0.01f, 1000, t => t.deep, (t, v) => t.deep = v),
-            ("turned", "box", "How far a box is turned, seen from above, in degrees", -360, 360, t => t.turn, (t, v) => t.turn = v),
+            ("turned", "box model", "How far a box or a model is turned, seen from above, in degrees", -360, 360, t => t.turn, (t, v) => t.turn = v),
             ("reach", "light", "How far away a light can be, in m, and still light up something white completely. Twice as far is four times as bright", 0, 1000, t => t.reach, (t, v) => t.reach = v),
             ("color", "light", "Color of a light in degrees: 0 red, 30 orange, 60 yellow, 120 green, 240 blue, 300 purple", 0, 360, t => t.hue, (t, v) => t.hue = v),
             ("color_strength", "light", "How strong the color of a light is: 0 is white", 0, 1, t => t.tint, (t, v) => t.tint = v),
@@ -101,6 +101,17 @@ namespace NJFLab.Viewer
                 if (a.ContainsKey("new_name")) t.name = Word(a, "new_name");
                 Fill(t, a);
                 return $"{t.name} is now {Json.Write(Of(t))}";
+            });
+            Now("set_material", "Says what a part of an imported model is made of. The parts and the guesses are in get_project. Glass doesn't stop the explosion, and Left out takes the part away. The others act the same for now.", true,
+                Json.Of(("name", Text("What the model is called")), ("part", Number("The number of the part", 1, 1000)), ("material", OneOf("What it's made of", ModelFile.Stuffs))), new[] { "name", "part", "material" }, a =>
+            {
+                var t = Find(a);
+                var file = app.ModelOf(t) ?? throw new ArgumentException($"{t.name} isn't a model");
+                int part = (int)(Value(a, "part", 1, file.parts.Length) ?? throw new ArgumentException("Which part?")) - 1;
+                string to = Word(a, "material");
+                if (!ModelFile.Stuffs.Contains(to)) throw new ArgumentException($"The material has to be one of {string.Join(", ", ModelFile.Stuffs)}");
+                app.Edit(() => t.SetStuff(part, to, file));
+                return $"Part {part + 1} ({file.parts[part].name}) of {t.name} is {to} now";
             });
             Now("remove_thing", "Takes something out of the scene.", true, Json.Of(("name", Text("What it's called"))), new[] { "name" }, a => { var t = Find(a); app.Delete(t); return $"Removed {t.name}"; });
             Now("change_simulation", "Changes settings of the simulation, by the names under simulation in list_settings. It needs a new calculation after that.", true, Json.Of(("settings", Settings)), new[] { "settings" }, a =>
@@ -199,7 +210,7 @@ namespace NJFLab.Viewer
         static void Check(Dictionary<string, object> a, string kind)
         {
             foreach (var p in Parts)
-                if (Value(a, p.Name, p.Low, p.High) != null && p.For != "" && p.For != kind) throw new ArgumentException($"A {kind} has no {p.Name}");
+                if (Value(a, p.Name, p.Low, p.High) != null && p.For != "" && !p.For.Split(' ').Contains(kind)) throw new ArgumentException($"A {kind} has no {p.Name}");
         }
         static void Fill(Thing t, Dictionary<string, object> a)
         {
@@ -209,10 +220,15 @@ namespace NJFLab.Viewer
 
         // ---------------------------------------------------------------- what it says
 
-        static Dictionary<string, object> Of(Thing t)
+        Dictionary<string, object> Of(Thing t)
         {
             var made = Json.Of(("kind", t.kind), ("name", t.name));
-            foreach (var p in Parts) if (p.For == "" || p.For == t.kind) made[p.Name] = p.Get(t);
+            foreach (var p in Parts) if (p.For == "" || p.For.Split(' ').Contains(t.kind)) made[p.Name] = p.Get(t);
+            if (app.ModelOf(t) is { } file)
+            {
+                (made["width"], made["depth"], made["probable_height"]) = (t.wide, t.deep, file.realHeight > 0 ? file.realHeight : null);
+                made["parts"] = file.parts.Select((p, n) => Json.Of(("number", n + 1), ("name", p.name), ("color", "#" + ColorUtility.ToHtmlStringRGB(p.color)), ("m2", Math.Round(p.area * Mathf.Pow(t.high / file.size.y, 2), 1)), ("guess", p.stuff), ("material", t.StuffOf(n, file)))).ToList();
+            }
             return made;
         }
         IEnumerable<DialInfo> Dials() => (app.Placed ?? throw new InvalidOperationException("The simulator is still starting. Try again in a moment")).dials.Where(d => d.name is not ("duration" or "framesPerSecond" or "graphics"));

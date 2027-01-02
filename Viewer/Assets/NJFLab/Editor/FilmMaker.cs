@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -41,6 +42,10 @@ namespace NJFLab.Viewer
                 crumbs = Number("crumbs", normal.crumbs), loose = Number("loose", normal.loose), uneven = Number("uneven", normal.uneven), finer = (int)Number("finer", normal.finer),
                 bits = Number("bits", normal.bits), fleck = Number("fleck", normal.fleck), shutter = Number("shutter", normal.shutter), gritFire = Gritty("Fire", normal.gritFire), gritSmoke = Gritty("Smoke", normal.gritSmoke), gritDust = Gritty("Dust", normal.gritDust), gritFog = Gritty("Fog", normal.gritFog),
             });
+            // The models that it was made with
+            if (File.Exists(Path.Combine(frames, "things.json")))
+                player.SetModels(JsonUtility.FromJson<Project>(File.ReadAllText(Path.Combine(frames, "things.json"))).things.Where(t => t.IsModel)
+                    .Select(t => (t, ModelFile.Load(Path.Combine(Argument("models") ?? Path.Combine(frames, "..", "models"), t.model)))).Where(m => m.Item2 != null).ToList());
             Directory.CreateDirectory(to);
             var target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             var picture = new Texture2D(width, height, TextureFormat.BGRA32, false);

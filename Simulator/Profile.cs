@@ -1,0 +1,107 @@
+using System.Numerics;
+
+namespace NJFLab.Simulator;
+
+/// <summary>
+/// Guesses what an imported model is made of, and how large it is in reality. It looks at each loose piece: the name and color of its material, how
+/// steep it is, where it is and how flat. Pieces with the same name that get another guess become parts of their own. It's only a suggestion, and
+/// whoever imports it can change it.
+/// </summary>
+public static class Profile
+{
+    public const string Glass = "Glass", Open = "Left out";
+    /// <summary>What a part can be made of. Glass breaks at the first push, so it doesn't stop any air.</summary>
+    public static readonly string[] Stuffs = ["Brick", "Concrete", "Stone", "Plaster", "Wood", "Roof tiles", "Metal", Glass, Open];
+    public static bool Stops(string stuff) => stuff != Glass && stuff != Open;
+
+    const float Door = 2.3f; // m, with its frame
+
+    static readonly (string Word, string Stuff)[] Words =
+    [
+        ("glass", Glass), ("window", Glass), ("pane", Glass), ("brick", "Brick"), ("roof", "Roof tiles"), ("shingle", "Roof tiles"), ("tile", "Roof tiles"), ("wood", "Wood"), ("door", "Wood"), ("plank", "Wood"), ("timber", "Wood"),
+        ("concrete", "Concrete"), ("cement", "Concrete"), ("metal", "Metal"), ("steel", "Metal"), ("iron", "Metal"), ("copper", "Metal"), ("alumin", "Metal"), ("stone", "Stone"), ("marble", "Stone"), ("plaster", "Plaster"), ("stucco", "Plaster"),
+    ];
+
+    sealed class Piece
+    {
+        public int Slot;
+        public float Area, Steep, Sloped;
+        public Vector3 Low = new(float.MaxValue), High = new(float.MinValue);
+        public string Stuff = "";
+        public Vector3 Size => High - Low;
+    }
+
+    public static void Fill(Model model, IReadOnlyList<(string Name, Vector3 Color)> slots)
+    {
+        // Points at the same place are one point, or every face would be a loose piece
+        float grain = model.Size.Length() * 1e-5f;
+        var same = new Dictionary<(int, int, int), int>();
+        int[] weld = [.. model.Points.Select(p => { var k = ((int)MathF.Round(p.X / grain), (int)MathF.Round(p.Y / grain), (int)MathF.Round(p.Z / grain)); return same.TryGetValue(k, out int n) ? n : same[k] = same.Count; })];
+        var root = new Dictionary<(int Slot, int Point), (int, int)>();
+        (int, int) Root((int, int) of) { while (root.TryGetValue(of, out var up) && up != of) of = root[of] = root.GetValueOrDefault(up, up); return of; }
+        for (int t = 0; t < model.Of.Length; t++)
+            for (int n = 1; n < 3; n++) root[Root((model.Of[t], weld[model.Corners[3 * t]]))] = Root((model.Of[t], weld[model.Corners[3 * t + n]]));
+
+        var pieces = new Dictionary<(int, int), Piece>();
+        var mine = new Piece[model.Of.Length];
+        for (int t = 0; t < mine.Length; t++)
+        {
+            var key = Root((model.Of[t], weld[model.Corners[3 * t]]));
+            if (!pieces.TryGetValue(key, out var piece)) pieces[key] = piece = new() { Slot = model.Of[t] };
+            mine[t] = piece;
+            Vector3 a = model.Points[model.Corners[3 * t]], b = model.Points[model.Corners[3 * t + 1]], c = model.Points[model.Corners[3 * t + 2]], across = Vector3.Cross(b - a, c - a);
+            float area = across.Length() / 2, up = area > 0 ? MathF.Abs(across.Y) / 2 / area : 0;
+            piece.Area += area;
+            if (up < 0.3f) piece.Steep += area; else if (up < 0.97f) piece.Sloped += area;
+            foreach (var p in new[] { a, b, c }) (piece.Low, piece.High) = (Vector3.Min(piece.Low, p), Vector3.Max(piece.High, p));
+        }
+        foreach (var piece in pieces.Values) piece.Stuff = Guess(piece, slots[piece.Slot], model.Size);
+
+        var groups = pieces.Values.GroupBy(p => (p.Slot, p.Stuff)).OrderByDescending(g => g.Sum(p => p.Area)).ToList();
+        model.Parts = [.. groups.Select(g => new Model.Part(slots[g.Key.Slot].Name, slots[g.Key.Slot].Color.X, slots[g.Key.Slot].Color.Y, slots[g.Key.Slot].Color.Z, g.Key.Stuff, g.Sum(p => p.Area), g.Count()))];
+        var number = groups.Select((g, n) => (g.Key, n)).ToDictionary(p => p.Key, p => p.n);
+        for (int t = 0; t < mine.Length; t++) model.Of[t] = number[(mine[t].Slot, mine[t].Stuff)];
+        model.RealHeight = RealHeight(pieces.Values, model.Size);
+    }
+
+    static string Guess(Piece p, (string Name, Vector3 Color) slot, Vector3 all)
+    {
+        foreach (var (word, stuff) in Words) if (slot.Name.Contains(word, StringComparison.OrdinalIgnoreCase)) return stuff;
+        var (r, g, b) = (slot.Color.X, slot.Color.Y, slot.Color.Z);
+        float light = 0.21f * r + 0.72f * g + 0.07f * b, most = MathF.Max(r, MathF.Max(g, b)), least = MathF.Min(r, MathF.Min(g, b));
+        bool gray = most - least < 0.25f * most + 0.01f, steep = p.Steep > 0.6f * p.Area, sloped = p.Sloped > 0.4f * p.Area;
+        float flat = MathF.Min(p.Size.X, p.Size.Z), wide = MathF.Max(p.Size.X, p.Size.Z);
+        // Windows are the dark panes: upright, flat, and much smaller than the building
+        if (gray && light < 0.1f && steep && flat < 0.1f * p.Size.Y && p.Size.Y < 0.4f * all.Y && wide < 0.4f * MathF.Max(all.X, all.Z)) return Glass;
+        if (sloped && p.High.Y > 0.5f * all.Y) return "Roof tiles";
+        if (!gray && r > 1.2f * g && g > 1.2f * b && light < 0.2f) return "Wood"; // brown
+        if (!gray && r > 1.8f * g) return "Brick"; // red
+        return light > 0.3f ? "Plaster" : gray ? "Stone" : "Plaster";
+    }
+
+    /// <summary>
+    /// Doors are about the same everywhere. They're what stands on the ground, is made of wood, and is higher than it's wide. Flat pieces that touch
+    /// are one door, because they often come in panels.
+    /// </summary>
+    static float RealHeight(IEnumerable<Piece> pieces, Vector3 all)
+    {
+        float near = 0.01f * all.Y;
+        var doors = new List<(Vector3 Low, Vector3 High)>();
+        foreach (var p in pieces.Where(p => p.Stuff == "Wood" && p.Steep > 0.5f * p.Area && p.High.Y < 0.5f * all.Y))
+        {
+            var (low, high) = (p.Low, p.High);
+            for (int n = doors.Count - 1; n >= 0; n--)
+            {
+                var d = doors[n];
+                if (d.Low.X > high.X + near || d.High.X < low.X - near || d.Low.Y > high.Y + near || d.High.Y < low.Y - near || d.Low.Z > high.Z + near || d.High.Z < low.Z - near) continue;
+                Vector3 both = Vector3.Max(high, d.High) - Vector3.Min(low, d.Low);
+                if (MathF.Min(both.X, both.Z) > 0.35f * both.Y) continue; // a porch next to it isn't a part of the door
+                (low, high) = (Vector3.Min(low, d.Low), Vector3.Max(high, d.High));
+                doors.RemoveAt(n);
+            }
+            doors.Add((low, high));
+        }
+        var found = doors.Select(d => d.High - d.Low).Zip(doors, (size, d) => (Size: size, d.Low.Y)).Where(d => d.Y < 0.12f * all.Y && d.Size.Y > 0.06f * all.Y && d.Size.Y > 1.1f * MathF.Max(d.Size.X, d.Size.Z)).Select(d => d.Size.Y).Order().ToList();
+        return found.Count == 0 ? 0 : MathF.Round(all.Y * Door / found[found.Count / 2] * 2) / 2;
+    }
+}

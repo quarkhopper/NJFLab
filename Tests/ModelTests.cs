@@ -1,0 +1,176 @@
+using System.IO.Compression;
+using System.Numerics;
+using System.Text;
+using NJFLab.Simulator;
+using Xunit;
+
+namespace NJFLab.Tests;
+
+public class ModelTests
+{
+    /// <summary>A binary FBX with a room of 2 x 1 x 3 (in units of 1 cm, times 100) without a front wall if it's open, and a pane of glass in front of it.</summary>
+    static byte[] File(bool open, bool packed)
+    {
+        double[] v = [-1, 0, -1.5, 1, 0, -1.5, 1, 1, -1.5, -1, 1, -1.5, -1, 0, 1.5, 1, 0, 1.5, 1, 1, 1.5, -1, 1, 1.5];
+        var faces = new List<int[]> { new[] { 0, 1, 5, 4 }, new[] { 3, 7, 6, 2 }, new[] { 0, 4, 7, 3 }, new[] { 1, 2, 6, 5 }, new[] { 0, 3, 2, 1 } };
+        var which = new List<int> { 0, 0, 0, 0, 0 };
+        if (!open) { faces.Add([4, 5, 6, 7]); which.Add(1); }
+        int[] corners = [.. faces.SelectMany(f => f[..^1].Append(~f[^1]))];
+        static byte[] Value(object of, bool packed)
+        {
+            var to = new MemoryStream();
+            var w = new BinaryWriter(to);
+            void Array<T>(char kind, T[] a, int size) where T : struct
+            {
+                byte[] raw = new byte[a.Length * size];
+                Buffer.BlockCopy(a, 0, raw, 0, raw.Length);
+                if (packed) { var z = new MemoryStream(); using (var p = new ZLibStream(z, CompressionLevel.Optimal)) p.Write(raw); raw = z.ToArray(); }
+                w.Write((byte)kind); w.Write(a.Length); w.Write(packed ? 1 : 0); w.Write(raw.Length); w.Write(raw);
+            }
+            switch (of)
+            {
+                case string s: byte[] text = Encoding.UTF8.GetBytes(s); w.Write((byte)'S'); w.Write(text.Length); w.Write(text); break;
+                case long l: w.Write((byte)'L'); w.Write(l); break;
+                case int i: w.Write((byte)'I'); w.Write(i); break;
+                case double d: w.Write((byte)'D'); w.Write(d); break;
+                case double[] d: Array('d', d, 8); break;
+                case int[] i: Array('i', i, 4); break;
+            }
+            return to.ToArray();
+        }
+        var file = new MemoryStream();
+        var to = new BinaryWriter(file);
+        void Node(string name, object[] values, params Action[] inside)
+        {
+            long start = file.Position;
+            byte[][] all = [.. values.Select(x => Value(x, packed))];
+            to.Write(0); to.Write(all.Length); to.Write(all.Sum(a => a.Length)); to.Write((byte)name.Length); to.Write(Encoding.ASCII.GetBytes(name));
+            foreach (var a in all) to.Write(a);
+            foreach (var each in inside) each();
+            if (inside.Length > 0) to.Write(new byte[13]);
+            long end = file.Position;
+            file.Position = start; to.Write((int)end); file.Position = end;
+        }
+        Action P(string name, params object[] values) => () => Node("P", [name, "", "", "", .. values]);
+        Action Color(long id, string name, double r, double g, double b) => () => Node("Material", [id, name + "\0\u0001Material", ""], () => Node("Properties70", [], P("DiffuseColor", r, g, b)));
+        Action Link(long child, long parent) => () => Node("C", ["OO", child, parent]);
+        to.Write(Encoding.ASCII.GetBytes("Kaydara FBX Binary  \0\u001a\0")); to.Write(7400);
+        Node("GlobalSettings", [], () => Node("Properties70", [], P("UpAxis", 1), P("UnitScaleFactor", 1.0)));
+        Node("Objects", [],
+            () => Node("Geometry", [1L, "\0\u0001Geometry", "Mesh"], () => Node("Vertices", [v]), () => Node("PolygonVertexIndex", [corners]), () => Node("LayerElementMaterial", [0], () => Node("Materials", [which.ToArray()]))),
+            () => Node("Model", [2L, "Room\0\u0001Model", "Mesh"], () => Node("Properties70", [], P("Lcl Scaling", 100.0, 100.0, 100.0), P("Lcl Translation", 500.0, 0.0, 0.0))),
+            Color(3, "Bricks", 0.5, 0.1, 0.1), Color(4, "WindowGlass", 0, 0, 0));
+        Node("Connections", [], Link(2, 0), Link(1, 2), Link(3, 2), Link(4, 2));
+        to.Write(new byte[13]);
+        return file.ToArray();
+    }
+
+    static Model Room(bool open, bool packed = true)
+    {
+        string file = Path.Combine(Path.GetTempPath(), $"porkshop-{Guid.NewGuid():N}.fbx");
+        System.IO.File.WriteAllBytes(file, File(open, packed));
+        try { return Model.Import(file); } finally { System.IO.File.Delete(file); }
+    }
+
+    [Theory, InlineData(true), InlineData(false)]
+    public void ReadsAnFbx(bool packed)
+    {
+        var m = Room(false, packed);
+        Assert.Equal(new Vector3(2, 1, 3), m.Size); // moved back to the middle, and in meters
+        Assert.Equal(12, m.Of.Length);
+        Assert.Equal([("Bricks", "Brick"), ("WindowGlass", Profile.Glass)], m.Parts.Select(p => (p.Name, p.Stuff)));
+        Assert.Equal(20, m.Parts[0].Area, 1e-3);
+        Assert.Equal(2, m.Parts[1].Area, 1e-3);
+        // The glass was at the front (+z), and that's the other side in the app
+        Assert.All(Enumerable.Range(0, 12).Where(t => m.Of[t] == 1), t => Assert.Equal(-1.5f, m.Points[m.Corners[3 * t]].Z, 1e-4f));
+
+        string file = Path.GetTempFileName();
+        m.Save(file);
+        var same = Model.Load(file);
+        System.IO.File.Delete(file);
+        Assert.Equal((m.Size, m.Points.Length, m.Corners.Length), (same.Size, same.Points.Length, same.Corners.Length));
+        Assert.Equal(m.Parts, same.Parts);
+    }
+
+    [Fact]
+    public void DamagedFilesSaySo()
+    {
+        byte[] good = File(false, true);
+        var dice = new Random(1);
+        Assert.Throws<InvalidDataException>(() => FbxNode.Read(new byte[100]));
+        for (int n = 0; n < 300; n++)
+        {
+            byte[] bad = n % 2 == 0 ? good[..dice.Next(40, good.Length)] : [.. good];
+            if (n % 2 == 1) for (int k = 0; k < 5; k++) bad[dice.Next(27, bad.Length)] = (byte)dice.Next(256);
+            string file = Path.Combine(Path.GetTempPath(), $"porkshop-{Guid.NewGuid():N}.fbx");
+            System.IO.File.WriteAllBytes(file, bad);
+            try { Model.Import(file); } catch (InvalidDataException) { } finally { System.IO.File.Delete(file); }
+        }
+    }
+
+    /// <summary>However it's turned, air gets nowhere through the surface, and a wall is at most a cell thick.</summary>
+    [Theory, InlineData(0, 0.1), InlineData(17, 0.1), InlineData(45, 0.13), InlineData(80, 0.31)]
+    public void WallsHaveNoHoles(double degrees, double cell)
+    {
+        var m = Room(false);
+        int n = (int)(5 / cell);
+        double cos = Math.Cos(degrees * Math.PI / 180), sin = Math.Sin(degrees * Math.PI / 180);
+        bool[] Cells(bool glass)
+        {
+            var cells = new bool[n * n * n];
+            m.Mark(cells, n, n, n, cell, p => new(2.5 + cos * p.X - sin * p.Z, 2 + 0.7 * p.Y + 0.4 * p.X, 2.5 + sin * p.X + cos * p.Z), part => glass || Profile.Stops(m.Parts[part].Stuff));
+            return cells;
+        }
+        bool Inside(bool[] walls)
+        {
+            var seen = new bool[walls.Length];
+            var todo = new Stack<int>([0]);
+            while (todo.TryPop(out int i))
+            {
+                if (seen[i] || walls[i]) continue;
+                seen[i] = true;
+                int x = i % n, y = i / n % n, z = i / n / n;
+                if (x > 0) todo.Push(i - 1); if (x < n - 1) todo.Push(i + 1);
+                if (y > 0) todo.Push(i - n); if (y < n - 1) todo.Push(i + n);
+                if (z > 0) todo.Push(i - n * n); if (z < n - 1) todo.Push(i + n * n);
+            }
+            return seen[(int)(2.5 / cell) + n * ((int)(2.35 / cell) + n * (int)(2.5 / cell))];
+        }
+        bool[] closed = Cells(true);
+        Assert.False(Inside(closed));
+        Assert.True(Inside(Cells(false))); // through the window, once the glass is gone
+        Assert.InRange(closed.Count(c => c) * cell * cell, 22 * 0.7, 22 * 1.8);
+    }
+
+    /// <summary>A bomb in a closed room keeps its fire inside, and without the window the fire comes out of that side.</summary>
+    [Theory, InlineData(0), InlineData(30)]
+    public void FireOnlyComesOutOfTheWindow(double turn)
+    {
+        var model = Room(false);
+        var house = new Thing("model", "House", Wide: 4, High: 3, Deep: 5, Turn: turn, Model: "room");
+        var dials = new PlacedScene().Standard.With("airCell", 0.25).With("duration", 0.1).With("fuelBits", 5000).With("graphics", 0);
+        double cos = Math.Cos(turn * Math.PI / 180), sin = Math.Sin(turn * Math.PI / 180);
+        // How far the soot gets, out of the front (-z) and to any other side
+        (double Front, double Other) Far(string window)
+        {
+            Frame? last = null;
+            new PlacedScene([new("bomb", "Bomb", Y: 1.5, Fuel: 1), house with { Stuffs = ["Brick", window] }], _ => model).Run(dials, f => last = f);
+            Assert.Empty(last!.Tets); // the app draws the model itself
+            var fire = last.Fire!;
+            double front = -9, other = -9;
+            for (int i = 0; i < fire.Values.Length / 2; i++)
+            {
+                if ((double)fire.Values[2 * i + 1] < 1e-3) continue;
+                double x = fire.Low.X + (i % fire.Wide + 0.5) * fire.Cell, y = (i / fire.Wide % fire.High + 0.5) * fire.Cell, z = fire.Low.Z + (i / fire.Wide / fire.High + 0.5) * fire.Cell;
+                (x, z) = (cos * x + sin * z, cos * z - sin * x); // the way the house sees it
+                front = Math.Max(front, -z - 2.5);
+                if (-z < 2.5) other = Math.Max(other, Math.Max(Math.Abs(x) - 2, Math.Max(z - 2.5, y - 3)));
+            }
+            return (front, other);
+        }
+        var (shut, around) = Far("Brick");
+        Assert.InRange(shut, -2, 0.2);
+        Assert.InRange(around, -2, 0.2);
+        Assert.True(Far(Profile.Glass).Front > 1);
+    }
+}

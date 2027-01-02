@@ -1,5 +1,5 @@
 # What Porkshop does
-Porkshop calculates how things blow up, and makes a film of it. You place bombs, boxes, lights and the camera, choose how long the film is, and press Render film. Point at anything in the window to see at the bottom what it does.
+Porkshop calculates how things blow up, and makes a film of it. You place bombs, boxes, buildings, lights and the camera, choose how long the film is, and press Render film. Point at anything in the window to see at the bottom what it does.
 
 # Make a film
 - Choose **File > New or open project** and give it a name. It starts with one bomb.
@@ -18,6 +18,14 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs,
 - **Goes off after** makes a bomb wait, so bombs can go off one after the other.
 - A **light** lights up the ground, walls, smoke, dust and haze. **Reach** is how bright it is, and it can have a color. You can change lights after the explosion is calculated. A scene can have 8 of them.
 - **Ctrl+Z** undoes, **Ctrl+D** duplicates, and **Delete** deletes.
+
+# Import a building
+- **Add > Import model (FBX)** puts a model from another program in the scene, like a house. Programs like Blender can save those. It has to be a binary FBX, and pictures on its surface don't come along.
+- It looks for a door to guess how high the building is in reality. Check **Height** in the Inspector, because many models are made small.
+- Under that is what each part is made of. Those are guesses from its name, its color, its shape and where it is. Change what's wrong.
+- **Glass** doesn't stop the explosion, and **Left out** takes a part away. In many models the windows are only panes on a closed wall, and then no fire gets in.
+- The other materials all act the same for now. Nothing breaks yet, so they only matter later.
+- The explosion sees a wall as at least one cell thick, and it's drawn smooth. With large **cells**, small openings can be closed.
 
 # Look around and place the camera
 - In the **Scene** tab you look around freely, and the camera of the film is the green one. **Drag** it, and hold **Shift** for its height. Drag the green **cross** to choose what it looks at.
