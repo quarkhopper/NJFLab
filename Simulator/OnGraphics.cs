@@ -39,7 +39,7 @@ public sealed partial class Air
     }
 
     /// <summary>Everything that runs on the card.</summary>
-    public static string Programs() => string.Concat(new[] { "Air.hlsl", "Pieces.hlsl" }.Select(name => { using var file = typeof(Air).Assembly.GetManifestResourceStream(name)!; return new StreamReader(file).ReadToEnd(); }));
+    public static string Programs() => string.Concat(new[] { "Air.hlsl", "Pieces.hlsl", "Burning.hlsl" }.Select(name => { using var file = typeof(Air).Assembly.GetManifestResourceStream(name)!; return new StreamReader(file).ReadToEnd(); }));
 
     /// <summary>For walls that break, next to the air.</summary>
     public Graphics OwnCard()
@@ -51,8 +51,13 @@ public sealed partial class Air
     {
         if (changed) SendAir();
         walls.Blow(card!.Now[0], card.Now[1], card.Covered, slow, Cell, Wide, High, Deep, zero, Time);
+        if (light != null) walls.Heat(card.Now[0], card.Now[1], card.Now[2], card.Covered, light, carried?.Now);
         ahead = true;
     }
+
+    Graphics.List? light; // what shines in to each cell, if somebody wants to know
+    /// <summary>From now on it keeps how much light comes in to each cell, and what stands in it gets hot (Pieces.Kindle).</summary>
+    public void KeepLight() => light ??= OwnCard().Make<uint>(3 * count);
 
     Graphics.List? asked, answers;
     Graphics.List Ask(int[] cells)
@@ -325,7 +330,7 @@ public sealed partial class Air
             v.Axis = axis;
             c.Graphics.Set(v);
             int inner = axis == 0 ? High : Wide, outer = axis == 2 ? High : Deep;
-            c.Graphics.Run("Ray", [.. c.Now, c.Covered], [null, null, null, null, null, c.Shade, c.Gain, c.Rays], (inner + 7) / 8, (outer + 7) / 8);
+            c.Graphics.Run("Ray", [.. c.Now, c.Covered], [null, null, light, null, null, c.Shade, c.Gain, c.Rays], (inner + 7) / 8, (outer + 7) / 8);
         }
         c.All("Take", [], [null, c.Now[1], null, null, c.Stats, null, c.Gain]);
         c.Shone = true;

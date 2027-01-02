@@ -145,6 +145,13 @@ public sealed class Breaking
         }
     }
 
+    /// <summary>After Stand: from now on the walls get hot, and can burn and give dust.</summary>
+    public void Kindle(double burning, double dust)
+    {
+        pieces.Kindle(burning, dust, air.Fuel!.Heat);
+        air.KeepLight();
+    }
+
     /// <summary>Which panel of a wall, a roof or a floor it's in. They're laid like bricks, along the building itself.</summary>
     (int, int, int) Panel(Wall w)
     {
@@ -168,7 +175,7 @@ public sealed class Breaking
             var sides = new int[6 * pieces.Count];
             for (int p = cells.Length; p < pieces.Count; p++) sides[6 * p] = -2;
             for (int p = 0; p < cells.Length; p++)
-                for (int n = 0; n < 6; n++) sides[6 * p + n] = open[p] ? -2 : pieces.Held(p) || Next(cells[p], n / 2, n % 2 * 2 - 1) is not (>= 0 and var o) || air.IsBlocked(o) ? -1 : o;
+                for (int n = 0; n < 6; n++) sides[6 * p + n] = open[p] ? -2 : Next(cells[p], n / 2, n % 2 * 2 - 1) is not (>= 0 and var o) || air.IsBlocked(o) ? -1 : o;
             pieces.SendSides(sides);
             changed = false;
         }

@@ -41,13 +41,13 @@ namespace NJFLab.Viewer
         }
         /// <summary>Each explosion remembers its own look and camera, in a file with its frames.</summary>
         [Serializable] public sealed class Remembered { public Look look; public View view; }
-        [Serializable] sealed class Asked { public string run, scene; public string name, file, notes, hold; public bool right, shift, on; public int tab = -1, size = -1, filmSpeed = -1; public float seconds = -1; public List<Thing> things;
+        [Serializable] sealed class Asked { public string run, scene; public string name, file, notes, hold, old = ""; public bool right, shift, on; public int tab = -1, size = -1, filmSpeed = -1; public float seconds = -1; public List<Thing> things;
             public int frame = -1, playing = -1, width = 1920, height = 1080; public float speed = -1, x, y, toX = -1, toY = -1, scroll; public List<Turned> dials = new(); }
         [Serializable]
         sealed class Told
         {
             public State state; public Look look; public View view; public Project project; public Work work; public string film;
-            public int frames, drawn, done; public double time; public bool calculating, ready; public string status, wrong, says;
+            public int frames, drawn, done; public double time; public bool calculating, ready; public string status, wrong, says, replaces;
         }
 
         const long Room = 3L << 30; // for finished pictures, on the graphics card
@@ -162,7 +162,7 @@ namespace NJFLab.Viewer
             Save();
             var opened = there ? JsonUtility.FromJson<Project>(File.ReadAllText(FileOf(folder))) : Project.New();
             Directory.CreateDirectory(folder);
-            (project, state.project, selected) = (opened, name, null);
+            (project, state.project, selected, replaces) = (opened, name, null, "");
             (look, view) = (opened.look, opened.view);
             if (!(opened.free.distance > 0)) opened.free = new View { x = view.x, z = view.z, aim = view.aim, distance = view.distance * 1.7f, from = view.from + view.distance * 0.5f, turn = view.turn + 0.7f };
             undo.Clear();
@@ -284,6 +284,8 @@ namespace NJFLab.Viewer
                 if (!File.Exists(file)) return false;
                 // From before buildings could break
                 if (DialOf("breaks") > 0 && project.things.Any(t => ModelOf(t) != null) && !File.Exists(Path.Combine(OpenFolder, "shards.njs"))) return false;
+                // Or before they could burn
+                if (DialOf("breaks") > 0 && DialOf("burning") + DialOf("wallDust") > 0 && project.things.Any(t => ModelOf(t) != null) && !File.Exists(Path.Combine(OpenFolder, "00000.njh"))) return false;
                 if (sameFile != file) (sameFile, sameText) = (file, Same(File.ReadAllText(file)));
                 return sameText == Same(Inputs()) && Finished(OpenFolder);
             }
@@ -348,16 +350,25 @@ namespace NJFLab.Viewer
             filmNext = true;
         }
         /// <summary>Does the steps that are chosen. What an earlier run already made and still fits isn't made again.</summary>
-        public void Run()
+        /// <param name="old">What happens with an explosion that doesn't fit anymore: "keep" its files, or "delete" them. Empty asks first.</param>
+        public void Run(string old = "")
         {
-            exportNext = false;
+            (exportNext, replaces) = (false, "");
             if (project == null) { RenderFilm(); return; }
-            bool again = project.again;
+            bool simulated = !project.again && UpToDate;
+            string was = simulated || state.run == "" || !Directory.Exists(OpenFolder) ? "" : OpenFolder;
+            if (was != "" && old == "")
+            {
+                double size = new DirectoryInfo(was).EnumerateFiles().Sum(f => (double)f.Length) / 1e9;
+                string large = size < 0.1 ? $"{size * 1000:0} MB" : $"{size:0.0} GB";
+                replaces = $"{(project.again ? "You chose to calculate everything again" : "The scene changed since the last run")}. A new run takes the place of the explosion from {Directory.GetCreationTime(was):d MMMM, H:mm}{(filmFile != "" ? " and its film" : "")} in all tabs. "
+                    + $"Its files take {large}. Films that you exported somewhere else always stay.";
+                return;
+            }
             (project.again, unsaved) = (false, true);
-            bool simulated = !again && UpToDate;
             if (!project.renders)
             {
-                if (!simulated) { Simulate(); return; }
+                if (!simulated) { Simulate(); Clear(was, old == "delete"); return; }
                 ShowTab(3);
                 status = exported = "Nothing in the scene changed, so the simulation from before still fits";
                 return;
@@ -371,6 +382,47 @@ namespace NJFLab.Viewer
             }
             RenderFilm(!simulated);
             exportNext = project.exports;
+            Clear(was, old == "delete");
+        }
+        /// <summary>Why what this tab shows isn't up to date, or empty. Looked at once a second, because it compares the whole scene.</summary>
+        public string Outdated()
+        {
+            if (project == null || state.tab == 0 || state.run == "" || Busy) return "";
+            float now = UnityEngine.Time.unscaledTime;
+            if (now - outdatedLooked < 1 && outdatedTab == state.tab) return outdated;
+            (outdatedLooked, outdatedTab) = (now, state.tab);
+            return outdated = !UpToDate ? "Out of date: the scene changed since this run. Press Run to calculate it again"
+                : state.tab == 2 && filmFile != "" && project.filmOf != FilmOf() ? "Out of date: the look, the camera or the lights changed since this film. Press Run to render it again" : "";
+        }
+        string outdated = "";
+        float outdatedLooked = -10;
+        int outdatedTab;
+
+        /// <summary>What a new run would replace, as long as the window asks about it.</summary>
+        public string replaces = "";
+
+        /// <summary>Takes an explosion that doesn't fit anymore out of all tabs, so nobody looks at the wrong one.</summary>
+        void Clear(string folder, bool delete)
+        {
+            if (folder == "") return;
+            CloseFilm();
+            stage.player.Close();
+            reading.Clear();
+            (standing, state.run, state.frame, clock, filmFile) = ("", "", 0, 0, "");
+            (project.run, project.film, project.filmOf, unsaved) = ("", "", "", true);
+            Forget();
+            ShowTab(3);
+            // Only a run of this project, and never something else
+            string home = Path.GetFullPath(Home) + Path.DirectorySeparatorChar, at = Path.GetFullPath(folder);
+            if (delete && at.StartsWith(home, StringComparison.OrdinalIgnoreCase) && Path.GetFileName(at).StartsWith("run-", StringComparison.Ordinal) && File.Exists(Path.Combine(at, "things.json"))) doomed.Add(at);
+        }
+        readonly List<string> doomed = new(); // folders that go as soon as nothing reads them anymore
+        void DeleteOld()
+        {
+            foreach (string at in doomed.ToArray())
+                try { if (Directory.Exists(at)) Directory.Delete(at, true); doomed.Remove(at); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
         }
         bool exportNext;
         string FilmOf() => string.Join("\n", state.run, project.size, project.speed, JsonUtility.ToJson(look), JsonUtility.ToJson(view), JsonUtility.ToJson(new Recipe { things = project.things.Where(t => t.IsLight).ToList() }));
@@ -798,6 +850,7 @@ namespace NJFLab.Viewer
                     File.WriteAllText(Path.Combine(RunsFolder, ".tools.json"), Json.Write(tools.List("inputSchema")));
                 }
                 catch (Exception e) { status = $"Other programs can't steer this app yet: {e.Message}"; }
+            DeleteOld();
             FindRuns();
             if (unsaved && !Moving) Save();
             if (film != null || simulation.Folder == "") return;
@@ -1166,7 +1219,7 @@ namespace NJFLab.Viewer
                     case "POST /tab": ShowTab(asked.tab); break;
                     case "POST /simulate": Simulate(); break;
                     case "POST /steps": Edit(() => JsonUtility.FromJsonOverwrite(body, project)); break;
-                    case "POST /runsteps": Run(); break;
+                    case "POST /runsteps": Run(asked.old); break;
                     case "POST /preview": SetPreview(asked.on); break;
                     case "POST /render":
                         if (project != null)
@@ -1193,7 +1246,7 @@ namespace NJFLab.Viewer
                 request.Answer(JsonUtility.ToJson(new Told
                 {
                     state = state, look = look, view = view, project = project, work = Doing(), film = filmFile, frames = Frames, drawn = Drawn, time = Time, calculating = simulation.Running, ready = fresh,
-                    done = simulation.Folder != "" && Directory.Exists(simulation.Folder) ? Directory.GetFiles(simulation.Folder, "*.njf").Length : 0, status = status, wrong = wrong, says = simulation.Says,
+                    done = simulation.Folder != "" && Directory.Exists(simulation.Folder) ? Directory.GetFiles(simulation.Folder, "*.njf").Length : 0, status = status, wrong = wrong, says = simulation.Says, replaces = replaces,
                 }, true));
             }
             catch (Exception e)

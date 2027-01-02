@@ -12,6 +12,7 @@ cbuffer WallValues : register(b0)
     float ZeroZ;
     int Carries;                    // while it finds out how it carries itself, nothing breaks
     float Lasts;                    // how long the push of the air goes on (s)
+    float Burning, Lamp;            // how much gas comes off, against what's real, and light from nowhere (W/m2), for tests
 };
 // How hard it rubs, and how fast it comes back after bumping. Then how much harder it is to slide two pieces apart than to pull them apart. All assumptions.
 // And what stands has to carry itself with some room to spare

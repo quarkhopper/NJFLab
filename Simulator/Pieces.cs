@@ -30,7 +30,7 @@ public sealed record Stuff(string Name, double Stiffness, double Density, double
 ///
 /// All of it runs on the graphics card, next to the air, so nothing has to go back and forth. The laws are in Pieces.hlsl, and this sets it up.
 /// </summary>
-public sealed class Pieces(Graphics g, double size)
+public sealed partial class Pieces(Graphics g, double size)
 {
     const double Gravity = 9.81;
     /// <summary>Nothing carries sound faster than this (m/s). Glass and steel would need far shorter steps, and it doesn't show if they're less stiff.</summary>
@@ -44,7 +44,7 @@ public sealed class Pieces(Graphics g, double size)
         public int Pieces, Joints, Buckets, AirWide, AirHigh, AirDeep;
         public float Large, Tick, AirSlow, AirCell, ZeroX, ZeroY, ZeroZ;
         public int Carries;
-        public float Lasts;
+        public float Lasts, Burning, Lamp;
     }
     [StructLayout(LayoutKind.Sequential)]
     struct Three(Vec3 a) { public float X = (float)a.X, Y = (float)a.Y, Z = (float)a.Z; public readonly Vec3 Vec => new(X, Y, Z); }
@@ -388,6 +388,8 @@ public sealed class Pieces(Graphics g, double size)
         const int Most = 16;          // at once. A bit that lands can split again
         var done = new List<Burst>();
         int had = Count;
+        bool dusty = false;
+        if (warmList != null) { FetchHeat(); dusty = Powder(); }
         var holds = new int[had];
         var rate = new double[had];
         for (int j = 0; j < joints.Count; j++)
@@ -430,7 +432,12 @@ public sealed class Pieces(Graphics g, double size)
                 Vec3 far = pieces[p].Far.Vec + pieces[p].Rest.Vec + now - off;
                 pieces[b] = new() { Far = new(far), Turn = pieces[p].Turn, Speed = new(speed + Vec3.Cross(spin, now)), Spin = new(spin) };
                 after += Motion(b);
+                if (warmList == null) continue;
+                // It stays as hot as it was
+                warm[b] = warm[p] with { Took = 0, TookAir = 0, Gas = 0, Smoke = 0, Fine = warm[p].Fine / bits, Coarse = warm[p].Coarse / bits };
+                Powder(b, side * of.Thick * (along + over - 2) / bits);
             }
+            if (warmList != null) (warm[p].Fine, warm[p].Coarse) = (0, 0);
             // What the cracks take comes out of the hit, or else out of how fast it flies
             double takes = each * (along + over - 2), part = after > 0 ? Math.Sqrt((hit ? moves : moves - takes) / after) : 1;
             for (int b = first; b < Count; b++) (pieces[b].Speed, pieces[b].Spin) = (new(pieces[b].Speed.Vec * part), new(pieces[b].Spin.Vec * part));
@@ -440,8 +447,10 @@ public sealed class Pieces(Graphics g, double size)
             pieces[p] = new() { Far = new(new(0, -1e6, 0)) }; // out of the way
             done.Add(new(p, first, spots, level, of.Grain));
         }
+        if (warmList != null && (dusty || done.Count > 0)) g.Send<Warm>(warmList, warm);
         if (done.Count == 0) return done;
         values.Pieces = Count;
+        if (warmList != null) SendBurns();
         g.Send<Piece>(now, pieces);
         SendInfo();
         return done;

@@ -7,7 +7,7 @@ namespace NJFLab.Viewer
     /// <summary>Imported buildings that can break, cut in shards that each go along with a piece of wall. Breaking.cs in the simulator says what's in the file.</summary>
     public sealed class Shards
     {
-        sealed class Part { public int model, part, surface; public Vector3[] points, normals, at, facing; public int[] piece; public Mesh mesh; public GameObject shown; }
+        sealed class Part { public int model, part, surface; public Vector3[] points, normals, at, facing; public int[] piece; public Vector2[] scorch; public Mesh mesh; public GameObject shown; }
 
         readonly List<Vector3> was = new();
         readonly List<Part> lists = new();
@@ -53,7 +53,8 @@ namespace NJFLab.Viewer
         /// <param name="frame">Which frame it is, because what split before it has shards of its own.</param>
         /// <param name="paint">The material of a part of a model.</param>
         /// <param name="colors">A color for each piece, if the material shows them.</param>
-        public void Show(Transform under, int frame, float[] moved, System.Func<int, int, Material> paint, Color[] colors = null)
+        /// <param name="burnt">FrameFile.Burnt. Charring goes in u and heat in v, and the strips of Scorch say what that looks like.</param>
+        public void Show(Transform under, int frame, float[] moved, System.Func<int, int, Material> paint, Color[] colors = null, float[] burnt = null)
         {
             for (; read <= frame; read++)
             {
@@ -117,6 +118,16 @@ namespace NJFLab.Viewer
                     var each = new Color[l.points.Length];
                     for (int i = 0; i < each.Length; i++) each[i] = l.piece[i] >= 0 && l.piece[i] < count ? colors[l.piece[i]] : Forces.Calm.linear;
                     l.mesh.SetColors(each);
+                }
+                if (burnt != null)
+                {
+                    l.scorch ??= new Vector2[l.points.Length];
+                    System.Threading.Tasks.Parallel.For(0, l.points.Length, i =>
+                    {
+                        int p = l.piece[i];
+                        l.scorch[i] = p < 0 || 2 * p + 1 >= burnt.Length ? Vector2.zero : Scorch.At(l.points[i], burnt[2 * p], burnt[2 * p + 1]);
+                    });
+                    l.mesh.SetUVs(0, l.scorch);
                 }
                 l.mesh.RecalculateBounds();
             }

@@ -80,6 +80,13 @@ namespace NJFLab.Viewer
             sync.Add(() => { preview.EnableInClassList("on", app.state.preview); preview.SetEnabled(app.project != null && !app.Rendering); });
             Explain(preview, "Shows a quick, coarse explosion in the Scene tab, at the moment you choose at the bottom. It follows every change, but leaves out the fine detail");
             render.clicked += () => app.Try(() => { if (app.Busy) app.Stop(); else app.Run(); });
+            var outdated = Get<Label>("outdated");
+            sync.Add(() => { string why = app.Outdated(); outdated.text = why; outdated.style.display = why != "" ? DisplayStyle.Flex : DisplayStyle.None; });
+            var warn = Get<VisualElement>("warn");
+            sync.Add(() => { warn.EnableInClassList("open", app.replaces != ""); if (app.replaces != "") Get<Label>("warntext").text = app.replaces; });
+            Get<Button>("warndelete").clicked += () => app.Try(() => app.Run("delete"));
+            Get<Button>("warnkeep").clicked += () => app.Try(() => app.Run("keep"));
+            Get<Button>("warncancel").clicked += () => app.replaces = "";
             fit.clicked += () => app.Try(() => { app.FitDetail(); ShowScenes(); });
             for (int n = 0; n < tabs.Length; n++) { int to = n; tabs[n].clicked += () => { Over(null); app.ShowTab(to); }; }
             Explain(adds[0], "Puts a bomb in the scene, in the middle of the view");
@@ -397,6 +404,7 @@ namespace NJFLab.Viewer
                 Over("Overlay: edges of the air", Schematic.Parts.Air);
                 m.AddSeparator("");
                 Item(m, "Layer: fine detail, sparks and grit", true, () => { app.look.detail = !app.look.detail; app.LookChanged(); }, app.look.detail);
+                Item(m, "Layer: fire, smoke, dust and fog", true, () => { app.look.fire = !app.look.fire; app.LookChanged(); }, app.look.fire);
                 Item(m, "Layer: dust", true, () => { app.look.dust = !app.look.dust; app.LookChanged(); }, app.look.dust);
                 Item(m, "Layer: fog", true, () => { app.look.fog = !app.look.fog; app.LookChanged(); }, app.look.fog);
                 Item(m, "Layer: boxes and walls", true, () => { app.look.solids = !app.look.solids; app.LookChanged(); }, app.look.solids);
@@ -801,7 +809,7 @@ namespace NJFLab.Viewer
         static string DialText(string name) => name switch
         {
             "airCell" => "Cell size", "stepSafety" => "Time step size", "fuelBits" => "Fuel particles", "fingers" => "Fuel finger width", "soot" => "Soot amount", "sootBurns" => "Soot burn rate",
-            "backscatter" => "Added turbulence", "slowSound" => "Slow sound down", "space" => "Extra air", "breaks" => "Buildings break", "seed" => "Random seed", _ => Words(name),
+            "backscatter" => "Added turbulence", "slowSound" => "Slow sound down", "space" => "Extra air", "breaks" => "Buildings break", "burning" => "Walls burn", "wallDust" => "Dust from walls", "seed" => "Random seed", _ => Words(name),
         };
 
         /// <summary>In pixels.</summary>

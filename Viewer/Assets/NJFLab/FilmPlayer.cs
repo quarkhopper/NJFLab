@@ -17,6 +17,7 @@ namespace NJFLab.Viewer
         [Tooltip("Air that lights up around the fire")] public Renderer haze;
 
         [Tooltip("What solid things are made of")] public Material solid;
+        [Tooltip("The same for imported models, that can burn")] public Material burnt;
         [Tooltip("Works out how much light gets to the smoke")] public ComputeShader smoke;
 
         [Tooltip("The bits that fly along with the fire")] public Material bits;
@@ -38,7 +39,7 @@ namespace NJFLab.Viewer
         Texture3D cloud, walls;
         Texture3D fog, dust;
         /// <summary>Layers that can be left out of the picture.</summary>
-        public bool showDust = true, showFog = true, showSolids = true;
+        public bool showDust = true, showFog = true, showSolids = true, showFire = true;
         RenderTexture lit, wide, wideNext, wideFirst;
         bool anyWalls; // there are cells in this frame that are blocked
         Transform models; // what was imported, drawn smooth
@@ -104,7 +105,8 @@ namespace NJFLab.Viewer
                 made.GetComponent<MeshFilter>().sharedMesh = file.Mesh;
                 made.GetComponent<MeshRenderer>().sharedMaterials = file.parts.Select((p, n) =>
                 {
-                    var paint = new Material(solid) { color = p.color };
+                    var paint = new Material(burnt) { color = p.color };
+                    Scorch.Put(paint);
                     string stuff = t.StuffOf(n, file);
                     paint.SetFloat("_Smoothness", stuff == ModelFile.Glass ? 0.9f : stuff == "Metal" ? 0.6f : 0.15f);
                     return paint;
@@ -223,7 +225,8 @@ namespace NJFLab.Viewer
                 models.gameObject.SetActive(showSolids);
                 foreach (Transform model in models) model.gameObject.SetActive(!breaks);
             }
-            if (breaks && showSolids) shards.Show(transform, int.Parse(Path.GetFileNameWithoutExtension(files[n])), frame.Moved, (model, part) => pure ? flat : models.GetChild(Mathf.Min(model, models.childCount - 1)).GetComponent<MeshRenderer>().sharedMaterials[part], pure ? Forces.Paint(frame) : null);
+            if (breaks && showSolids) shards.Show(transform, int.Parse(Path.GetFileNameWithoutExtension(files[n])), frame.Moved, (model, part) => pure ? flat : models.GetChild(Mathf.Min(model, models.childCount - 1)).GetComponent<MeshRenderer>().sharedMaterials[part], pure ? Forces.Paint(frame) : null, pure ? null : frame.Burnt);
+            if (breaks && frame.Burnt != null) Scorch.Glow(fire.GetFloat("_WhiteHot"), fire.GetFloat("_Exposure"));
             else shards?.Hide(gone: false);
             haze.enabled = !pure;
             if (pure)
@@ -250,11 +253,11 @@ namespace NJFLab.Viewer
                 shown3D.sharedMaterial = fire;
                 shown3D.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
-            box.gameObject.SetActive(frame.Wide > 0);
+            box.gameObject.SetActive(frame.Wide > 0 && showFire);
             if (glow != null) glow.intensity = 0;
             Array.Clear(hazeStrong, 0, Lights);
             ShowHaze();
-            if (frame.Wide == 0)
+            if (frame.Wide == 0 || !showFire)
             {
                 if (shellAt == n - 1) shellAt = n; // nothing burns yet, and the shell goes on from the next one
                 return;

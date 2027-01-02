@@ -23,7 +23,8 @@ public sealed record Volume(Vec3 Low, double Cell, int Wide, int High, int Deep,
 /// <param name="Shards">How buildings are cut, with the first frame, and the shards of what split since the frame before.</param>
 /// <param name="Moved">Where their pieces are now (Breaking.Moved).</param>
 /// <param name="Forces">What pushes and pulls on them (Pieces.Forces).</param>
-public sealed record Frame(double Time, float[] Points, int[] Tets, Volume? Fire = null, Shards? Shards = null, float[]? Moved = null, float[]? Forces = null)
+/// <param name="Burnt">How hot they are and how far they burned (Pieces.Burnt), in a file that ends with .njh.</param>
+public sealed record Frame(double Time, float[] Points, int[] Tets, Volume? Fire = null, Shards? Shards = null, float[]? Moved = null, float[]? Forces = null, float[]? Burnt = null)
 {
     /// <summary>Saves it, with what broke in files next to it: "shards.njs" once, a ".njs" with the new shards if something split, and a ".njp" and a ".njl" with the forces for each frame. The frame itself only gets its name
     /// once all of it is there, because somebody may be watching.</summary>
@@ -32,6 +33,7 @@ public sealed record Frame(double Time, float[] Points, int[] Tets, Volume? Fire
         Shards?.Save(Shards.First == 0 ? Path.Combine(Path.GetDirectoryName(file)!, "shards.njs") : Path.ChangeExtension(file, ".njs"));
         if (Moved != null) File.WriteAllBytes(Path.ChangeExtension(file, ".njp"), System.Runtime.InteropServices.MemoryMarshal.AsBytes(Moved.AsSpan()).ToArray());
         if (Forces != null) File.WriteAllBytes(Path.ChangeExtension(file, ".njl"), System.Runtime.InteropServices.MemoryMarshal.AsBytes(Forces.AsSpan()).ToArray());
+        if (Burnt != null) File.WriteAllBytes(Path.ChangeExtension(file, ".njh"), System.Runtime.InteropServices.MemoryMarshal.AsBytes(Burnt.AsSpan()).ToArray());
         Save(file + ".part");
         File.Move(file + ".part", file, overwrite: true);
     }

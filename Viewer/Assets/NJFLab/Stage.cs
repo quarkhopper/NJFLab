@@ -40,7 +40,7 @@ namespace NJFLab.Viewer
         public Grit gritFire = new(0.6f), gritSmoke = new(0.8f), gritDust = new(0.8f), gritFog = new(1.5f);
         public bool Gritty => gritFire.strength + gritSmoke.strength + gritDust.strength + gritFog.strength > 0;
         /// <summary>Layers that can be left out of the picture.</summary>
-        public bool dust = true, fog = true, solids = true, detail = true;
+        public bool dust = true, fog = true, solids = true, detail = true, fire = true;
         /// <summary>How long the shutter is open (ms). Bits get a streak as long as the way they go in that time.</summary>
         public float shutter = 10;
 
@@ -172,6 +172,7 @@ namespace NJFLab.Viewer
             player = Part<FilmPlayer>("Film");
             (player.glow, player.haze, player.fire, player.solid, player.smoke) = (glow, air, Copy("Fire.mat"), (Material)asset("Concrete.mat"), (ComputeShader)asset("Smoke.compute"));
             shell = (ComputeShader)asset("Shell.compute");
+            player.burnt = (Material)asset("Burnt.mat");
             player.bits = new Material((Shader)asset("Bits.shader"));
             player.flat = new Material((Shader)asset("Forces.shader"));
             player.fire.SetTexture("_Dice", dice = Dice());
@@ -221,7 +222,7 @@ namespace NJFLab.Viewer
             player.fire.SetVector("_GritSize", Each(g => Mathf.Max(g.size, 0.02f)));
             player.fire.SetVector("_GritPatches", Each(g => g.patches));
             player.bits.SetFloat("_Shutter", to.shutter / 1000);
-            (player.showDust, player.showFog, player.showSolids) = (to.dust, to.fog, to.solids);
+            (player.showDust, player.showFog, player.showSolids, player.showFire) = (to.dust, to.fog, to.solids, to.fire);
             player.Relight();
         }
 

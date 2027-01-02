@@ -27,6 +27,9 @@ namespace NJFLab.Viewer
         /// <summary>For each of those pieces how the air pushes on it (N, in x, y and z), and how hard its joints are pulled: 1 is cracking, and -1 is loose. Null in older frames.</summary>
         public float[] Forces;
 
+        /// <summary>For each of those pieces how hot it is (K), and how much gas came off when it burned (kg/m2). Null in older frames.</summary>
+        public float[] Burnt;
+
         /// <param name="flow">Without the wind it's faster, and takes half the memory.</param>
         public static FrameFile Load(string file, bool flow = true)
         {
@@ -36,7 +39,7 @@ namespace NJFLab.Viewer
             var f = new FrameFile { Time = from.ReadDouble(), Points = new Vector3[from.ReadInt32()], Tets = new int[from.ReadInt32() * 4] };
             for (int i = 0; i < f.Points.Length; i++) f.Points[i] = new Vector3(from.ReadSingle(), from.ReadSingle(), from.ReadSingle());
             Buffer.BlockCopy(from.ReadBytes(f.Tets.Length * 4), 0, f.Tets, 0, f.Tets.Length * 4);
-            (f.Moved, f.Forces) = (Floats(".njp"), Floats(".njl"));
+            (f.Moved, f.Forces, f.Burnt) = (Floats(".njp"), Floats(".njl"), Floats(".njh"));
             float[] Floats(string kind)
             {
                 string next = Path.ChangeExtension(file, kind);

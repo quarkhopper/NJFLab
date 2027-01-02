@@ -12,6 +12,10 @@ public sealed partial class Air
     /// <summary>How much dust there is and how easily it comes loose, against what's real.</summary>
     public double DustTimes { get; init; } = 1;
 
+    /// <summary>Something else than the ground gives dust too, like walls that break.</summary>
+    public bool Dusty { get; init; }
+    Ground Grains => Ground ?? Ground.Soil;
+
     sealed class Carried(Graphics graphics, int cells, int floor)
     {
         public Graphics.List Now = graphics.Make<Four>(cells), Next = graphics.Make<Four>(cells);
@@ -21,15 +25,16 @@ public sealed partial class Air
 
     void StartCarrying(Card c)
     {
-        if (Ground is not { } ground) return;
+        if (Ground == null && !Dusty) return;
+        var ground = Grains;
         if (low[1] != Edge.Wall) throw new InvalidOperationException("Dust needs a ground");
         carried = new(c.Graphics, count, Wide * Deep);
         var lies = new Four[Wide * Deep];
-        Array.Fill(lies, new() { A = (float)(ground.Fine * DustTimes), B = (float)(ground.Coarse * DustTimes) });
+        if (Ground != null) Array.Fill(lies, new() { A = (float)(ground.Fine * DustTimes), B = (float)(ground.Coarse * DustTimes) });
         c.Graphics.Send<Four>(carried.Lies, lies);
         ref var v = ref c.Values;
         (v.Falls0, v.Falls1, v.Weighs0, v.Weighs1) = ((float)ground.Falls(ground.FineSize), (float)ground.Falls(ground.CoarseSize), 1, 1);
-        (v.Rough, v.Starts, v.Gives) = ((float)ground.Rough, (float)ground.Starts, (float)(ground.Gives * DustTimes));
+        if (Ground != null) (v.Rough, v.Starts, v.Gives) = ((float)ground.Rough, (float)ground.Starts, (float)(ground.Gives * DustTimes));
     }
 
     void CarryOnCard()
@@ -47,7 +52,7 @@ public sealed partial class Air
         if (carried == null) return null;
         var all = new Four[count];
         card!.Graphics.Fetch<Four>(carried.Now, all);
-        float less = (float)(Ground!.FineSize / Ground.CoarseSize);
+        float less = (float)(Grains.FineSize / Grains.CoarseSize);
         return Array.ConvertAll(all, a => a.A + less * a.B);
     }
 

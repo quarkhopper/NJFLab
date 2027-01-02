@@ -26,7 +26,10 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs,
 - Under that is what each part is made of. Those are guesses from its name, its color, its shape and where it is. Change what's wrong.
 - **Buildings break** where the blast is stronger than their walls. The material decides how heavy, thick and strong a wall is. Windows usually go first, and then the fire gets in through the holes. **Left out** takes a part away.
 - A wall first cracks in pieces as large as a **cell**. Those split in smaller bits where they're hit hard. Brick and glass shatter, and wood stays in large panels and splinters.
-- To make buildings unbreakable, set **Buildings break** to 0 in the simulation settings.
+- **When the scene changed**, a line over the other tabs says that they're out of date. Run first asks what to do with the last explosion and its film, because those don't fit anymore. They go out of all tabs right away, and you choose if their files are deleted too.
+- **Walls burn and give dust.** Wood near a large fire chars, smokes and burns, and everything else only gets hot. Thick wood stops burning soon after the fire next to it is gone, like in reality. Where walls crack, dust comes off. In the simulation settings, **Walls burn** and **Dust from walls** set how strong that is: 0 is off, 100 is normal, and above that is for the look.
+- To see the damage, take **Layer: fire, smoke, dust and fog** out in the **View** menu.
+- To make buildings unbreakable, set **Buildings break** to 0 in the simulation settings. Then they don't burn either.
 - The explosion sees a wall as at least one cell thick, and it's drawn smooth. With large **cells**, small openings can be closed.
 
 # Look around and place the camera

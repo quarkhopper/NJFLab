@@ -10,6 +10,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Air.hlsl" LogicalName="Air.hlsl" />
     <EmbeddedResource Include="Pieces.hlsl" LogicalName="Pieces.hlsl" />
+    <EmbeddedResource Include="Burning.hlsl" LogicalName="Burning.hlsl" />
   </ItemGroup>
 
 </Project>

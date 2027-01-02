@@ -19,7 +19,7 @@ namespace NJFLab.Viewer
     /// </summary>
     public static class AppMaker
     {
-        static readonly string[] Loose = { "Sky.mat", "Ground.mat", "Haze.mat", "Fire.mat", "Concrete.mat", "Smoke.compute", "Shell.compute", "Bits.shader", "Forces.shader", "Look.asset", "App.asset", "App.uxml", "Guide.md" };
+        static readonly string[] Loose = { "Sky.mat", "Ground.mat", "Haze.mat", "Fire.mat", "Concrete.mat", "Burnt.mat", "Smoke.compute", "Shell.compute", "Bits.shader", "Forces.shader", "Look.asset", "App.asset", "App.uxml", "Guide.md" };
         static string Folder => Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Build"));
 
         [MenuItem("NJFLab/Build the look of the app")]

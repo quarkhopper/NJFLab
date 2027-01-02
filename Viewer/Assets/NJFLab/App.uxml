@@ -46,6 +46,7 @@
                 <ui:VisualElement name="view">
                     <ui:Label name="empty" />
                     <ui:Label name="legend" />
+                    <ui:Label name="outdated" picking-mode="Ignore" />
                 </ui:VisualElement>
                 <ui:VisualElement name="ask">
                     <ui:Label name="asktext" />
@@ -131,6 +132,17 @@
                 <ui:VisualElement name="filled" picking-mode="Ignore" />
                 <ui:Label name="progress" picking-mode="Ignore" />
                 <ui:Label name="timeleft" picking-mode="Ignore" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement name="warn">
+            <ui:VisualElement name="warnbox">
+                <ui:Label text="Replace the last run?" class="title" />
+                <ui:Label name="warntext" />
+                <ui:VisualElement class="bar">
+                    <ui:Button name="warndelete" text="Delete it and run" class="main" />
+                    <ui:Button name="warnkeep" text="Keep its files and run" />
+                    <ui:Button name="warncancel" text="Cancel" />
+                </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>

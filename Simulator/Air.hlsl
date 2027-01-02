@@ -242,7 +242,7 @@ void Measure(uint id : SV_DispatchThreadID)
     Pressures[id] = Slow * (G - 1) * (B[i].x - Moving(A[i]));
 }
 
-// A wall is gone from these cells, and they get the air of their open neighbors. Then Free opens them
+// A wall is gone from these cells, and they get air like that of their open neighbors. Without the fuel and soot in it, because those would come from nowhere. Then Free opens them
 [numthreads(64, 1, 1)]
 void Fill(uint id : SV_DispatchThreadID)
 {
@@ -250,7 +250,7 @@ void Fill(uint id : SV_DispatchThreadID)
     int i = Cells[id];
     int3 at = int3(i % Wide, i / Wide % High, i / (Wide * High));
     float4 a = 0, b = 0;
-    float c = 0, count = 0;
+    float count = 0;
     for (int n = 0; n < 6; n++)
     {
         int side = n % 2 * 2 - 1;
@@ -259,13 +259,12 @@ void Fill(uint id : SV_DispatchThreadID)
         int o = Index(next);
         a += ToA[o];
         b += ToB[o];
-        c += ToC[o];
         count++;
     }
     if (count == 0) return;
     ToA[i] = a / count;
-    ToB[i] = b / count;
-    ToC[i] = c / count;
+    ToB[i] = float4(b.x, 0, 0, b.w) / count;
+    ToC[i] = 0;
     Pressures[id] = (b.x + b.w) / count;
 }
 RWStructuredBuffer<uint> Opens : register(u5);
@@ -527,6 +526,12 @@ void Raise(int3 id : SV_DispatchThreadID)
     float4 settles = flies * (1 - exp(-float4(Falls0, Falls1, Falls2, Falls3) * Step / Cell));
     flies -= settles;
     lies += settles * Cell;
+    if (Rough == 0) // no dust lies here, and only what falls down stays
+    {
+        Lies[floor_] = lies;
+        ToDust[i] = flies;
+        return;
+    }
     float had = Moving(a), slows = 0.4 / max(1, log(Cell / 2 / Rough)), wind = length(a.yw) / a.x, rubs = slows * wind, all = dot(lies, 1);
     a.yw /= 1 + slows * slows * wind * Step / Cell;
     if (rubs > Starts && all > 0)
@@ -560,6 +565,8 @@ void Shine(int3 at : SV_DispatchThreadID)
     Shade[i] = soot > 1e-9 ? float2(1 - exp(-2.0 / 3 * SootShade * soot / SootDensity * hot * Cell), Glowing * (hot * hot * hot * hot - Cold * Cold * Cold * Cold)) : 0;
 }
 
+RWStructuredBuffer<uint> ToLit : register(u2); // three for each cell: how much light comes in along x, y and z, down in the first half and up in the second, in units of 100 W/m2
+
 void Through(int i, inout float ray, inout float lost)
 {
     if (Covered[i] != 0) { lost += ray; ray = 0; return; }
@@ -579,9 +586,17 @@ void Ray(int3 id : SV_DispatchThreadID)
     bool bounce = Axis == 0 ? MirrorX : Axis == 2 ? MirrorZ : false;
     float ray = 0, lost = 0;
     int c;
-    [loop] for (c = length - 1; c >= 0; c--) Through(start + c * stride, ray, lost);
+    [loop] for (c = length - 1; c >= 0; c--)
+    {
+        ToLit[3 * (start + c * stride) + Axis] = f32tof16(clamp(ray, 0, 6e6) / 100);
+        Through(start + c * stride, ray, lost);
+    }
     if (!bounce) { lost += ray; ray = 0; }
-    [loop] for (c = 0; c < length; c++) Through(start + c * stride, ray, lost);
+    [loop] for (c = 0; c < length; c++)
+    {
+        ToLit[3 * (start + c * stride) + Axis] |= f32tof16(clamp(ray, 0, 6e6) / 100) << 16;
+        Through(start + c * stride, ray, lost);
+    }
     lost += ray;
     int line_ = id.x + inner * id.y;
     uint lines, size;
