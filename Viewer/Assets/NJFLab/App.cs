@@ -22,7 +22,7 @@ namespace NJFLab.Viewer
         public sealed class State
         {
             public string run = "", scene = "fireball", calculating = "";
-            public int frame, process, expected;
+            public int frame, process, expected, filmSize, filmSpeed;
             public bool playing = true, sized;
             public float speed = 1;
             public List<Turned> dials = new();
@@ -187,7 +187,7 @@ namespace NJFLab.Viewer
             var scene = scenes.scenes.FirstOrDefault(s => s.name == state.scene) ?? throw new ArgumentException($"There's no scene called {state.scene}");
             simulation.Start(scene, state.dials);
             (state.calculating, state.process, state.expected) = (simulation.Folder, simulation.Id, simulation.Expected);
-            status = "";
+            status = exported = "";
             Save();
         }
 
@@ -294,7 +294,7 @@ namespace NJFLab.Viewer
                 FrameFile frame = null;
                 if (needs < state.frame && (frame = Read(needs)) == null) return;
                 player.CatchUp(frame);
-                status = player.ShellReady ? "" : $"The breading is at frame {needs} of {state.frame}";
+                status = player.ShellReady ? exported : $"The breading is at frame {needs} of {state.frame}";
                 stale |= player.ShellReady;
             }
             bool finished = player.ShellReady && !Moving;
@@ -334,17 +334,23 @@ namespace NJFLab.Viewer
             stale = true;
         }
 
-        public void Film(int width = 1920, int height = 1080)
+        /// <param name="show">Shows the mp4 in its folder when it's done.</param>
+        public void Film(int width = 1920, int height = 1080, float speed = 1, bool show = false)
         {
             if (film != null) throw new InvalidOperationException("A film is already being made");
             if (Frames < 2) throw new InvalidOperationException("There's nothing to film");
+            if (!(speed is >= 0.05f and <= 1)) throw new ArgumentException("The speed of a film has to be from 0.05 to 1");
             if (width < 64 || height < 64 || width > 7680 || height > 4320 || width % 2 + height % 2 > 0) throw new ArgumentException("The width and the height have to be even, and at most 7680 x 4320");
-            film = StartCoroutine(MakeFilm(new Vector2Int(width, height)));
+            film = StartCoroutine(MakeFilm(new Vector2Int(width, height), speed, show));
         }
 
+        /// <summary>How many frames a film shows each second.</summary>
+        public int FilmRate(float speed) => Math.Max(1, (int)Math.Round((Frames - 1) / Length * speed));
+
+        string exported = ""; // what it says until another explosion opens
         Mp4 video;
         Texture2D page;
-        IEnumerator MakeFilm(Vector2Int of)
+        IEnumerator MakeFilm(Vector2Int of, float speed, bool show)
         {
             string file = Path.Combine(OpenFolder, "film-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".mp4");
             stage.Set(look);
@@ -352,7 +358,7 @@ namespace NJFLab.Viewer
             stage.player.Open(OpenFolder);
             reading.Clear();
             page = new Texture2D(of.x, of.y, TextureFormat.BGRA32, false);
-            video = new Mp4(file, of.x, of.y, Math.Max(1, (int)Math.Round((Frames - 1) / Length)));
+            video = new Mp4(file, of.x, of.y, FilmRate(speed), Math.Clamp(24.0 * of.x * of.y / (1920 * 1080), 12, 80));
             for (int n = 0, all = Frames; n < all; n++)
             {
                 FrameFile frame;
@@ -364,13 +370,14 @@ namespace NJFLab.Viewer
                 RenderTexture.active = null;
                 video.Add(page);
                 screen.Show(made);
-                status = $"Filming: {n + 1} of {all}";
+                status = $"Exporting the mp4: {n + 1} of {all}";
                 yield return null;
                 screen.Show(null);
                 RenderTexture.ReleaseTemporary(made);
             }
             StopFilm();
-            status = $"The film is {Path.GetFileName(file)}, with the frames of this explosion";
+            status = exported = $"The mp4 is ready: {file}";
+            if (show) System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{Path.GetFullPath(file)}\"");
         }
 
         public void StopFilm()
@@ -421,7 +428,7 @@ namespace NJFLab.Viewer
                         break;
                     case "POST /stop": simulation.Stop(); break;
                     case "POST /click": StartCoroutine(Click(asked)); break;
-                    case "POST /film": Film(asked.width, asked.height); break;
+                    case "POST /film": Film(asked.width, asked.height, asked.speed > 0 ? asked.speed : 1); break;
                     case "POST /refresh": Refresh(); break;
                     case "POST /quit": request.Answer("{}"); Application.Quit(); return;
                     default: request.Answer("{\"wrong\":\"GET state, scenes, runs, picture (the window) or view (only the explosion). POST open, play, look, view, dials, run, stop, click, film, refresh or quit\"}", 404); return;

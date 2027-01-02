@@ -38,7 +38,44 @@ namespace NJFLab.Viewer
             if (kind == "NJF3" || kind == "NJF4" || kind == "NJF5") f.Flow = from.ReadBytes(8 * f.Wide * f.High * f.Deep);
             if (kind == "NJF4" || kind == "NJF5") f.Fog = from.ReadBytes(2 * f.Wide * f.High * f.Deep);
             if (kind == "NJF5") f.Dust = from.ReadBytes(2 * f.Wide * f.High * f.Deep);
+            if (f.Flow != null && from.BaseStream.Length - from.BaseStream.Position >= 24)
+            {
+                var ends = new float[6];
+                for (int n = 0; n < 6; n++) ends[n] = from.ReadSingle();
+                f.FadeOut(f.Fog, ends);
+                f.FadeOut(f.Dust, ends);
+            }
             return f;
+        }
+
+        /// <summary>Fog and dust go on where the scene ends, and we don't know how. So they get thinner on the way there, instead of ending in a flat wall.</summary>
+        void FadeOut(byte[] values, float[] ends)
+        {
+            if (values == null) return;
+            float[] x = Parts(0, Wide), y = Parts(1, High), z = Parts(2, Deep);
+            System.Threading.Tasks.Parallel.For(0, Deep, c =>
+            {
+                for (int b = 0, i = 2 * c * Wide * High; b < High; b++)
+                    for (int a = 0; a < Wide; a++, i += 2)
+                    {
+                        float part = x[a] * y[b] * z[c];
+                        if (part >= 1) continue;
+                        ushort less = Mathf.FloatToHalf(part * Mathf.HalfToFloat((ushort)(values[i] | values[i + 1] << 8)));
+                        (values[i], values[i + 1]) = ((byte)less, (byte)(less >> 8));
+                    }
+            });
+
+            float[] Parts(int axis, int many)
+            {
+                var parts = new float[many];
+                for (int n = 0; n < many; n++)
+                {
+                    float at = Low[axis] + (n + 0.5f) * Cell;
+                    parts[n] = From(at - ends[axis], ends[axis]) * From(ends[axis + 3] - at, ends[axis + 3]);
+                }
+                return parts;
+            }
+            static float From(float far, float end) => float.IsInfinity(end) ? 1 : Mathf.SmoothStep(0, 1, far / (0.25f * Mathf.Abs(end)));
         }
     }
 }

@@ -30,7 +30,7 @@ namespace NJFLab.Viewer
         Transform box;
         Texture3D cloud, walls;
         Texture3D fog, dust;
-        RenderTexture lit, wide;
+        RenderTexture lit, wide, wideNext, wideFirst;
         Texture drawn; // the fire with its shell
         int shown = -1;
         double[] times = Array.Empty<double>();
@@ -351,20 +351,26 @@ namespace NJFLab.Viewer
             var far = foggy ? new Vector3Int((frame.Wide + 3) / 4, (frame.High + 3) / 4, (frame.Deep + 3) / 4) : Vector3Int.one;
             if (wide == null || wide.width != far.x || wide.height != far.y || wide.volumeDepth != far.z)
             {
-                if (wide != null) DestroyImmediate(wide);
-                wide = new RenderTexture(far.x, far.y, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear)
-                    { dimension = UnityEngine.Rendering.TextureDimension.Tex3D, volumeDepth = far.z, enableRandomWrite = true, filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
-                wide.Create();
+                (wide, wideNext, wideFirst) = (Wide(wide), Wide(wideNext), Wide(wideFirst));
+                RenderTexture Wide(RenderTexture had)
+                {
+                    if (had != null) DestroyImmediate(had);
+                    var made = new RenderTexture(far.x, far.y, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear)
+                        { dimension = UnityEngine.Rendering.TextureDimension.Tex3D, volumeDepth = far.z, enableRandomWrite = true, filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+                    made.Create();
+                    return made;
+                }
             }
-            for (int kernel = 0; kernel < 2; kernel++)
+            for (int kernel = 0; kernel < 3; kernel++)
             {
                 smoke.SetTexture(kernel, "_Fire", drawn);
                 smoke.SetTexture(kernel, "_Walls", walls);
                 smoke.SetTexture(kernel, "_Fog", fog);
                 smoke.SetTexture(kernel, "_Dust", dust);
             }
-            smoke.SetTexture(0, "_Wide", wide);
-            smoke.SetTexture(1, "_WideLight", wide);
+            smoke.SetTexture(0, "_Wide", wideFirst);
+            smoke.SetTexture(0, "_WideLight", wide);
+            smoke.SetTexture(2, "_WideFirst", wideFirst);
             smoke.SetTexture(1, "_Light", lit);
             smoke.SetInts("_WideCount", far.x, far.y, far.z);
             smoke.SetInts("_Count", frame.Wide, frame.High, frame.Deep);
@@ -374,11 +380,25 @@ namespace NJFLab.Viewer
             smoke.SetVector("_Level", level);
             smoke.SetVector("_Ground", 0.15f * (up + (Vector4)fromFire / 2)); // soil gives back 15%, and the fire only shines on it from above
             // In layers, because Windows stops a graphics card that's busy with one thing for two seconds
-            for (int z = 0; z < far.z; z += 4)
+            Layers(0);
+            // From grain to grain. After six times there's hardly any light left to add
+            var (now, next) = (wideFirst, wide);
+            for (int turn = 0; turn < 6 && frame.Dust != null; turn++)
             {
-                smoke.SetInt("_From", z);
-                smoke.Dispatch(0, (far.x + 3) / 4, (far.y + 3) / 4, 1);
-                if (foggy) GL.Flush();
+                smoke.SetTexture(2, "_WideLight", now);
+                smoke.SetTexture(2, "_Wide", next);
+                Layers(2);
+                (now, next) = (next, now == wideFirst ? wideNext : now);
+            }
+            smoke.SetTexture(1, "_WideLight", now);
+            void Layers(int kernel)
+            {
+                for (int z = 0; z < far.z; z += 4)
+                {
+                    smoke.SetInt("_From", z);
+                    smoke.Dispatch(kernel, (far.x + 3) / 4, (far.y + 3) / 4, 1);
+                    if (foggy) GL.Flush();
+                }
             }
             for (int z = 0; z < frame.Deep; z += 16)
             {

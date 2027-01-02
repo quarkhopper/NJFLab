@@ -172,10 +172,11 @@ From this folder. Ladder pages go in `Runs/` (not in git), the kept numbers in `
 | `POST play` | `{"playing":0,"frame":20,"speed":0.5}` |
 | `POST look`, `view` | The fields of `Look` and `View` in `Stage.cs`, like `{"breading":1,"white":1500}`. Each explosion remembers its own, in `app.json` in its folder |
 | `POST dials`, `run` | `{"scene":"fireball","dials":[{"name":"airCell","value":0.3}]}`. `dials` only turns them, and `run` starts it too |
-| `POST stop`, `film`, `refresh`, `quit` | `film` takes `width` and `height`, and puts an mp4 with the frames |
+| `POST stop`, `film`, `refresh`, `quit` | `film` takes `width`, `height` and `speed` (1 is real, 0.5 half), and puts an mp4 with the frames |
 
 - What a button does and what the API does is the same function in `App.cs`. The window itself is `AppScreen.cs`.
 - `Stage.cs` is the camera, sky, ground and lights. `FilmMaker` uses the same one, so the app and the command line make the same pictures.
+- `Guide.md` explains the app, and the app shows it with F1. Keep it up to date when a button or dial changes. Everything in the window needs a line of help too (`Explain` in `AppScreen.cs`).
 - Each frame is drawn once and kept, until the look, the camera or the size of the window changes. So the first time it plays slowly, and after that at its real speed.
 - Breading needs all frames in order. After a jump it has to catch up first, and says so at the bottom.
 - Solid things without a fire get daylight (`sun`). For fires the sun is off, so the look that Dan approved is the same.
@@ -211,6 +212,14 @@ Don't start a step before the one before it holds on the ladder.
 Dan's plans for when the steps above work and are dialed in, in this order:
 - Check in the Claude skills that are crucial to the design
 - The app with its UI, and an API in it. **Built**, see [The app](#the-app). From now on the work on the explosion goes on inside it (Dan, 2027-01-01): the app stays open while Claude changes things, and Claude calls the API to load a scene, turn dials and refresh the viewport. Still missing in it: ladders, the second pass, and comparing two looks next to each other
+- **The next stage of the app** (Dan, 2027-01-01), after the dust and a pause. Nothing of it is built:
+  - A toolbar at the top, for things like exporting and help
+  - An editing view that shows the scene as schematic data. You turn the camera with the mouse there, and then go on to render
+  - Stills at any stage, that can be saved
+  - Overlays and layers that can be switched on and off, as far as possible
+  - How it gets used: you place objects and bombs in the scene, right-click one to see its parameters in an inspector, and start the render from there
+  - Smaller controls, and laid out more like the Unity editor
+  - You work in a project that's open, and that replaces the list of saved explosions. Export goes in the File menu
 - Air at rest that can be set: its temperature and pressure, and so its density. They can change gradually, like with height, and there can be zones, like a cold cellar or a room under pressure. Two things to solve: air that gets thinner with height has to carry itself and stay at rest (test that first), and a zone with another pressure needs walls around it. `Gas.Still` is that air now, the same everywhere. Lift, the edges of the scene and covered cells count on it. The temperature and the glow in `Fire.cs` have their own fixed 288.15 K
   - In the full version the air settles by itself before the bomb goes off. Constant sources (heat, cold, pressure, wind, a fan) keep pumping at the edges and at surfaces, and go on during the explosion. What's set by hand is then only where it starts from
   - It's settled when the averages don't change anymore. Warm air keeps swirling, so it never stands completely still. Say in the output how far it got
@@ -422,8 +431,9 @@ Wind picks it up from the ground, and the air carries it (`Ground.cs`, `Carried.
 - The wind right at the ground follows from the cell above it. It rubs, loses speed, and that energy goes to the small eddies, which throw the dust up. Dust also makes the air heavier, and takes speed from it.
 - **Assumptions:** how much lies loose (0.3 and 1 kg/m2), and how much goes up for the sand that's driven along (`Gives`, 0.1). With 0.01 there were 30 kg under one ton and nothing to see.
 - One ton at `--height 0.35 --dust 400` sucks up a stem, with 435 kg above 5 m after 3.9 s. At 0.8 the fire rises without one. Cells of 1 m, one seed.
-- **Not in it yet:** a color for each material (everything is the brown of `Soil` in `Smoke.hlsl`), materials as files, several `sizes`, dust that takes heat from the fire, and dust from walls. The ground is the only thing that gives dust, and covered cells that stand on it don't.
-- Dust reaches the edges of the scene and is cut off there, and that shows as a flat edge on the ground. Give it more `space`.
+- **Not in it yet:** a color for each material (everything has the one `Grain` in `Smoke.hlsl`, and under this blue sky it looks gray), materials as files, several `sizes`, dust that takes heat from the fire, and dust from walls. The ground is the only thing that gives dust, and covered cells that stand on it don't.
+- Dust and fog go on past the edges of the scene, and we don't know how. So `FrameFile.cs` lets both get thinner on the way there, in the outer quarter of the way from the middle. Only in the picture, and only where things can leave. For that, each frame ends with where the scene ends, and older ones don't have it.
+- The stem was nearly black because light only counted once, while each grain gives most of it back (`Grain` in `Smoke.hlsl`, an assumption). Dry soil only looks darker because light goes from grain to grain and loses a bit each time. Now `Bounce` in `Smoke.compute` follows it six times, in cells 4 times as wide. Don't use the color of soil for a single grain.
 
 ### Loose chunks
 The first part of step 6. After `duration` the broken wall goes over to `Chunks.cs`: each chunk is stiff from then on, keeps its speed and spin, and falls, tumbles, bumps in to others, rubs and comes to rest. What was still held stays. The steps are hundreds of times longer than for bending, so 2.5 s of flight is short work next to the 0.03 s of breaking.

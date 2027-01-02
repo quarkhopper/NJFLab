@@ -99,7 +99,7 @@ Shader "NJFLab/Fire"
                     light += through * veil * here.rgb / max(here.a, 0.01);
                     through *= 1 - veil;
                     float grains = DustOf(SAMPLE_TEXTURE3D_LOD(_Dust, sampler_linear_clamp, uv, 0).r, step);
-                    light += through * grains * Soil * here.rgb / max(here.a, 0.01);
+                    light += through * grains * Grain * here.rgb / max(here.a, 0.01);
                     through *= 1 - grains;
                     if (n % 10 == 9)
                     {

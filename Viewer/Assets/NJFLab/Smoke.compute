@@ -2,6 +2,7 @@
 // and smoke and walls in between take light away. So folds get dark, and smoke next to fire lights up. Fire.shader shows that light on the soot.
 #pragma kernel Far
 #pragma kernel Gather
+#pragma kernel Bounce
 #include "Smoke.hlsl"
 
 Texture3D<float2> _Fire; // temperature (K) and soot (g/m3)
@@ -12,6 +13,7 @@ SamplerState sampler_linear_clamp;
 RWTexture3D<float4> _Light;
 RWTexture3D<float4> _Wide;     // the same light in clear fog, in cells that are 4 times as wide
 Texture3D<float4> _WideLight;
+Texture3D<float4> _WideFirst;  // what came straight from the fire, the sky and the ground
 int3 _WideCount;
 int3 _Count;
 int _From; // the layer where this part starts
@@ -20,8 +22,9 @@ float3 _Up, _Level, _Ground; // light from the sky above, from the horizon and f
 
 static const int Ways = 48;
 
-// The light that gets to one place (in cells) from this many directions, evenly spread over a ball
-float3 Around(float3 place, int ways)
+// The light that gets to one place (in cells) from this many directions, evenly spread over a ball. It comes straight from where it was
+// made, or from dust that other light falls on, or both
+float3 Around(float3 place, int ways, bool straight, bool dusty)
 {
     float3 sum = 0;
     for (int n = 0; n < ways; n++)
@@ -34,7 +37,7 @@ float3 Around(float3 place, int ways)
         {
             if (any(at < 0) || any(at >= _Count))
             {
-                sum += through * (up > 0 ? lerp(_Level, _Up, smoothstep(0, 0.35, up)) : _Ground);
+                if (straight) sum += through * (up > 0 ? lerp(_Level, _Up, smoothstep(0, 0.35, up)) : _Ground);
                 break;
             }
             if (_Walls[int3(at)] > 0) break;
@@ -42,10 +45,16 @@ float3 Around(float3 place, int ways)
             // Drops send most light on in nearly the same direction, so only 15% of what they turn aside is gone from here
             through *= 1 - VeilOf(0.15 * _Fog.SampleLevel(sampler_linear_clamp, at / _Count, 0), _Meters);
             // Grains send a good part of the light on, so about half of what they stop is gone from here
-            through *= 1 - DustOf(0.5 * _Dust.SampleLevel(sampler_linear_clamp, at / _Count, 0), _Meters);
+            float grains = DustOf(0.5 * _Dust.SampleLevel(sampler_linear_clamp, at / _Count, 0), _Meters);
+            if (dusty && grains > 0)
+            {
+                float4 falls = _WideLight.SampleLevel(sampler_linear_clamp, at / 4 / _WideCount, 0);
+                sum += through * grains * Grain * falls.rgb / max(falls.a, 0.01);
+            }
+            through *= 1 - grains;
             if (fire.g <= 0) continue;
             float3 shade = ShadeOf(fire.g, _Meters);
-            if (fire.r > 700) sum += through * shade * GlowOf(fire.r, _WhiteHot);
+            if (straight && fire.r > 700) sum += through * shade * GlowOf(fire.r, _WhiteHot);
             through *= 1 - shade;
             if (through.r < 0.01) break;
         }
@@ -63,14 +72,25 @@ void Far(int3 id : SV_DispatchThreadID)
     if (any(id >= _WideCount)) return;
     _Wide[id] = 0;
     float3 place = min((id + 0.5) * 4, _Count - 0.5);
-    if (_Walls[int3(place)] > 0 || _Fire.SampleLevel(sampler_linear_clamp, place / _Count, 0).g > 1e-3) return;
+    bool sooty = _Fire.SampleLevel(sampler_linear_clamp, place / _Count, 0).g > 1e-3;
+    if (_Walls[int3(place)] > 0) return;
     float fog = 0;
     for (int k = 0; k < 27; k++)
     {
         float3 near = (place + 3 * (float3(k % 3, k / 3 % 3, k / 9) - 1)) / _Count;
-        fog += _Fog.SampleLevel(sampler_linear_clamp, near, 0) + _Dust.SampleLevel(sampler_linear_clamp, near, 0);
+        fog += (sooty ? 0 : _Fog.SampleLevel(sampler_linear_clamp, near, 0)) + _Dust.SampleLevel(sampler_linear_clamp, near, 0);
     }
-    if (fog > 0) _Wide[id] = float4(Around(place, 16 * Ways), 1);
+    if (fog > 0) _Wide[id] = float4(Around(place, 16 * Ways, true, false), 1);
+}
+
+// Once more from grain to grain. Dust that's lit has soft light, so fewer directions are enough
+[numthreads(4, 4, 4)]
+void Bounce(int3 id : SV_DispatchThreadID)
+{
+    id.z += _From;
+    if (any(id >= _WideCount)) return;
+    float4 first = _WideFirst[id];
+    _Wide[id] = first.a > 0 ? float4(first.rgb + Around(min((id + 0.5) * 4, _Count - 0.5), 2 * Ways, false, true), 1) : 0;
 }
 
 [numthreads(4, 4, 4)]
@@ -91,5 +111,5 @@ void Gather(int3 id : SV_DispatchThreadID)
     if (any_ < 1e-3) return;
     float4 wide = _WideLight.SampleLevel(sampler_linear_clamp, (id + 0.5) / 4 / _WideCount, 0);
     bool clear_ = _Fire.SampleLevel(sampler_linear_clamp, uv, 0).g <= 1e-3;
-    _Light[id] = float4(clear_ && wide.a > 0.1 ? wide.rgb / wide.a : Around(id + 0.5, Ways), 1);
+    _Light[id] = float4(clear_ && wide.a > 0.1 ? wide.rgb / wide.a : Around(id + 0.5, Ways, true, true), 1);
 }

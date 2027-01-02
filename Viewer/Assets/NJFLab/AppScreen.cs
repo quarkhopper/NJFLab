@@ -25,6 +25,10 @@ namespace NJFLab.Viewer
         readonly List<Action> sync = new();
         string[] listed;
         static readonly float[] Speeds = { 0.05f, 0.1f, 0.25f, 0.5f, 1 };
+        static readonly (string Name, int Wide, int High)[] Sizes = { ("Full HD (1920 x 1080)", 1920, 1080), ("4K (3840 x 2160)", 3840, 2160), ("Square (1080 x 1080)", 1080, 1080), ("Phone (1080 x 1920)", 1080, 1920), ("Small (1280 x 720)", 1280, 720) };
+        static readonly (string Name, float Speed)[] FilmSpeeds = { ("Real speed", 1), ("Half speed", 0.5f), ("Quarter speed", 0.25f) };
+        readonly Label becomes, filmText;
+        readonly VisualElement guide;
 
         public AppScreen(App app, Func<string, Object> asset)
         {
@@ -48,7 +52,56 @@ namespace NJFLab.Viewer
 
             play.clicked += () => app.Play(!app.state.playing);
             start.clicked += () => app.Try(() => { if (app.simulation.Running) app.simulation.Stop(); else app.StartScene(); });
-            film.clicked += () => app.Try(() => { if (app.Filming) app.StopFilm(); else app.Film(); });
+            film.clicked += () => app.Try(() => { if (app.Filming) app.StopFilm(); else app.Film(Size.Wide, Size.High, FilmSpeed, show: true); });
+            // The button gets an icon: an arrow that goes down in to a tray
+            (becomes, filmText) = (Get<Label>("becomes"), new Label());
+            film.text = "";
+            var icon = new VisualElement { pickingMode = PickingMode.Ignore };
+            icon.AddToClassList("icon");
+            icon.generateVisualContent += drawing =>
+            {
+                var pen = drawing.painter2D;
+                (pen.lineWidth, pen.strokeColor, pen.lineCap, pen.lineJoin) = (2, film.resolvedStyle.color, LineCap.Round, LineJoin.Round);
+                foreach (var line in new[] { new Vector2[] { new(8, 1), new(8, 10) }, new Vector2[] { new(4, 6.5f), new(8, 10.5f), new(12, 6.5f) }, new Vector2[] { new(1, 11), new(1, 15), new(15, 15), new(15, 11) } })
+                {
+                    pen.BeginPath();
+                    pen.MoveTo(line[0]);
+                    foreach (var at in line.Skip(1)) pen.LineTo(at);
+                    pen.Stroke();
+                }
+            };
+            filmText.pickingMode = PickingMode.Ignore;
+            film.Add(icon); film.Add(filmText);
+            DropdownField sizes = Get<DropdownField>("size"), slow = Get<DropdownField>("filmspeed");
+            (sizes.choices, slow.choices) = (Sizes.Select(z => z.Name).ToList(), FilmSpeeds.Select(z => z.Name).ToList());
+            sizes.RegisterValueChangedCallback(_ => app.state.filmSize = Mathf.Max(0, sizes.index));
+            slow.RegisterValueChangedCallback(_ => app.state.filmSpeed = Mathf.Max(0, slow.index));
+            sync.Add(() => { sizes.SetValueWithoutNotify(Size.Name); slow.SetValueWithoutNotify(FilmSpeeds[Mathf.Clamp(app.state.filmSpeed, 0, FilmSpeeds.Length - 1)].Name); });
+
+            guide = Get<ScrollView>("guide");
+            foreach (string line in ((TextAsset)asset("Guide.md")).text.Split('\n').Select(l => l.Trim()).Where(l => l != ""))
+            {
+                bool title = line.StartsWith("# ", StringComparison.Ordinal);
+                var words = new Label(System.Text.RegularExpressions.Regex.Replace(title ? line[2..] : line.StartsWith("- ", StringComparison.Ordinal) ? "\u2022  " + line[2..] : line, @"\*\*(.+?)\*\*", "<b>$1</b>"));
+                if (title) words.AddToClassList("title");
+                guide.Add(words);
+            }
+            void Guide() => guide.ToggleInClassList("open");
+            Get<Button>("open").clicked += Guide;
+            all.RegisterCallback<KeyDownEvent>(e => { if (e.keyCode == KeyCode.F1) Guide(); else if (e.keyCode == KeyCode.Escape) guide.RemoveFromClassList("open"); }, TrickleDown.TrickleDown);
+            all.focusable = true;
+            all.Focus(); // so F1 works before anything is clicked
+
+            Explain(start, "Calculates a new explosion with these dials. The frames show up while they're made. Press it again to stop");
+            Explain(runs, "All explosions you've calculated, the newest first. Click one to open it");
+            Explain(play, "Plays or pauses. Space does the same after you click in the picture");
+            Explain(frames, "Drag to any moment. The left and right arrows go one frame at a time after you click in the picture");
+            Explain(speed, "How fast it plays here. The video has its own speed, under Export video");
+            Explain(view, "Drag to go around the explosion, scroll to get closer, and drag with the right button to look higher or lower");
+            Explain(Get<VisualElement>("exportsize"), "How large the video is, in pixels. 4K takes longer to make");
+            Explain(Get<VisualElement>("exportspeed"), "Slow motion shows the same frames for longer. Calculate with more frames per second if it looks choppy");
+            Explain(film, "Films the whole explosion with this look and camera, and shows you the mp4 when it's done");
+            Explain(Get<Button>("open"), "Explains how to make, play, change and export an explosion. F1 opens and closes it");
             frames.RegisterValueChangedCallback(e => { app.state.playing = false; app.Seek(e.newValue); });
             speed.choices = Speeds.Select(SpeedText).ToList();
             speed.RegisterValueChangedCallback(_ => { if (speed.index >= 0) app.state.speed = Speeds[speed.index]; });
@@ -86,6 +139,8 @@ namespace NJFLab.Viewer
             ShowScenes();
         }
 
+        (string Name, int Wide, int High) Size => Sizes[Mathf.Clamp(app.state.filmSize, 0, Sizes.Length - 1)];
+        float FilmSpeed => FilmSpeeds[Mathf.Clamp(app.state.filmSpeed, 0, FilmSpeeds.Length - 1)].Speed;
         static string SpeedText(float speed) => speed.ToString("0.##", CultureInfo.InvariantCulture) + "x";
 
         /// <summary>room/run-20270101-152024-17756 becomes: room, 1 Jan 15:20</summary>
@@ -214,7 +269,8 @@ namespace NJFLab.Viewer
             bool busy = app.simulation.Running;
             play.text = app.state.playing ? "Pause" : "Play";
             start.text = busy ? "Stop" : "Start";
-            film.text = app.Filming ? "Stop filming" : "Make a film";
+            filmText.text = app.Filming ? "Stop the export" : "Export mp4";
+            if (app.Frames > 1) becomes.text = string.Format(CultureInfo.InvariantCulture, "{0:0.0} seconds, {1} frames per second", app.Length / FilmSpeed, app.FilmRate(FilmSpeed));
             frames.SetValueWithoutNotify(app.state.frame); // before its end moves, or it thinks that you moved it
             (frames.lowValue, frames.highValue) = (0, Mathf.Max(app.Frames - 1, 1));
             speed.SetValueWithoutNotify(SpeedText(app.state.speed));
@@ -228,7 +284,7 @@ namespace NJFLab.Viewer
                 progress.text = busy ? (calculating.Expected > 1 ? $"Calculating: {done} of about {calculating.Expected} frames" : "Calculating") : "";
                 says.text = busy ? "" : string.Join("\n", calculating.Says.Split('\n').Skip(1).Where(l => !l.StartsWith("Film", StringComparison.Ordinal) && !l.Contains(" frames in ")));
             }
-            if (help.text == "" || help.text == lastStatus) help.text = lastStatus = app.status;
+            if (help.text == "" || help.text == lastStatus) help.text = lastStatus = app.status != "" ? app.status : "Point at anything to see what it does";
             if (!ReferenceEquals(listed, app.runs) && (listed == null || !listed.SequenceEqual(app.runs))) { runs.itemsSource = app.runs; runs.Rebuild(); }
             listed = app.runs;
             int open = Array.IndexOf(app.runs, app.state.run);

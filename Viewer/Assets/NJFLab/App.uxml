@@ -13,6 +13,7 @@
             </ui:VisualElement>
             <ui:VisualElement name="middle">
                 <ui:VisualElement name="view" />
+                <ui:ScrollView name="guide" />
                 <ui:VisualElement name="timeline">
                     <ui:Button name="play" text="Play" />
                     <ui:SliderInt name="frames" />
@@ -27,9 +28,16 @@
                     <ui:Label text="Camera" class="title" />
                     <ui:VisualElement name="cameras" />
                 </ui:ScrollView>
-                <ui:Button name="film" text="Make a film" class="main" />
+                <ui:Label text="Export video" class="title" />
+                <ui:VisualElement name="exportsize" class="row"><ui:Label text="Size" /><ui:DropdownField name="size" /></ui:VisualElement>
+                <ui:VisualElement name="exportspeed" class="row"><ui:Label text="Speed" /><ui:DropdownField name="filmspeed" /></ui:VisualElement>
+                <ui:Label name="becomes" class="quiet" />
+                <ui:Button name="film" text="Export mp4" class="main" />
             </ui:VisualElement>
         </ui:VisualElement>
-        <ui:Label name="help" />
+        <ui:VisualElement name="bottom">
+            <ui:Label name="help" />
+            <ui:Button name="open" text="Guide (F1)" />
+        </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

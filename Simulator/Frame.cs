@@ -5,8 +5,9 @@ namespace NJFLab.Simulator;
 /// <paramref name="Values"/> has the temperature (K) and the soot (g/m3) of each one, x first, then y, then z. 0 K is a wall.
 /// <paramref name="Flow"/> has the wind in x, y and z and the speed of the small eddies (all m/s). The second pass needs those, and the picture doesn't.
 /// <paramref name="Fog"/> has the drops of water in each one (g/m3), and <paramref name="Dust"/> the dust (g/m3, as if all of it was fine).
+/// <paramref name="Ends"/> is where the scene ends and things can leave: the lowest x, y and z, and then the highest. It's infinite where there's a wall or a mirror.
 /// </summary>
-public sealed record Volume(Vec3 Low, double Cell, int Wide, int High, int Deep, Half[] Values, Half[]? Flow = null, Half[]? Fog = null, Half[]? Dust = null);
+public sealed record Volume(Vec3 Low, double Cell, int Wide, int High, int Deep, Half[] Values, Half[]? Flow = null, Half[]? Fog = null, Half[]? Dust = null, float[]? Ends = null);
 
 /// <summary>
 /// One saved moment. <paramref name="Points"/> has x, y and z of each point in meters, where it is now.
@@ -17,6 +18,7 @@ public sealed record Volume(Vec3 Low, double Cell, int Wide, int High, int Deep,
 /// (float and int). Then the fire: how many cubes in x, y and z (int, all 0 without fire), the corner and the size
 /// of a cube (4 floats), and the values (half). All little-endian. "NJF1" is the same without the fire, and "NJF3" has
 /// the flow (half) after it. "NJF4" has the fog (half) after that, and "NJF5" always has the fog and then the dust (half).
+/// After all that come the ends of the scene (6 floats), if they're known.
 /// </summary>
 public sealed record Frame(double Time, float[] Points, int[] Tets, Volume? Fire = null)
 {
@@ -39,6 +41,7 @@ public sealed record Frame(double Time, float[] Points, int[] Tets, Volume? Fire
         var fog = f.Fog ?? (f.Dust == null ? null : new Half[f.Dust.Length]);
         if (f.Flow != null && fog != null) to.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(fog.AsSpan()));
         if (f.Flow != null && f.Dust != null) to.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(f.Dust.AsSpan()));
+        foreach (float x in f.Ends ?? []) to.Write(x);
     }
 
     public static Frame Load(string file)
@@ -65,7 +68,9 @@ public sealed record Frame(double Time, float[] Points, int[] Tets, Volume? Fire
         if (fog != null) from.BaseStream.ReadExactly(System.Runtime.InteropServices.MemoryMarshal.AsBytes(fog.AsSpan()));
         var dust = dusts ? new Half[wide * high * deep] : null;
         if (dust != null) from.BaseStream.ReadExactly(System.Runtime.InteropServices.MemoryMarshal.AsBytes(dust.AsSpan()));
-        return new(time, points, tets, new(low, cell, wide, high, deep, values, flow, fog, dust));
+        float[]? ends = null;
+        if (from.BaseStream.Length - from.BaseStream.Position >= 24) { ends = new float[6]; for (int n = 0; n < 6; n++) ends[n] = from.ReadSingle(); }
+        return new(time, points, tets, new(low, cell, wide, high, deep, values, flow, fog, dust, ends));
     }
 }
 

@@ -19,8 +19,20 @@
 #play { width: 72px; }
 #frames { flex-grow: 1; margin: 0 12px; }
 #time { min-width: 110px; color: var(--quiet); }
-#speed { width: 84px; }
-#help { height: 38px; margin: 0; padding: 0 14px; flex-shrink: 0; -unity-text-align: middle-left; white-space: normal; background-color: var(--panel); border-top-width: 1px; border-color: var(--line); color: var(--quiet); }
+#speed { width: 100px; }
+#bottom { height: 40px; flex-shrink: 0; flex-direction: row; align-items: center; padding: 0 12px; background-color: var(--panel); border-top-width: 1px; border-color: var(--line); }
+#help { flex-grow: 1; flex-basis: 0; margin: 0 12px 0 0; padding: 0; -unity-text-align: middle-left; white-space: normal; color: var(--text); }
+#open { width: 110px; }
+#guide { display: none; position: absolute; left: 0; right: 0; top: 0; bottom: 48px; padding: 12px 40px; background-color: var(--panel); }
+#guide.open { display: flex; }
+#guide Label { white-space: normal; max-width: 760px; margin: 0 0 6px 0; padding: 0; color: var(--text); font-size: 14px; }
+#guide .title { font-size: 18px; margin: 18px 0 6px 0; }
+#becomes { margin: 4px 0 0 0; padding: 0; }
+#film { flex-direction: row; align-items: center; justify-content: center; }
+.icon { width: 16px; height: 16px; margin-right: 8px; }
+.row > DropdownField { flex-grow: 1; flex-basis: 0; min-width: 0; }
+#exportsize, #exportspeed { height: 32px; }
+#exportsize > Label, #exportspeed > Label { width: 60px; }
 
 .row { flex-direction: row; align-items: center; height: 26px; }
 .row > Label { width: 108px; flex-shrink: 0; padding: 0; color: var(--text); }
@@ -39,7 +51,7 @@
 .turned .unity-base-text-field__input { border-color: var(--fire); }
 .unity-button { background-color: var(--field); border-color: var(--line); border-radius: 4px; color: var(--text); margin: 0; height: 28px; }
 .unity-button:hover { background-color: var(--line); }
-.main { height: 34px; margin-top: 8px; background-color: var(--fire); border-width: 0; color: #1a0f05; -unity-font-style: bold; }
+.main { height: 34px; flex-shrink: 0; margin-top: 8px; background-color: var(--fire); border-width: 0; color: #1a0f05; -unity-font-style: bold; }
 .main:hover { background-color: #ffa75e; }
 .unity-base-slider__dragger { background-color: var(--fire); border-width: 0; border-radius: 4px; }
 .unity-base-slider__tracker { background-color: var(--line); border-width: 0; }

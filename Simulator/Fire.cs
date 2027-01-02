@@ -131,7 +131,11 @@ public sealed partial class Air
                     (flow[2 * to], flow[2 * to + 1], flow[2 * to + 2], flow[2 * to + 3]) = ((Half)wind.X, (Half)wind.Y, (Half)wind.Z, (Half)eddies);
                 }
         });
-        return new(new(low[0] * Cell - zero.X, low[1] * Cell, low[2] * Cell - zero.Z), Cell / times, wide, high, deep, values, flow, fog, dust);
+        double[] from = [zero.X, 0, zero.Z];
+        var ends = new float[6];
+        for (int axis = 0; axis < 3; axis++)
+            (ends[axis], ends[axis + 3]) = (this.low[axis] == Edge.Still ? (float)-from[axis] : float.NegativeInfinity, this.high[axis] == Edge.Still ? (float)(size[axis] * Cell - from[axis]) : float.PositiveInfinity);
+        return new(new(low[0] * Cell - zero.X, low[1] * Cell, low[2] * Cell - zero.Z), Cell / times, wide, high, deep, values, flow, fog, dust, ends);
     }
     /// <summary>The cell at a place, or -1 if that isn't in the scene.</summary>
     internal int CellAt(Vec3 at)

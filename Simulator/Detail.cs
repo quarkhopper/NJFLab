@@ -216,7 +216,7 @@ public sealed class Detail(DetailDials dials)
             if (hottest != null && heat > 0) Unmix(at, ref heat, ref soot);
             (values[2 * i], values[2 * i + 1]) = ((Half)(Cold + heat), (Half)soot);
         });
-        return frame with { Fire = new(now.Low, now.Cell, now.Wide, now.High, now.Deep, values, flow) };
+        return frame with { Fire = new(now.Low, now.Cell, now.Wide, now.High, now.Deep, values, flow, Ends: f.Ends) };
 
         // A cell at the edge is partly flame and partly clean air. So that part of the small cells gets all of its heat and
         // soot, and the rest nothing. Together that's as much as it was. Which ones goes along with the wind
