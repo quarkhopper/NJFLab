@@ -178,10 +178,11 @@ From this folder. Ladder pages go in `Runs/` (not in git), the kept numbers in `
 | `GET state`, `scenes`, `runs` | What's open and what went wrong, the scenes with their dials, and the saved explosions |
 | `GET picture`, `view` | The window as a PNG, and only the explosion. `view` needs `ready` to be true in the state |
 | `POST project` | `{"name":"mushroom-cloud"}` opens it, or makes it |
-| `POST things` | `{"things":[{"kind":"bomb","name":"Bomb","x":0,"y":11,"z":0,"fuel":1000},{"kind":"box","x":-5,"y":0,"z":0,"wide":1,"high":5,"deep":8,"turn":0}]}` |
+| `POST things` | `{"things":[{"kind":"bomb","name":"Bomb","x":0,"y":11,"z":0,"fuel":1000,"delay":0},{"kind":"light","x":5,"y":6,"z":0,"reach":10,"hue":30,"tint":0.3},{"kind":"box","x":-5,"y":0,"z":0,"wide":1,"high":5,"deep":8,"turn":0}]}` |
 | `POST tab`, `preview` | `{"tab":0}` is the scene, 1 the explosion and 2 the film. `{"on":true}` |
 | `POST simulate`, `render` | `render` takes `seconds`, `filmSpeed` and `size` (places in the lists of `Project.cs`), and makes the whole film |
-| `POST still`, `export` | A picture of this moment, and `{"file":"C:/.../film.mp4"}` |
+| `POST still`, `export` | A picture of this moment, and `{"file":"film.mp4"}`, that can only go in the folder of the project |
+| `POST details`, `free`, `through` | `{"name":"another name","notes":""}`. `free` takes the fields of `View`, for your own view of the scene, and `through` takes `{"on":true}` to look through the camera of the film |
 | `POST open` | `{"run":"room/run-..."}` |
 | `POST play` | `{"playing":0,"frame":20,"speed":0.5}` |
 | `POST look`, `view` | The fields of `Look` and `View` in `Stage.cs`, like `{"breading":1,"white":1500}`. Each explosion remembers its own, in `app.json` in its folder |

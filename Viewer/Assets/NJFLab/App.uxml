@@ -11,7 +11,9 @@
         <ui:VisualElement name="tools" class="bar">
             <ui:Button name="addbomb" text="+ Bomb" />
             <ui:Button name="addbox" text="+ Box" />
+            <ui:Button name="addlight" text="+ Light" />
             <ui:VisualElement class="gap" />
+            <ui:Button name="through" text="Look through camera" />
             <ui:Button name="preview" text="Preview" />
             <ui:Button name="simulate" text="Simulate" />
             <ui:VisualElement class="space" />
@@ -49,6 +51,20 @@
                     <ui:DropdownField name="speed" />
                 </ui:VisualElement>
                 <ui:ScrollView name="guide" class="over" />
+                <ui:VisualElement name="details" class="over">
+                    <ui:Label text="Project details" class="title" />
+                    <ui:VisualElement class="row">
+                        <ui:Label text="Name" />
+                        <ui:TextField name="projectname" is-delayed="true" />
+                    </ui:VisualElement>
+                    <ui:Label text="Notes" class="title" />
+                    <ui:TextField name="notes" multiline="true" is-delayed="true" />
+                    <ui:Label name="about" class="quiet" />
+                    <ui:VisualElement class="row">
+                        <ui:Button name="copyproject" text="Make a copy of this project" />
+                        <ui:Button name="closedetails" text="Close" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
                 <ui:VisualElement name="start" class="over">
                     <ui:Label text="New project" class="title" />
                     <ui:VisualElement class="row">

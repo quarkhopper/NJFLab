@@ -66,6 +66,31 @@ namespace NJFLab.Viewer
         public float turn = 0.5f;
         /// <summary>How much the lens sees from top to bottom, in degrees. Large is a wide angle.</summary>
         public float lens = 40;
+
+        public Vector3 Eye => new(x + Mathf.Sin(turn) * distance, from, z - Mathf.Cos(turn) * distance);
+        public Vector3 Target => new(x, aim, z);
+        public void Put(Vector3 eye, Vector3 target)
+        {
+            (x, aim, z, from) = (target.x, target.y, target.z, Mathf.Max(0.2f, eye.y));
+            Vector2 away = new(eye.x - target.x, target.z - eye.z);
+            if (away.magnitude > 1e-3f) turn = Mathf.Atan2(away.x, away.y);
+            distance = Mathf.Max(away.magnitude, 0.5f);
+        }
+        /// <summary>Moves the camera along with what it looks at, in its own directions (m).</summary>
+        public void Fly(Vector3 by)
+        {
+            Vector3 ahead = (Target - Eye).normalized, right = Vector3.Cross(Vector3.up, ahead).normalized, to = ahead * by.z + right * by.x + Vector3.up * by.y;
+            to.y = Mathf.Max(to.y, 0.2f - from);
+            Put(Eye + to, Target + to);
+        }
+        /// <summary>Turns the camera where it is, in radians.</summary>
+        public void Turn(float right, float up)
+        {
+            Vector3 eye = Eye, to = Target - eye;
+            float far = to.magnitude, high = Mathf.Clamp(Mathf.Asin(to.y / far) + up, -1.4f, 1.4f), way = Mathf.Atan2(to.x, to.z) + right;
+            Put(eye, eye + far * new Vector3(Mathf.Cos(high) * Mathf.Sin(way), Mathf.Sin(high), Mathf.Cos(high) * Mathf.Cos(way)));
+        }
+        public View Copy() => (View)MemberwiseClone();
     }
 
     /// <summary>The camera, the sky, the ground and the lights around an explosion. The app and FilmMaker both use it, so they make the same pictures.</summary>
@@ -161,8 +186,8 @@ namespace NJFLab.Viewer
         public void Set(View v)
         {
             camera.fieldOfView = v.lens;
-            camera.transform.position = new Vector3(v.x + Mathf.Sin(v.turn) * v.distance, v.from, v.z - Mathf.Cos(v.turn) * v.distance);
-            camera.transform.LookAt(new Vector3(v.x, v.aim, v.z));
+            camera.transform.position = v.Eye;
+            camera.transform.LookAt(v.Target);
         }
 
         public void Set(Look to)

@@ -13,7 +13,7 @@ namespace NJFLab.Viewer
     {
         readonly App app;
         readonly GameObject made;
-        readonly VisualElement all, inspector, guide, start, filmSettings;
+        readonly VisualElement all, inspector, guide, start, details, filmSettings;
         readonly PanelSettings panel;
         readonly Image view;
         readonly Schematic schematic = new();
@@ -51,12 +51,12 @@ namespace NJFLab.Viewer
             Explain(bar, "How far it is. The time left is a guess from how fast the last frames came in. Early on it's usually too high, because the first moments of an explosion take the longest");
             empty.pickingMode = PickingMode.Ignore;
             (play, simulate, render, fit) = (Get<Button>("play"), Get<Button>("simulate"), Get<Button>("render"), Get<Button>("fit"));
-            (tabs, adds) = (new[] { Get<Button>("tab0"), Get<Button>("tab1"), Get<Button>("tab2") }, new[] { Get<Button>("addbomb"), Get<Button>("addbox") });
+            (tabs, adds) = (new[] { Get<Button>("tab0"), Get<Button>("tab1"), Get<Button>("tab2") }, new[] { Get<Button>("addbomb"), Get<Button>("addbox"), Get<Button>("addlight") });
             (frames, speed, dials, things, runs, projects) = (Get<SliderInt>("frames"), Get<DropdownField>("speed"), Get<ScrollView>("dials"), Get<ListView>("things"), Get<ListView>("runs"), Get<ListView>("projects"));
-            (inspector, guide, start, filmSettings) = (Get<VisualElement>("inspector"), Get<VisualElement>("guide"), Get<VisualElement>("start"), Get<VisualElement>("filmsettings"));
+            (inspector, guide, start, details, filmSettings) = (Get<VisualElement>("inspector"), Get<VisualElement>("guide"), Get<VisualElement>("start"), Get<VisualElement>("details"), Get<VisualElement>("filmsettings"));
 
             // While a film is rendered only Stop, Help, the progress and a few things under File work
-            var off = new[] { "edit", "add", "show", "filmsettings", "left", "tabs", "timeline", "start", "right" }.Select(Get<VisualElement>).ToArray();
+            var off = new[] { "edit", "add", "show", "filmsettings", "left", "tabs", "timeline", "start", "details", "right" }.Select(Get<VisualElement>).ToArray();
             lockUp = () =>
             {
                 foreach (var each in off) each.SetEnabled(!app.Rendering);
@@ -65,6 +65,13 @@ namespace NJFLab.Viewer
             Menus(Get<Button>);
             adds[0].clicked += () => app.Try(() => app.Add("bomb"));
             adds[1].clicked += () => app.Try(() => app.Add("box"));
+            adds[2].clicked += () => app.Try(() => app.Add("light"));
+            Explain(adds[2], "Puts a light in the scene, that lights up the ground, walls, smoke and dust. Changing it never needs a new calculation");
+            var through = Get<Button>("through");
+            through.clicked += () => app.Try(() => { Over(null); if (app.state.tab != 0) { app.ShowTab(0); app.LookThrough(true); } else app.LookThrough(!app.state.through); });
+            sync.Add(() => { through.EnableInClassList("on", app.project != null && app.state.tab == 0 && app.state.through); through.SetEnabled(app.project != null && !app.Rendering); });
+            Explain(through, "Shows the scene through the camera of the film. Then moving around moves that camera too. Off, you look around freely and see the camera in the scene");
+            Details(Get<TextField>("projectname"), Get<TextField>("notes"), Get<Label>("about"), Get<Button>("copyproject"), Get<Button>("closedetails"));
             simulate.clicked += () => app.Try(() => { if (app.Busy) app.Stop(); else app.Simulate(); });
             var preview = Get<Button>("preview");
             preview.clicked += () => app.Try(() => app.SetPreview(!app.state.preview));
@@ -111,8 +118,8 @@ namespace NJFLab.Viewer
             Explain(speed, "How fast it plays here. This doesn't change the film");
 
             // Lists
-            (things.makeItem, things.bindItem, things.fixedItemHeight, things.selectionType) = (() => new Label(), (e, n) => { var t = app.project.things[n]; ((Label)e).text = (t.IsBomb ? "\u25cf  " : "\u25a0  ") + t.name; }, 18, SelectionType.Single);
-            things.selectionChanged += _ => { if (app.project != null && things.selectedIndex >= 0 && things.selectedIndex < app.project.things.Count) app.selected = app.project.things[things.selectedIndex]; };
+            (things.makeItem, things.bindItem, things.fixedItemHeight, things.selectionType) = (() => new Label(), (e, n) => { var t = (Thing)things.itemsSource[n]; ((Label)e).text = (t.IsBomb ? "\u25cf  " : t.IsBox ? "\u25a0  " : t.IsLight ? "\u25cb  " : "\u25ba  ") + t.name; }, 18, SelectionType.Single);
+            things.selectionChanged += _ => { if (things.selectedItem is Thing t) app.selected = t; };
             things.RegisterCallback<PointerDownEvent>(e => { if (e.button == 1 && app.selected != null) Around(app.selected, e.position); }, TrickleDown.TrickleDown);
             (runs.makeItem, runs.bindItem, runs.fixedItemHeight) = (() => new Label(), (e, n) => ((Label)e).text = RunText((string)runs.itemsSource[n]), 18);
             runs.selectionChanged += _ => { if (runs.selectedItem is string run) { runs.ClearSelection(); app.Try(() => { app.OpenOld(run); Over(null); }); } };
@@ -140,6 +147,27 @@ namespace NJFLab.Viewer
             Steer();
             Keys();
             ShowScenes();
+        }
+
+        void Details(TextField name, TextField notes, Label about, Button copy, Button close)
+        {
+            name.RegisterValueChangedCallback(e => app.Try(() => { app.Rename(e.newValue); }));
+            notes.RegisterValueChangedCallback(e => app.Try(() => app.Edit(() => app.project.notes = e.newValue)));
+            copy.clicked += () => app.Try(() => { app.CopyProject(); Over(null); });
+            close.clicked += () => Over(null);
+            sync.Add(() =>
+            {
+                if (app.project is not { } p) { details.RemoveFromClassList("open"); return; }
+                if (!details.ClassListContains("open")) return;
+                if (!Typing(name)) name.SetValueWithoutNotify(app.state.project);
+                if (!Typing(notes)) notes.SetValueWithoutNotify(p.notes);
+                int bombs = p.things.Count(t => t.IsBomb), boxes = p.things.Count(t => t.IsBox), lights = p.things.Count(t => t.IsLight);
+                static string Many(int n, string what) => $"{n} {what}{(n == 1 ? "" : what == "box" ? "es" : "s")}";
+                about.text = $"{(p.made == "" ? "" : $"Made on {p.made}. ")}{Many(bombs, "bomb")}, {Many(boxes, "box")} and {Many(lights, "light")}. The film is {p.seconds:0.##} s long.";
+            });
+            Explain(name, "The name of this project, and of its folder. Press Enter to change it");
+            Explain(notes, "Anything you want to remember about this project. It isn't in the film");
+            Explain(copy, "Makes another project with the same scene, settings and look. The explosion and the film stay with this one");
         }
 
         void Looks(VisualElement to)
@@ -210,6 +238,7 @@ namespace NJFLab.Viewer
             Menu("file", "Projects, stills and exporting", m =>
             {
                 Item(m, "New or open project...", !app.Rendering, () => ShowStart(true));
+                Item(m, "Project details...", app.project != null && !app.Rendering, () => Over(details));
                 Item(m, "Show in folder", true, app.ShowFolder);
                 m.AddSeparator("");
                 Item(m, "Your project saves automatically", false, () => { });
@@ -221,13 +250,14 @@ namespace NJFLab.Viewer
             Menu("edit", "Changes what's selected in the scene", m =>
             {
                 Item(m, "Undo\tCtrl+Z", app.project != null, app.Undo);
-                Item(m, "Duplicate\tCtrl+D", app.selected != null, () => app.Duplicate(app.selected));
-                Item(m, "Delete\tDel", app.selected != null, () => app.Delete(app.selected));
+                Item(m, "Duplicate\tCtrl+D", app.CanChange, () => app.Duplicate(app.selected));
+                Item(m, "Delete\tDel", app.CanChange, () => app.Delete(app.selected));
             });
             Menu("add", "Puts something in the scene", m =>
             {
                 Item(m, "Bomb", app.project != null, () => app.Add("bomb"));
                 Item(m, "Box", app.project != null, () => app.Add("box"));
+                Item(m, "Light", app.project != null, () => app.Add("light"));
             });
             Menu("show", "What's laid over the explosion, and which layers of it you see", m =>
             {
@@ -267,6 +297,7 @@ namespace NJFLab.Viewer
             bool was = page != null && page.ClassListContains("open");
             guide.RemoveFromClassList("open");
             start.RemoveFromClassList("open");
+            details.RemoveFromClassList("open");
             if (page != null && !was) page.AddToClassList("open");
         }
 
@@ -287,7 +318,14 @@ namespace NJFLab.Viewer
             menu.AddDisabledItem(t.name, false);
             menu.AddSeparator("");
             menu.AddItem("Show settings", false, () => app.selected = t);
-            menu.AddItem("Look at it", false, () => { (app.view.x, app.view.z, app.view.aim) = (t.x, t.z, t.IsBomb ? t.y : t.y + t.high / 2); app.ViewChanged(); });
+            menu.AddItem("Look at it", false, () => { var to = t.Place + (t.IsBox ? Vector3.up * t.high / 2 : Vector3.zero); app.Seen.Put(app.Seen.Eye + to - app.Seen.Target, to); app.SeenChanged(); });
+            if (!app.CanChange)
+            {
+                menu.AddItem("Look through the camera", false, () => app.LookThrough(true));
+                menu.AddItem("Move the camera to where you look from now", false, app.CameraToHere);
+                Drop(menu, new Rect(at, Vector2.zero), view);
+                return;
+            }
             menu.AddItem("Duplicate", false, () => app.Try(() => app.Duplicate(t)));
             menu.AddItem("Delete", false, () => app.Try(() => app.Delete(t)));
             Drop(menu, new Rect(at, Vector2.zero), view);
@@ -365,6 +403,7 @@ namespace NJFLab.Viewer
         void Inspect()
         {
             var t = app.selected;
+            bool camera = t != null && !app.CanChange;
             if (t != shown || inspected != app.project || inspector.childCount == 0)
             {
                 (shown, inspected) = (t, app.project);
@@ -377,10 +416,13 @@ namespace NJFLab.Viewer
                     inspector.Add(hint);
                     return;
                 }
-                var name = new TextField { isDelayed = true, value = t.name };
-                name.AddToClassList("wide");
-                Row(inspector, "Name").Add(name);
-                name.RegisterValueChangedCallback(e => app.Edit(() => t.name = e.newValue));
+                if (!camera)
+                {
+                    var name = new TextField { isDelayed = true, value = t.name };
+                    name.AddToClassList("wide");
+                    Row(inspector, "Name").Add(name);
+                    name.RegisterValueChangedCallback(e => app.Edit(() => t.name = e.newValue));
+                }
                 void Number(string label, string what, float low, float high, Func<float> get, Action<float> set)
                 {
                     var row = Row(inspector, label);
@@ -388,13 +430,40 @@ namespace NJFLab.Viewer
                     number.AddToClassList("wide");
                     row.Add(number);
                     Explain(row, what);
-                    number.RegisterValueChangedCallback(e => { if (float.IsFinite(e.newValue)) app.Edit(() => set(Mathf.Clamp(e.newValue, low, high))); });
+                    number.RegisterValueChangedCallback(e => { if (!float.IsFinite(e.newValue)) return; app.Remember(camera); set(Mathf.Clamp(e.newValue, low, high)); if (camera) app.Moved(app.camera); });
                     inspect.Add(() => { if (!Typing(number)) number.SetValueWithoutNotify((float)Math.Round(get(), 3)); });
+                }
+                if (camera)
+                {
+                    void Of(string what, Thing part, string where)
+                    {
+                        Number($"{what}: left/right (m)", where, -1000, 1000, () => part.x, v => part.x = v);
+                        Number($"{what}: front/back (m)", where, -1000, 1000, () => part.z, v => part.z = v);
+                        Number($"{what}: height (m)", where, part == app.camera ? 0.2f : -1000, 1000, () => part.y, v => part.y = v);
+                    }
+                    Of("Camera", app.camera, "Where the camera of the film is. You can also drag it in the scene, and hold Shift for its height");
+                    Of("Aim", app.aim, "What the camera looks at, in the middle of the picture. You can also drag the cross in the scene");
+                    Number("Lens angle (deg)", "How much the lens sees from top to bottom. Small zooms in, and large is a wide angle", 10, 110, () => app.view.lens, v => app.view.lens = v);
+                    var here = new Button(() => app.Try(app.CameraToHere)) { text = "Move the camera to where you look from now" };
+                    Explain(here, "Gives the camera of the film the place, the aim and the lens of your own view of the scene");
+                    inspector.Add(here);
+                    foreach (var each in inspect) each();
+                    return;
                 }
                 Number("Left/right (m)", "Where it is along the ground, from the middle", -1000, 1000, () => t.x, v => t.x = v);
                 Number("Front/back (m)", "Where it is along the ground, from the middle", -1000, 1000, () => t.z, v => t.z = v);
-                Number(t.IsBomb ? "Height (m)" : "Underside (m)", t.IsBomb ? "How high the middle of the bomb is. Close to the ground, the fire sucks up dust" : "How high the underside is. 0 stands on the ground", 0, 1000, () => t.y, v => t.y = v);
-                if (t.IsBomb) Number("Fuel (kg)", "How much jet fuel it throws out. A ton is 1000. The circle in the scene shows about how wide the fire gets", 0.01f, 100000, () => t.fuel, v => t.fuel = v);
+                Number(t.IsBox ? "Underside (m)" : "Height (m)", t.IsBomb ? "How high the middle of the bomb is. Close to the ground, the fire sucks up dust" : t.IsLight ? "How high the light is" : "How high the underside is. 0 stands on the ground", 0, 1000, () => t.y, v => t.y = v);
+                if (t.IsBomb)
+                {
+                    Number("Fuel (kg)", "How much jet fuel it throws out. A ton is 1000. The circle in the scene shows about how wide the fire gets", 0.01f, 100000, () => t.fuel, v => t.fuel = v);
+                    Number("Goes off after (s)", "When it goes off, in seconds of the explosion. In slow motion that takes longer in the film. 0 is at the start", 0, 120, () => t.delay, v => t.delay = v);
+                }
+                else if (t.IsLight)
+                {
+                    Number("Reach (m)", "How far away it can be and still light up something white completely. Twice as far is four times as much light. 0 is off", 0, 1000, () => t.reach, v => t.reach = v);
+                    Number("Color (deg)", "Which color it has, around the color wheel: 0 is red, 30 orange, 60 yellow, 120 green, 240 blue and 300 purple", 0, 360, () => t.hue, v => t.hue = v);
+                    Number("Color strength", "How strong the color is. 0 is white and 1 is the full color", 0, 1, () => t.tint, v => t.tint = v);
+                }
                 else
                 {
                     Number("Width (m)", "How wide it is. Thinner than a cell of the simulation gets as thick as one", 0.01f, 1000, () => t.wide, v => t.wide = v);
@@ -419,6 +488,8 @@ namespace NJFLab.Viewer
                 view.CapturePointer(e.pointerId);
                 view.Focus();
                 (began, moved, holds, kept) = (e.localPosition, false, false, false);
+                (flying, flew) = (e.button == 1 && app.state.tab < 2, false);
+                pressed.Clear();
                 if (app.state.tab != 0 || app.project == null) return;
                 var hit = schematic.At(e.localPosition);
                 if (hit == null) return;
@@ -434,30 +505,32 @@ namespace NJFLab.Viewer
                 moved = true;
                 if (holds && app.selected is { } t)
                 {
-                    if (!kept) { app.Remember(); kept = true; }
+                    if (!kept) { app.Remember(!app.CanChange); kept = true; }
                     static float Snap(float v) => Mathf.Round(v * 10) / 10;
                     if (e.shiftKey) t.y = Snap(Mathf.Max(0, was.y + (began.y - at.y) * schematic.MetersAt(was)));
                     else if (OnLevel(at, was.y, out var now)) (t.x, t.z) = (Snap(was.x + now.x - grab.x), Snap(was.z + now.z - grab.z));
+                    app.Moved(t);
                     return;
                 }
-                var v = app.view;
-                if ((e.pressedButtons & 2) != 0) v.aim = Mathf.Max(0, v.aim + e.deltaPosition.y * v.distance * 0.001f);
+                var v = app.Seen;
+                if ((e.pressedButtons & 2) != 0) v.Turn(e.deltaPosition.x * 0.003f, -e.deltaPosition.y * 0.003f);
                 else
                 {
                     v.turn -= e.deltaPosition.x * 0.005f;
                     v.from = Mathf.Max(0.2f, v.from + e.deltaPosition.y * v.distance * 0.003f);
                 }
-                app.ViewChanged();
+                app.SeenChanged();
             });
             view.RegisterCallback<PointerUpEvent>(e =>
             {
                 view.ReleasePointer(e.pointerId);
-                if (moved || app.state.tab != 0 || app.project == null) return;
+                flying = false;
+                if (moved || flew || app.state.tab != 0 || app.project == null) return;
                 var hit = schematic.At(e.localPosition);
                 if (hit == null) app.selected = null;
                 else if (e.button == 1) Around(hit, e.position);
             });
-            view.RegisterCallback<WheelEvent>(e => { app.view.distance = Mathf.Clamp(app.view.distance * Mathf.Pow(1.1f, Mathf.Clamp(e.delta.y, -3, 3)), 1, 1000); app.ViewChanged(); e.StopPropagation(); });
+            view.RegisterCallback<WheelEvent>(e => { app.Seen.distance = Mathf.Clamp(app.Seen.distance * Mathf.Pow(1.1f, Mathf.Clamp(e.delta.y, -3, 3)), 1, 1000); app.SeenChanged(); e.StopPropagation(); });
 
             // Where the mouse points on a level as high as what it holds. Not near the horizon, where one pixel is very far
             bool OnLevel(Vector2 at, float high, out Vector3 place)
@@ -465,8 +538,22 @@ namespace NJFLab.Viewer
                 var ray = schematic.Through(at);
                 float far = (high - ray.origin.y) / ray.direction.y;
                 place = ray.GetPoint(far);
-                return far > 0 && far < 20 * app.view.distance;
+                return far > 0 && far < 20 * app.Seen.distance;
             }
+        }
+
+        // Flying: W, A, S, D, E and Q while the right button is down
+        readonly HashSet<KeyCode> pressed = new();
+        bool flying, flew;
+        void Fly()
+        {
+            if (!flying || pressed.Count == 0) return;
+            float Of(KeyCode more, KeyCode less) => (pressed.Contains(more) ? 1 : 0) - (pressed.Contains(less) ? 1 : 0);
+            Vector3 way = new(Of(KeyCode.D, KeyCode.A), Of(KeyCode.E, KeyCode.Q), Of(KeyCode.W, KeyCode.S));
+            if (way == Vector3.zero) return;
+            flew = true;
+            app.Seen.Fly(way * (0.7f * Mathf.Clamp(app.Seen.distance, 5, 200) * (pressed.Contains(KeyCode.LeftShift) ? 3 : 1) * Mathf.Min(Time.unscaledDeltaTime, 0.1f)));
+            app.SeenChanged();
         }
 
         void Keys()
@@ -475,6 +562,7 @@ namespace NJFLab.Viewer
             all.Focus(); // so keys work before anything is clicked
             all.RegisterCallback<KeyDownEvent>(e =>
             {
+                if (flying) { pressed.Add(e.keyCode); e.StopPropagation(); return; }
                 if (e.keyCode == KeyCode.F1) { Over(guide); return; }
                 if (e.keyCode == KeyCode.Escape) { Over(null); return; }
                 if (app.Rendering) return;
@@ -483,17 +571,18 @@ namespace NJFLab.Viewer
                 {
                     case KeyCode.Space: app.Play(!app.state.playing); break;
                     case KeyCode.LeftArrow: case KeyCode.RightArrow: app.state.playing = false; app.Seek(app.ShownFrame + (e.keyCode == KeyCode.LeftArrow ? -1 : 1)); break;
-                    case KeyCode.Delete when app.selected != null: app.Delete(app.selected); break;
+                    case KeyCode.Delete when app.CanChange: app.Delete(app.selected); break;
                     case KeyCode.Z when e.ctrlKey: app.Undo(); ShowScenes(); break;
-                    case KeyCode.D when e.ctrlKey && app.selected != null: app.Duplicate(app.selected); break;
+                    case KeyCode.D when e.ctrlKey && app.CanChange: app.Duplicate(app.selected); break;
                     default: return;
                 }
                 e.StopPropagation();
             }, TrickleDown.TrickleDown);
+            all.RegisterCallback<KeyUpEvent>(e => pressed.Remove(e.keyCode), TrickleDown.TrickleDown);
         }
 
         /// <summary>Clicks, drags or scrolls in pixels of the window, without the real mouse. So it also works while you do something else.</summary>
-        public System.Collections.IEnumerator Click(Vector2 from, Vector2 to, bool right, bool shift, float scroll)
+        public System.Collections.IEnumerator Click(Vector2 from, Vector2 to, bool right, bool shift, float scroll, string hold)
         {
             var root = all.panel.visualTree;
             float scale = all.scaledPixelsPerPoint;
@@ -508,6 +597,13 @@ namespace NJFLab.Viewer
             if (scroll != 0) { Send(EventType.ScrollWheel, from, new Vector2(0, -scroll) * scale); yield break; }
             Send(EventType.MouseDown, from, default);
             yield return null;
+            if (!string.IsNullOrEmpty(hold)) // a key that's held for half a second
+            {
+                var key = (KeyCode)Enum.Parse(typeof(KeyCode), hold, true);
+                using (var down = KeyDownEvent.GetPooled('\0', key, EventModifiers.None)) { down.target = view; root.SendEvent(down); }
+                yield return new WaitForSecondsRealtime(0.5f);
+                using (var up = KeyUpEvent.GetPooled('\0', key, EventModifiers.None)) { up.target = view; root.SendEvent(up); }
+            }
             for (int n = 1; from != to && n <= 8; n++)
             {
                 Send(EventType.MouseDrag, Vector2.Lerp(from, to, n / 8f), (to - from) / 8);
@@ -565,6 +661,7 @@ namespace NJFLab.Viewer
             if (panel.scale != scale) panel.scale = scale;
             if (dialsOf != app.project) ShowScenes();
             lockUp();
+            Fly();
             foreach (var each in sync) each();
             foreach (var each in turned) each();
             var project = app.project;
@@ -573,7 +670,10 @@ namespace NJFLab.Viewer
 
             // What's laid over the picture
             float cell = (float)app.DialOf("airCell");
-            (schematic.view, schematic.things, schematic.selected) = (app.view, project != null ? project.things : Array.Empty<Thing>(), tab == 0 ? app.selected : null);
+            (schematic.view, schematic.things, schematic.selected) = (app.Seen, project != null ? project.things : Array.Empty<Thing>(), tab == 0 ? app.selected : null);
+            schematic.film = tab == 0 && project != null && !app.state.through ? app.view : null;
+            schematic.holds = holdsCamera ??= new[] { app.camera, app.aim };
+            schematic.shape = tab == 0 && project != null ? (float)project.Size.Wide / project.Size.High : 0;
             schematic.show = tab == 0 ? project != null ? Schematic.Parts.Grid | Schematic.Parts.Things | Schematic.Parts.Air : 0 : tab == 1 ? (Schematic.Parts)app.state.overlays : 0;
             schematic.air = project?.Air(cell, (float)app.DialOf("space")) ?? default;
             schematic.faint = view.image != null;
@@ -585,8 +685,12 @@ namespace NJFLab.Viewer
             // The scene
             int count = project?.things.Count ?? 0;
             int names = project == null ? 0 : project.things.Aggregate(count, (sum, t) => sum * 31 + t.name.GetHashCode());
-            if (things.itemsSource != project?.things || names != listed) { (things.itemsSource, listed) = (project?.things, names); things.Rebuild(); }
-            int chosen = app.selected != null && project != null ? project.things.IndexOf(app.selected) : -1;
+            if (listedOf != project?.things || names != listed)
+            {
+                (things.itemsSource, listed, listedOf) = (project?.things.Append(app.camera).ToList(), names, project?.things);
+                things.Rebuild();
+            }
+            int chosen = app.selected != null && things.itemsSource != null ? things.itemsSource.IndexOf(app.selected) : -1;
             if (things.selectedIndex != chosen) things.SetSelectionWithoutNotify(chosen < 0 ? Array.Empty<int>() : new[] { chosen });
             noThings.text = project == null ? "No project is open." : count == 0 ? "Empty. Add a bomb to begin." : "";
             noThings.style.display = noThings.text == "" ? DisplayStyle.None : DisplayStyle.Flex;
@@ -640,6 +744,8 @@ namespace NJFLab.Viewer
         readonly Label left;
         float counted = -1;
         int listed;
+        List<Thing> listedOf;
+        Thing[] holdsCamera;
         string lastStatus = "";
 
         public void Dispose() => Object.DestroyImmediate(made);

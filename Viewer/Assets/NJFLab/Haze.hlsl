@@ -1,13 +1,13 @@
-// Air that's a bit hazy, and lights up around up to eight parts of a fire. That sum has an exact answer
-float4 _FiresAt[8], _FiresStrong[8];
+// Air that's a bit hazy, and lights up around up to eight parts of a fire and eight lights that were placed. That sum has an exact answer
+float4 _FiresAt[16], _FiresStrong[16];
 
 // What the air between the eye and this far away sends back
 float3 HazeUpTo(float3 eye, float3 way, float far, float sees)
 {
     float3 sum = 0;
-    for (int n = 0; n < 8; n++)
+    for (int n = 0; n < 16; n++)
     {
-        if (_FiresStrong[n].r <= 0) continue;
+        if (!any(_FiresStrong[n].rgb > 0)) continue;
         float3 from = eye - _FiresAt[n].xyz;
         float along = dot(way, from);
         // The fire isn't really a point, so it doesn't get brighter within its own size

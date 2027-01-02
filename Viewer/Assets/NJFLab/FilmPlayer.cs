@@ -72,6 +72,34 @@ namespace NJFLab.Viewer
         /// <summary>The look changed, so light the frame that's there again.</summary>
         public void Relight() { if (current != null) Show(shown, current, again: true); }
 
+        public const int MostLamps = 8;
+        readonly Light[] lamps = new Light[MostLamps];
+        readonly Vector4[] lampsAt = new Vector4[MostLamps], lampsStrong = new Vector4[MostLamps];
+        int lampCount;
+        /// <summary>The lights that somebody placed. They light up the ground, walls, smoke, dust and the air around them.</summary>
+        public void SetLamps((Vector3 At, Vector3 Strong)[] to)
+        {
+            lampCount = Mathf.Min(to.Length, MostLamps);
+            for (int n = 0; n < MostLamps; n++)
+            {
+                bool on = n < lampCount;
+                (lampsAt[n], lampsStrong[n]) = (on ? to[n].At : Vector4.zero, on ? to[n].Strong : Vector4.zero);
+                (hazeAt[Lights + n], hazeStrong[Lights + n]) = (new Vector4(lampsAt[n].x, lampsAt[n].y, lampsAt[n].z, 0.2f), lampsStrong[n] * Mathf.PI);
+                if (lamps[n] == null && on)
+                {
+                    lamps[n] = new GameObject($"Lamp {n + 1}", typeof(Light)).GetComponent<Light>();
+                    lamps[n].transform.SetParent(transform, false);
+                    (lamps[n].type, lamps[n].shadows, lamps[n].range, lamps[n].shadowNearPlane) = (LightType.Point, LightShadows.Soft, 300, 0.05f);
+                }
+                if (lamps[n] == null) continue;
+                float most = Mathf.Max(lampsStrong[n].x, lampsStrong[n].y, lampsStrong[n].z);
+                (lamps[n].enabled, lamps[n].intensity) = (most > 0, most);
+                lamps[n].transform.position = lampsAt[n];
+                if (most > 0) lamps[n].color = new Color(lampsStrong[n].x / most, lampsStrong[n].y / most, lampsStrong[n].z / most).gamma; // Unity turns it back
+            }
+            Relight();
+        }
+
         /// <summary>Lets the shell go one frame closer to the one on screen.</summary>
         /// <param name="ready">The frame it needs, if it was already read.</param>
         public void CatchUp(FrameFile ready = null)
@@ -394,6 +422,9 @@ namespace NJFLab.Viewer
             smoke.SetTexture(0, "_WideLight", wide);
             smoke.SetTexture(2, "_WideFirst", wideFirst);
             smoke.SetTexture(1, "_Light", lit);
+            smoke.SetInt("_Lamps", lampCount);
+            smoke.SetVectorArray("_LampsAt", Array.ConvertAll(lampsAt, at => (Vector4)(((Vector3)at - frame.Low) / frame.Cell)));
+            smoke.SetVectorArray("_LampsStrong", Array.ConvertAll(lampsStrong, s => s / (4 * frame.Cell * frame.Cell)));
             smoke.SetInts("_WideCount", far.x, far.y, far.z);
             smoke.SetInts("_Count", frame.Wide, frame.High, frame.Deep);
             smoke.SetFloat("_Meters", frame.Cell);
@@ -439,7 +470,7 @@ namespace NJFLab.Viewer
 
         const int Lights = 8;
         Light[] lights;
-        readonly Vector4[] hazeAt = new Vector4[Lights], hazeStrong = new Vector4[Lights];
+        readonly Vector4[] hazeAt = new Vector4[Lights + MostLamps], hazeStrong = new Vector4[Lights + MostLamps];
         float brightest;
 
         /// <summary>Lets the air around one part of the fire light up. That's as wide as a ball that shows as much glowing area to each side.</summary>

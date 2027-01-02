@@ -17,11 +17,16 @@ namespace NJFLab.Viewer
         public View view = new();
         public IReadOnlyList<Thing> things = Array.Empty<Thing>();
         public Thing selected;
+        /// <summary>The camera of the film, and the two things you hold it by. Null while you look through it.</summary>
+        public View film;
+        public Thing[] holds = Array.Empty<Thing>();
+        /// <summary>How wide the film is, compared to how high. Above 0 it shows what's in the picture.</summary>
+        public float shape;
         public Bounds air;
         /// <summary>There's a picture behind the lines, so the ground stays in the background.</summary>
         public bool faint;
 
-        static readonly Color Line = new(0.25f, 0.27f, 0.31f), Axis = new(0.42f, 0.45f, 0.5f), Box = new(0.62f, 0.7f, 0.8f), Bomb = new(1, 0.45f, 0.2f), Chosen = new(1, 0.72f, 0.25f), Edge = new(0.3f, 0.55f, 0.75f, 0.7f);
+        static readonly Color Line = new(0.25f, 0.27f, 0.31f), Axis = new(0.42f, 0.45f, 0.5f), Box = new(0.62f, 0.7f, 0.8f), Bomb = new(1, 0.45f, 0.2f), Chosen = new(1, 0.72f, 0.25f), Edge = new(0.3f, 0.55f, 0.75f, 0.7f), Film = new(0.45f, 0.85f, 0.6f);
 
         Vector3 eye, right, up, ahead;
         float scale;
@@ -35,8 +40,8 @@ namespace NJFLab.Viewer
 
         void Look()
         {
-            eye = new Vector3(view.x + Mathf.Sin(view.turn) * view.distance, view.from, view.z - Mathf.Cos(view.turn) * view.distance);
-            ahead = (new Vector3(view.x, view.aim, view.z) - eye).normalized;
+            eye = view.Eye;
+            ahead = (view.Target - eye).normalized;
             right = Vector3.Cross(Vector3.up, ahead).normalized;
             up = Vector3.Cross(ahead, right);
             (scale, middle) = (contentRect.height / 2 / Mathf.Tan(view.lens / 2 * Mathf.Deg2Rad), contentRect.size / 2);
@@ -66,14 +71,14 @@ namespace NJFLab.Viewer
             var ray = Through(at);
             Thing best = null;
             float closest = float.MaxValue;
-            foreach (var t in things)
+            foreach (var t in System.Linq.Enumerable.Concat(things, film != null ? holds : Array.Empty<Thing>()))
             {
                 float far;
-                if (t.IsBomb)
+                if (!t.IsBox)
                 {
-                    Vector3 place = new(t.x, t.y, t.z);
+                    Vector3 place = t.Place;
                     far = Far(place);
-                    if (far < 0.05f || (On(place) - at).magnitude > Mathf.Max(12, t.Radius * scale / far)) continue;
+                    if (far < 0.05f || (On(place) - at).magnitude > Mathf.Max(12, t.IsBomb ? t.Radius * scale / far : 0)) continue;
                     far *= 0.5f; // it's drawn on top of everything, so it's picked first too
                 }
                 else
@@ -137,7 +142,7 @@ namespace NJFLab.Viewer
 
             foreach (var t in things)
             {
-                if (t.IsBomb) continue;
+                if (!t.IsBox) continue;
                 var c = Corners(t);
                 var color = t == selected ? Chosen : Box;
                 if (Array.TrueForAll(c, p => Far(p) > 0.1f))
@@ -169,6 +174,48 @@ namespace NJFLab.Viewer
                 // About how wide the fire gets in the open: 5.8 m times the third root of the kilos
                 Stroke(new Color(color.r, color.g, color.b, 0.35f), 1, () => pen.Arc(On(at), 2.9f * Mathf.Pow(Mathf.Max(t.fuel, 0), 1 / 3f) * pixels, 0, 360));
                 Name(t, at, radius, color);
+            }
+
+            foreach (var t in things)
+            {
+                if (!t.IsLight || Far(t.Place) < 0.1f) continue;
+                var of = Color.HSVToRGB(Mathf.Repeat(t.hue / 360, 1), Mathf.Clamp01(t.tint), 1);
+                var color = t == selected ? Chosen : of;
+                Vector2 on = On(t.Place);
+                Stroke(new Color(color.r, color.g, color.b, 0.5f), 1, () => Between(t.Place, new Vector3(t.x, 0, t.z)));
+                Stroke(color, 1.5f, () => { for (int n = 0; n < 8; n++) { var way = new Vector2(Mathf.Cos(n * Mathf.PI / 4), Mathf.Sin(n * Mathf.PI / 4)); pen.MoveTo(on + way * 8); pen.LineTo(on + way * 13); } });
+                pen.fillColor = of;
+                pen.BeginPath();
+                pen.Arc(on, 5, 0, 360);
+                pen.Fill();
+                Name(t, t.Place, 8, color);
+            }
+            if (film != null)
+            {
+                // The camera, a bit of what it sees, and the line to what it looks at
+                Vector3 from = film.Eye, way = film.Target - from, side = Vector3.Cross(Vector3.up, way).normalized, above = Vector3.Cross(way, side).normalized;
+                bool held = Array.IndexOf(holds, selected) >= 0;
+                var color = held ? Chosen : Film;
+                float deep = Mathf.Min(way.magnitude, 0.12f * Mathf.Max(Far(from), 1)), high = deep * Mathf.Tan(film.lens / 2 * Mathf.Deg2Rad), wide = high * Mathf.Max(shape, 0.3f);
+                Vector3 mid = from + way.normalized * deep;
+                var ends = new[] { mid - side * wide - above * high, mid + side * wide - above * high, mid + side * wide + above * high, mid - side * wide + above * high };
+                Stroke(color, held ? 2 : 1.5f, () => { for (int n = 0; n < 4; n++) { Between(from, ends[n]); Between(ends[n], ends[(n + 1) % 4]); } });
+                Stroke(new Color(color.r, color.g, color.b, 0.45f), 1, () => { Between(from, film.Target); Between(from, new Vector3(from.x, 0, from.z)); });
+                if (Far(from) > 0.1f)
+                {
+                    pen.fillColor = color;
+                    pen.BeginPath();
+                    pen.Arc(On(from), 5, 0, 360);
+                    pen.Fill();
+                    to.DrawText("Camera", On(from) + new Vector2(8, -18), 11, color);
+                }
+                if (Far(film.Target) > 0.1f) Stroke(color, 1.5f, () => { var on = On(film.Target); pen.Arc(on, 6, 0, 360); pen.MoveTo(on + Vector2.left * 10); pen.LineTo(on + Vector2.right * 10); pen.MoveTo(on + Vector2.up * 10); pen.LineTo(on + Vector2.down * 10); });
+            }
+            else if (shape > 0)
+            {
+                // What's outside of these lines isn't in the film
+                float half = contentRect.height / 2 * shape;
+                Stroke(new Color(Film.r, Film.g, Film.b, 0.6f), 1, () => { foreach (float x in new[] { middle.x - half, middle.x + half }) { pen.MoveTo(new Vector2(x, 0)); pen.LineTo(new Vector2(x, contentRect.height)); } });
             }
 
             void Name(Thing t, Vector3 at, float above, Color color)

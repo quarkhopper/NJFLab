@@ -39,9 +39,32 @@ public class PlacedTests(ITestOutputHelper output)
         Assert.Equal(4, ys.Max(), 0.3);
     }
 
+    /// <summary>The second bomb only shows up at its own moment, and then everything still adds up.</summary>
+    [Theory, InlineData(0), InlineData(1)]
+    public void ABombCanGoOffLater(int graphics)
+    {
+        var frames = new List<Frame>();
+        var result = new PlacedScene([new("bomb", "Second", X: 8, Y: 4, Fuel: 10, Delay: 0.15), new("bomb", "First", X: -8, Y: 4, Fuel: 5, Delay: 0.02)]).Run(Small.With("graphics", graphics).With("framesPerSecond", 20), frames.Add);
+        foreach (var n in result.Numbers) output.WriteLine($"{n.Name}: {n.Value} {n.Unit}");
+        output.WriteLine($"Energy out / in: {result.EnergyOut.Sum(e => e.Joule) / result.EnergyIn}");
+        Assert.InRange(result.EnergyOut.Sum(e => e.Joule) / result.EnergyIn, 0.998, 1.002);
+        Assert.InRange(result.Numbers.First(n => n.Name == "Fuel that got lost").Value, -0.1, 0.1);
+        float Hottest(Frame frame, double x)
+        {
+            float most = 0;
+            var f = frame.Fire!;
+            for (int i = 0; i < f.Wide * f.High * f.Deep; i++) if (Math.Abs(f.Low.X + (i % f.Wide + 0.5) * f.Cell - x) < 2) most = Math.Max(most, (float)f.Values[2 * i]);
+            return most;
+        }
+        Assert.True(Hottest(frames.First(f => f.Time > 0.09), -8) > 1000);
+        Assert.True(Hottest(frames.First(f => f.Time > 0.09), 8) < 400);
+        Assert.True(Hottest(frames.First(f => f.Time > 0.19), 8) > 1000);
+    }
+
     [Fact]
     public void ItSaysWhatIsWrong()
     {
+        Assert.Contains("after the end", Assert.Throws<ArgumentException>(() => new PlacedScene([new("bomb", "A", Y: 7), new("bomb", "B", Y: 7, Delay: 1)]).Run(Small)).Message);
         Assert.Contains("no bomb", Assert.Throws<ArgumentException>(() => new PlacedScene([new("box", "A")]).Run(Small)).Message);
         Assert.Contains("too close", Assert.Throws<ArgumentException>(() => new PlacedScene([new("bomb", "A", Y: 2), new("box", "B", Wide: 4, High: 4, Deep: 4)]).Run(Small)).Message);
         Assert.Contains("million cells", Assert.Throws<ArgumentException>(() => new PlacedScene([new("bomb", "A", Y: 7, Fuel: 1e6)]).Run(Small)).Message);

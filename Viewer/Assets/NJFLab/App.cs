@@ -23,6 +23,8 @@ namespace NJFLab.Viewer
             /// <summary>Which tab is open: 0 is the scene, 1 the explosion and 2 the film.</summary>
             public int tab = 1, overlays;
             public bool preview = true;
+            /// <summary>If the Scene tab looks through the camera of the film.</summary>
+            public bool through;
             /// <summary>How long the last film took to render, in seconds for each million pixels.</summary>
             public float drawing = 0.25f;
             /// <summary>What comes after the calculation, also if the app was closed in the meantime.</summary>
@@ -34,7 +36,7 @@ namespace NJFLab.Viewer
         }
         /// <summary>Each explosion remembers its own look and camera, in a file with its frames.</summary>
         [Serializable] public sealed class Remembered { public Look look; public View view; }
-        [Serializable] sealed class Asked { public string run, scene; public string name, file; public bool right, shift, on; public int tab = -1, size = -1, filmSpeed = -1; public float seconds = -1; public List<Thing> things;
+        [Serializable] sealed class Asked { public string run, scene; public string name, file, notes, hold; public bool right, shift, on; public int tab = -1, size = -1, filmSpeed = -1; public float seconds = -1; public List<Thing> things;
             public int frame = -1, playing = -1, width = 1920, height = 1080; public float speed = -1, x, y, toX = -1, toY = -1, scroll; public List<Turned> dials = new(); }
         [Serializable]
         sealed class Told
@@ -135,8 +137,7 @@ namespace NJFLab.Viewer
         public void OpenProject(string name, bool mayMake)
         {
             name = (name ?? "").Trim();
-            if (name == "" || name.StartsWith(".", StringComparison.Ordinal) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) throw new ArgumentException("A project needs a name that Windows can use for a folder");
-            string folder = Path.Combine(RunsFolder, name);
+            string folder = Folder(name);
             bool there = File.Exists(FileOf(folder));
             if (!there && !mayMake) throw new ArgumentException($"There's no project called {name}");
             if (!there && Directory.Exists(folder)) throw new ArgumentException($"{name} is already the name of something else. Choose another one");
@@ -146,6 +147,7 @@ namespace NJFLab.Viewer
             Directory.CreateDirectory(folder);
             (project, state.project, selected) = (opened, name, null);
             (look, view) = (opened.look, opened.view);
+            if (!(opened.free.distance > 0)) opened.free = new View { x = view.x, z = view.z, aim = view.aim, distance = view.distance * 1.7f, from = view.from + view.distance * 0.5f, turn = view.turn + 0.7f };
             undo.Clear();
             previewer.Stop();
             (previewShown, previewKey, previewing) = ("", "", false);
@@ -161,7 +163,31 @@ namespace NJFLab.Viewer
         }
 
         public Thing selected;
-        readonly List<string> undo = new();
+        /// <summary>What you hold the camera of the film by in the scene: where it is, and what it looks at.</summary>
+        public readonly Thing camera = new() { kind = "camera", name = "Camera" }, aim = new() { kind = "aim", name = "What the camera looks at" };
+        bool IsCamera(Thing t) => t == camera || t == aim;
+        /// <summary>If something is selected that can be duplicated and deleted.</summary>
+        public bool CanChange => selected != null && !IsCamera(selected);
+        /// <summary>The camera that the open tab looks through.</summary>
+        public View Seen => state.tab == 0 && project != null && !state.through ? project.free : view;
+        public void SeenChanged() { if (Seen == view) ViewChanged(); else (viewChanged, unsaved) = (true, true); }
+        public void LookThrough(bool on) { state.through = on; viewChanged = true; }
+        public void CameraToHere()
+        {
+            Remember(true);
+            view.Put(Seen.Eye, Seen.Target);
+            view.lens = Seen.lens;
+            ViewChanged();
+        }
+        /// <summary>Something in the scene was moved.</summary>
+        public void Moved(Thing t)
+        {
+            if (!IsCamera(t)) return;
+            view.Put(camera.Place, aim.Place);
+            ViewChanged();
+        }
+
+        readonly List<(string Json, bool Camera)> undo = new();
         /// <summary>Changes the project, in a way that can be undone.</summary>
         public void Edit(Action change)
         {
@@ -171,17 +197,25 @@ namespace NJFLab.Viewer
             unsaved = true;
         }
         /// <summary>Undo comes back to how it is now.</summary>
-        public void Remember()
+        /// <param name="ofCamera">The camera gets changed. Otherwise undo leaves that where it is.</param>
+        public void Remember(bool ofCamera = false)
         {
-            undo.Add(JsonUtility.ToJson(project));
+            undo.Add((JsonUtility.ToJson(project), ofCamera));
             if (undo.Count > 200) undo.RemoveAt(0);
             unsaved = true;
         }
         public void Undo()
         {
             if (undo.Count == 0 || project == null) return;
-            var was = JsonUtility.FromJson<Project>(undo[^1]);
+            var (json, ofCamera) = undo[^1];
+            var was = JsonUtility.FromJson<Project>(json);
             undo.RemoveAt(undo.Count - 1);
+            if (ofCamera)
+            {
+                JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(was.view), view);
+                ViewChanged();
+                return;
+            }
             int at = project.things.IndexOf(selected);
             (project.things, project.dials, project.seconds, project.speed, project.size) = (was.things, was.dials, was.seconds, was.speed, was.size);
             selected = at >= 0 && at < project.things.Count ? project.things[at] : null;
@@ -189,13 +223,14 @@ namespace NJFLab.Viewer
         }
         public void Add(string kind) => Edit(() =>
         {
-            string name = kind == "bomb" ? "Bomb" : "Box";
-            for (int n = 2; project.things.Any(t => t.name == name); n++) name = (kind == "bomb" ? "Bomb " : "Box ") + n;
-            project.things.Add(selected = new Thing { kind = kind, name = name, x = Mathf.Round(view.x), y = kind == "bomb" ? 4 : 0, z = Mathf.Round(view.z) });
+            if (kind == "light" && project.things.Count(t => t.IsLight) >= FilmPlayer.MostLamps) throw new InvalidOperationException($"A scene can have {FilmPlayer.MostLamps} lights at most");
+            string word = kind == "bomb" ? "Bomb" : kind == "light" ? "Light" : "Box", name = word;
+            for (int n = 2; project.things.Any(t => t.name == name); n++) name = $"{word} {n}";
+            project.things.Add(selected = new Thing { kind = kind, name = name, x = Mathf.Round(Seen.x), y = kind == "bomb" ? 4 : kind == "light" ? 6 : 0, z = Mathf.Round(Seen.z) });
             ShowTab(0);
         });
         public void Delete(Thing t) => Edit(() => { project.things.Remove(t); if (selected == t) selected = null; });
-        public void Duplicate(Thing t) => Edit(() => { var made = t.Copy(); made.name += " copy"; made.x += Mathf.Max(1, t.IsBomb ? 2 : t.wide); project.things.Add(made); selected = made; });
+        public void Duplicate(Thing t) => Edit(() => { var made = t.Copy(); made.name += " copy"; made.x += Mathf.Max(1, t.IsBox ? t.wide : 2); project.things.Add(made); selected = made; });
         /// <summary>Cells and fingers that go with the largest bomb: about two million cells for one in the open.</summary>
         public void FitDetail() => Edit(() =>
         {
@@ -208,7 +243,18 @@ namespace NJFLab.Viewer
         public double DialOf(string name) => project?.dials.LastOrDefault(d => d.name == name)?.value ?? Placed?.dials.FirstOrDefault(d => d.name == name)?.value ?? 1;
 
         [Serializable] sealed class Recipe { public List<Thing> things; public List<Turned> dials; }
-        string Inputs() => JsonUtility.ToJson(new Recipe { things = project.things, dials = project.Dials().OrderBy(d => d.name, StringComparer.Ordinal).ToList() }, true);
+        /// <summary>Lights only matter for the picture, so the simulator doesn't get them.</summary>
+        List<Thing> Solid => project.things.Where(t => !t.IsLight).ToList();
+        string Inputs() => JsonUtility.ToJson(new Recipe { things = Solid, dials = project.Dials().OrderBy(d => d.name, StringComparer.Ordinal).ToList() }, true);
+        /// <summary>The same scene gives the same words, also if it was saved by an older version, or if only a name changed.</summary>
+        static string Same(string inputs)
+        {
+            var recipe = JsonUtility.FromJson<Recipe>(inputs);
+            recipe.things.RemoveAll(t => t.IsLight);
+            foreach (var t in recipe.things) (t.name, t.reach, t.hue, t.tint) = ("", 0, 0, 0);
+            return JsonUtility.ToJson(recipe);
+        }
+        string sameFile, sameText = ""; // what the run that's open was made from, so the file is only read once
         /// <summary>If the explosion that's open is finished, and made from exactly this scene.</summary>
         public bool UpToDate
         {
@@ -216,7 +262,9 @@ namespace NJFLab.Viewer
             {
                 if (project == null || state.run == "" || simulation.Running && Path.GetFullPath(simulation.Folder) == Path.GetFullPath(OpenFolder)) return false;
                 string file = Path.Combine(OpenFolder, "things.json");
-                return File.Exists(file) && File.ReadAllText(file) == Inputs() && Finished(OpenFolder);
+                if (!File.Exists(file)) return false;
+                if (sameFile != file) (sameFile, sameText) = (file, Same(File.ReadAllText(file)));
+                return sameText == Same(Inputs()) && Finished(OpenFolder);
             }
         }
         static bool Finished(string folder)
@@ -346,6 +394,73 @@ namespace NJFLab.Viewer
         public double ShownTime => Filming ? stage.player.Times[ShownFrame] : OnFilm ? cinema != null ? cinema.time : 0 : Time;
         public double ShownLength => Filming ? Length : OnFilm ? cinema != null && cinema.isPrepared ? cinema.length : 0 : Length;
 
+        /// <summary>Another name for this project, so its folder gets that too.</summary>
+        public void Rename(string name)
+        {
+            name = (name ?? "").Trim();
+            if (project == null || name == state.project) return;
+            if (Busy) throw new InvalidOperationException("Something is still being calculated. Stop it first");
+            string to = Folder(name);
+            if (!string.Equals(name, state.project, StringComparison.OrdinalIgnoreCase) && Directory.Exists(to)) throw new ArgumentException($"There already is something called {name}");
+            previewer.Stop();
+            CloseFilm();
+            stage.player.Close();
+            reading.Clear();
+            Save();
+            string was = state.project, between = Folder(".moving-" + Guid.NewGuid().ToString("N"), true); // Windows doesn't see a difference between Ton and ton
+            Directory.Move(Folder(was), between);
+            Directory.Move(between, to);
+            string Moved(string path) => path.StartsWith(was + "/", StringComparison.Ordinal) ? name + path[was.Length..] : path;
+            (project.run, project.film, state.run) = (Moved(project.run), Moved(project.film), Moved(state.run));
+            File.WriteAllText(FileOf(to), JsonUtility.ToJson(project, true));
+            int tab = state.tab, frame = state.frame;
+            (project, state.project) = (null, "");
+            OpenProject(name, false);
+            ShowTab(tab);
+            Seek(frame);
+            status = exported = $"This project is called {name} now";
+        }
+
+        /// <summary>Makes another project with the same scene, settings and look, but without the explosion and the film.</summary>
+        public void CopyProject()
+        {
+            if (project == null) return;
+            string name = state.project + " copy";
+            for (int n = 2; Directory.Exists(Folder(name)); n++) name = $"{state.project} copy {n}";
+            Save();
+            var made = JsonUtility.FromJson<Project>(JsonUtility.ToJson(project));
+            (made.run, made.film, made.made) = ("", "", DateTime.Now.ToString("yyyy-MM-dd"));
+            Directory.CreateDirectory(Folder(name));
+            File.WriteAllText(FileOf(Folder(name)), JsonUtility.ToJson(made, true));
+            OpenProject(name, false);
+            status = exported = $"This is {name}. The other one stays as it is";
+        }
+
+        /// <summary>Where a project with this name is.</summary>
+        string Folder(string name, bool hidden = false)
+        {
+            if (name == "" || !hidden && name.StartsWith(".", StringComparison.Ordinal) || name.EndsWith(".", StringComparison.Ordinal) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) throw new ArgumentException("A project needs a name that Windows can use for a folder");
+            return Path.Combine(RunsFolder, name);
+        }
+
+        void CloseFilm()
+        {
+            if (cinema == null) return;
+            cinema.Stop();
+            DestroyImmediate(cinema); // or it keeps the file
+            cinema = null;
+        }
+
+        /// <summary>For other programs: a copy of the film in the folder of this project, and nowhere else.</summary>
+        void ExportHere(string name)
+        {
+            string home = Path.GetFullPath(project != null ? Home : OpenFolder), to = Path.GetFullPath(Path.Combine(home, name));
+            if (!to.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) to += ".mp4";
+            if (!to.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Other programs can only export to the folder of the project. For another place, use File > Export mp4");
+            if (File.Exists(to)) throw new ArgumentException($"{Path.GetFileName(to)} already exists. Choose another name");
+            Export(to);
+        }
+
         /// <summary>Saves the finished film somewhere else. Without a place it asks for one.</summary>
         public void Export(string to = null)
         {
@@ -460,7 +575,7 @@ namespace NJFLab.Viewer
         public void OpenOld(string run) { Open(run); ShowTab(1); }
 
         public void LookChanged() => (lookChanged, unsaved, autoLook) = (true, true, false);
-        public void ViewChanged() => (viewChanged, unsaved, autoView) = (true, true, false);
+        public void ViewChanged() => (viewChanged, unsaved, autoView) = (viewChanged || Seen == view, true, false);
         public void Play(bool on) { state.playing = on; if (on && !OnFilm && state.frame >= Frames - 1 && !simulation.Running) Seek(0); }
         public void Seek(int frame)
         {
@@ -534,7 +649,7 @@ namespace NJFLab.Viewer
             Add("airCell", Math.Max(DialOf("airCell"), Math.Round(Math.Pow(size.x * size.y * size.z / Cells, 1 / 3.0), 3)));
             Add("fuelBits", Math.Min(DialOf("fuelBits"), 1e5));
             Add("framesPerSecond", rate);
-            string key = JsonUtility.ToJson(new Recipe { things = project.things, dials = dials });
+            string key = JsonUtility.ToJson(new Recipe { things = Solid, dials = dials });
             if (key == previewKey) return;
             if (key != previewNext) { (previewNext, previewSince) = (key, now); return; }
             if (now - previewSince < 0.5f) return;
@@ -588,6 +703,7 @@ namespace NJFLab.Viewer
         void Update()
         {
             if (stage == null) return;
+            (camera.Place, aim.Place) = (view.Eye, view.Target);
             if (describing is { IsCompleted: true })
             {
                 if (describing.IsFaulted) status = wrong = describing.Exception.InnerException.Message;
@@ -667,7 +783,8 @@ namespace NJFLab.Viewer
             if (Frames == 0 || now.x < 16 || now.y < 16) return;
             if (now != size) { size = now; Forget(); }
             if (lookChanged) { stage.Set(standsPreview ? look.Plain() : look); Forget(); }
-            if (viewChanged) { stage.Set(view); Forget(); moved = UnityEngine.Time.unscaledTime; }
+            if (viewChanged) { stage.Set(Seen); Forget(); moved = UnityEngine.Time.unscaledTime; }
+            if (SetLamps()) Forget();
             lookChanged = viewChanged = false;
             var player = stage.player;
             if (pictures.TryGetValue(state.frame, out var done)) { screen.Show(done); fresh = true; return; }
@@ -700,6 +817,18 @@ namespace NJFLab.Viewer
             }
             screen.Show(made);
             fresh = finished;
+        }
+
+        string lampsNow = "";
+        /// <summary>Gives the lights of the scene to the picture, if something about them changed.</summary>
+        bool SetLamps()
+        {
+            var lit = project == null ? new List<Thing>() : project.things.Where(t => t.IsLight && t.reach > 0).ToList();
+            string key = stage.GetHashCode() + string.Join(" ", lit.Select(t => $"{t.Place.ToString("R")} {t.Shines.ToString("R")}"));
+            if (key == lampsNow) return false;
+            lampsNow = key;
+            stage.player.SetLamps(lit.Select(t => (t.Place, t.Shines)).ToArray());
+            return true;
         }
 
         RenderTexture Render(Vector2Int of)
@@ -749,6 +878,7 @@ namespace NJFLab.Viewer
             beingMade = file;
             stage.Set(look);
             stage.Set(view);
+            SetLamps();
             stage.player.Open(OpenFolder);
             reading.Clear();
             page = new Texture2D(of.x, of.y, TextureFormat.BGRA32, false);
@@ -844,8 +974,11 @@ namespace NJFLab.Viewer
                         RenderFilm();
                         break;
                     case "POST /still": Still(); break;
-                    case "POST /export": Export(asked.file ?? throw new ArgumentException("To which file?")); break;
-                    case "POST /click": StartCoroutine(screen.Click(new Vector2(asked.x, asked.y), asked.toX < 0 ? new Vector2(asked.x, asked.y) : new Vector2(asked.toX, asked.toY), asked.right, asked.shift, asked.scroll)); break;
+                    case "POST /export": ExportHere(asked.file ?? throw new ArgumentException("To which file?")); break;
+                    case "POST /click": StartCoroutine(screen.Click(new Vector2(asked.x, asked.y), asked.toX < 0 ? new Vector2(asked.x, asked.y) : new Vector2(asked.toX, asked.toY), asked.right, asked.shift, asked.scroll, asked.hold)); break;
+                    case "POST /details": if (asked.name != null) Rename(asked.name); if (asked.notes != null && project != null) Edit(() => project.notes = asked.notes); break;
+                    case "POST /free": if (project != null) { JsonUtility.FromJsonOverwrite(body, project.free); LookThrough(false); SeenChanged(); } break;
+                    case "POST /through": LookThrough(asked.on); break;
                     case "POST /film": Film(asked.width, asked.height, asked.speed > 0 ? asked.speed : 1); break;
                     case "POST /refresh": Refresh(); break;
                     case "POST /quit": request.Answer("{}"); Application.Quit(); return;

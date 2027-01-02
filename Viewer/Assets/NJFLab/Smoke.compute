@@ -62,6 +62,33 @@ float3 Around(float3 place, int ways, bool straight, bool dusty)
     return sum / ways;
 }
 
+int _Lamps; // lights that somebody placed
+float4 _LampsAt[8], _LampsStrong[8]; // in cells, and how much of their light a place gets from all sides together at one cell away
+
+// What comes straight from the lights to one place. Smoke and walls in between take it away
+float3 FromLamps(float3 place)
+{
+    float3 sum = 0;
+    for (int n = 0; n < _Lamps; n++)
+    {
+        float3 to = _LampsAt[n].xyz - place, through = 1;
+        float far = max(length(to), 1e-3);
+        to /= far;
+        [loop] for (float s = 1; s < min(far, 1024); s += 1)
+        {
+            float3 at = place + to * s;
+            if (any(at < 0) || any(at >= _Count)) { if (s > 2) break; continue; }
+            if (_Walls[int3(at)] > 0) { through = 0; break; }
+            through *= 1 - VeilOf(0.15 * _Fog.SampleLevel(sampler_linear_clamp, at / _Count, 0), _Meters);
+            through *= 1 - DustOf(0.5 * _Dust.SampleLevel(sampler_linear_clamp, at / _Count, 0), _Meters);
+            through *= 1 - ShadeOf(_Fire.SampleLevel(sampler_linear_clamp, at / _Count, 0).g, _Meters);
+            if (through.r < 0.003) break;
+        }
+        sum += through * _LampsStrong[n].rgb / max(far * far, 1);
+    }
+    return sum;
+}
+
 // In clear fog the fire can be far away, so it only fills a few of 48 directions. Then one place sees it and the next one just misses it,
 // and that draws lines through the fog that all point away from the fire. So fog looks in far more directions. Its light is smooth, so wide
 // cells are enough. In all cells it's so much work that Windows stops the graphics card
@@ -80,7 +107,7 @@ void Far(int3 id : SV_DispatchThreadID)
         float3 near = (place + 3 * (float3(k % 3, k / 3 % 3, k / 9) - 1)) / _Count;
         fog += (sooty ? 0 : _Fog.SampleLevel(sampler_linear_clamp, near, 0)) + _Dust.SampleLevel(sampler_linear_clamp, near, 0);
     }
-    if (fog > 0) _Wide[id] = float4(Around(place, 16 * Ways, true, false), 1);
+    if (fog > 0) _Wide[id] = float4(Around(place, 16 * Ways, true, false) + FromLamps(place), 1);
 }
 
 // Once more from grain to grain. Dust that's lit has soft light, so fewer directions are enough
@@ -111,5 +138,5 @@ void Gather(int3 id : SV_DispatchThreadID)
     if (any_ < 1e-3) return;
     float4 wide = _WideLight.SampleLevel(sampler_linear_clamp, (id + 0.5) / 4 / _WideCount, 0);
     bool clear_ = _Fire.SampleLevel(sampler_linear_clamp, uv, 0).g <= 1e-3;
-    _Light[id] = float4(clear_ && wide.a > 0.1 ? wide.rgb / wide.a : Around(id + 0.5, Ways, true, true), 1);
+    _Light[id] = float4(clear_ && wide.a > 0.1 ? wide.rgb / wide.a : Around(id + 0.5, Ways, true, true) + FromLamps(id + 0.5), 1);
 }

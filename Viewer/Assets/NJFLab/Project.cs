@@ -11,7 +11,16 @@ namespace NJFLab.Viewer
     {
         public string kind = "box", name = "";
         public float x, y, z, wide = 4, high = 3, deep = 4, turn, fuel = 10;
+        /// <summary>When a bomb goes off, in seconds after the start of the explosion.</summary>
+        public float delay;
+        /// <summary>For a light: how far away it can be (m) and still light up something white completely, and its color. A tint of 0 is white.</summary>
+        public float reach = 10, hue = 30, tint = 0.3f;
         public bool IsBomb => kind == "bomb";
+        public bool IsLight => kind == "light";
+        public bool IsBox => kind == "box";
+        public Vector3 Place { get => new(x, y, z); set => (x, y, z) = (value.x, value.y, value.z); }
+        /// <summary>How bright it is, the way Unity counts.</summary>
+        public Vector3 Shines { get { var c = Color.HSVToRGB(Mathf.Repeat(hue / 360, 1), Mathf.Clamp01(tint), 1).linear; return new Vector3(c.r, c.g, c.b) * (reach * reach); } }
         /// <summary>How large the ball of fuel is before it's thrown out (m).</summary>
         public float Radius => 0.3f * Mathf.Pow(Mathf.Max(fuel, 0) / 10, 1 / 3f);
         public Thing Copy() => (Thing)MemberwiseClone();
@@ -27,7 +36,11 @@ namespace NJFLab.Viewer
         public float seconds = 3;
         public int speed, size;
         public Look look = new() { breading = 1 };
+        /// <summary>The camera of the film.</summary>
         public View view = new() { distance = 45, aim = 8, from = 3 };
+        /// <summary>From where you look around in the scene. Without a distance it wasn't chosen yet.</summary>
+        public View free = new() { distance = 0 };
+        public string notes = "", made = "";
         /// <summary>The moment that the preview shows, in seconds of the explosion.</summary>
         public float moment = 0.3f;
         /// <summary>The newest explosion and film, in the folder Runs.</summary>
@@ -37,7 +50,7 @@ namespace NJFLab.Viewer
         public static readonly (string Name, float Speed)[] Speeds = { ("Real speed", 1), ("Half speed", 0.5f), ("Quarter speed", 0.25f), ("Tenth speed", 0.1f) };
         public const int FilmRate = 30; // frames per second of a finished film
 
-        public static Project New() => new() { things = { new Thing { kind = "bomb", name = "Bomb", y = 4 } } };
+        public static Project New() => new() { made = DateTime.Now.ToString("yyyy-MM-dd"), things = { new Thing { kind = "bomb", name = "Bomb", y = 4 } } };
 
         public float Slow => Speeds[Mathf.Clamp(speed, 0, Speeds.Length - 1)].Speed;
         public (string Name, int Wide, int High) Size => Sizes[Mathf.Clamp(size, 0, Sizes.Length - 1)];
@@ -54,6 +67,7 @@ namespace NJFLab.Viewer
             Vector3 low = Vector3.zero, high = Vector3.zero;
             foreach (var t in things)
             {
+                if (t.IsLight) continue;
                 float times = Mathf.Pow(Mathf.Max(t.fuel, 0) / 10, 1 / 3f), x = 10 * times * space, z = x, top = t.y + 17 * times;
                 if (!t.IsBomb)
                 {

@@ -1,9 +1,9 @@
 # What Porkshop does
-Porkshop calculates how things blow up, and makes a film of it. You place bombs and boxes, choose how long the film is, and press Render film. Point at anything in the window to see at the bottom what it does.
+Porkshop calculates how things blow up, and makes a film of it. You place bombs, boxes, lights and the camera, choose how long the film is, and press Render film. Point at anything in the window to see at the bottom what it does.
 
 # Make a film
 - Choose **File > New or open project** and give it a name. It starts with one bomb.
-- Place things in the **Scene** tab, and turn the camera to where you want it.
+- Place things in the **Scene** tab, and put the camera where you want it.
 - With **Preview** on, the Scene tab shows a quick version of the explosion behind the lines, at the moment you choose at the bottom. It follows every change after a few seconds. It shows the shape, the dust and the fog, but not the fine folds.
 - Press **Simulate** to see the real explosion. The frames show up while they're calculated.
 - Choose the length, the speed and the size of the film at the top right, and press **Render film**. It only calculates again if something in the scene has changed.
@@ -15,11 +15,17 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs 
 - **Right-click** it for more, like duplicating and deleting it. Its settings are in the **Inspector** on the right.
 - The circle around a bomb is about how wide its fire gets in the open. The blue lines are the air that's calculated. What gets there leaves the scene.
 - Boxes can't move or break. Make them flat for walls and roofs. Leave space between them for windows and doors.
+- **Goes off after** makes a bomb wait, so bombs can go off one after the other.
+- A **light** lights up the ground, walls, smoke, dust and haze. **Reach** is how bright it is, and it can have a color. You can change lights after the explosion is calculated. A scene can have 8 of them.
 - **Ctrl+Z** undoes, **Ctrl+D** duplicates, and **Delete** deletes.
 
-# Move the camera
-- **Drag** where there's nothing, or anywhere in the explosion, to go around it. **Scroll** to get closer. Drag with the **right button** to look higher or lower. For a fire that towers over you, go close and turn up **Lens angle** under Camera.
-
+# Look around and place the camera
+- In the **Scene** tab you look around freely, and the camera of the film is the green one. **Drag** it, and hold **Shift** for its height. Drag the green **cross** to choose what it looks at.
+- **Look through camera** shows what the film will show. Then looking around moves the camera itself. The Explosion tab always looks through it.
+- **Drag** where there's nothing to go around the scene, and **scroll** to get closer.
+- Hold the **right button** and move the mouse to look around. Keep holding it and use **W, A, S and D** to fly, and **E** and **Q** to go up and down. **Shift** is faster.
+- Did you find a good place? Select the camera and press **Move the camera to where you look from now**.
+- For a fire that towers over you, go close and turn up **Lens angle**.
 # Choose how fine it is
 - **Cell size** decides how much detail the explosion has and how long it takes. Cells half as large need about 16 times as much work.
 - **Fit detail to the largest bomb** chooses it for you. Do that again after you change the fuel.
@@ -40,5 +46,6 @@ Porkshop calculates how things blow up, and makes a film of it. You place bombs 
 # Play it and save stills
 - **Space** plays and pauses, and the **left and right arrows** go one frame back or forward. While a film is being made, most of the window is off. Press **Stop** if you want to change something.
 - The explosion plays slowly the first time, because every frame has to be drawn.
+- **File > Project details** is where you change the name of a project, keep notes, or make a copy to try something else.
 - Your project saves automatically, and so does each finished film. Export only puts a copy somewhere else.
 - **File > Save still** saves the moment you're looking at as a picture, as large as the film. **File > Show in folder** opens the folder where it is.
